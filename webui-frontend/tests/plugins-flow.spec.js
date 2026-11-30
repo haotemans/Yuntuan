@@ -38,12 +38,20 @@ function catalog() {
   }))
 }
 
-async function openPlugins(page, { deferred=false,error=false }={}) {
+async function openPlugins(page, { deferred=false,error=false,includeQq=false }={}) {
   const state={plugins:catalog(),reads:0,writes:[],capabilityWrites:[],released:false,watches:[],onebotState:'online',historyQueries:[]}
+  if (includeQq) state.plugins.push({
+    ...catalog()[0], name:'qq',display_name:'鸿雁',description:'QQ 平台交互与官方通道兼容',
+    requires_onebot:false,requires_group:false,config_fields:[],
+    skills:[{name:'qq.current_identity',description:'当前身份',commands:['/我的身份']}],
+    tools:[{name:'qq.current_identity'},{name:'qq.capabilities'}],
+    settings:{enabled:true,allowed_chats:null,config:{}},
+  })
   state.capabilities=state.plugins.flatMap(p=>[
     ...p.skills.map(s=>({name:s.name,kind:'skill',enabled:true,scopes:['group:42'],calls:3})),
     ...p.tools.map(t=>({name:t.name,kind:'tool',enabled:true,scopes:['group:42'],calls:2,tool_contract:{input_schema:{type:'object',properties:t.name==='qzone.publish'?{content:{type:'string'}}:{prompt:{type:'string'}}}}})),
   ])
+  if (includeQq) state.capabilities.filter(c=>c.name.startsWith('qq.')).forEach(c=>{ c.scopes=[] })
   await page.addInitScript(() => localStorage.setItem('yt_token','test-only'))
   await page.routeWebSocket('**/ws**',()=>{})
   await page.route('**/api/**',async route=>{
@@ -131,6 +139,23 @@ async function openPlugins(page, { deferred=false,error=false }={}) {
   await expect(page.getByRole('heading',{name:'琼华',exact:true})).toBeVisible()
   return state
 }
+
+test('mixed QQ plugin accepts official private preflight while OneBot is offline', async ({page}) => {
+  const state=await openPlugins(page,{includeQq:true})
+  state.onebotState='offline'
+  await page.getByRole('button',{name:'查看鸿雁详情'}).click()
+  await expect(page.getByText('通过 OneBot 执行',{exact:false})).toHaveCount(0)
+  await page.getByRole('button',{name:'查看能力与授权'}).click()
+  await page.getByLabel('预检会话类型').click()
+  await page.getByText('私聊',{exact:true}).click()
+  await page.getByLabel('预检会话 ID').fill('qq-official_private_102030_member_A-1')
+  await page.getByRole('button',{name:'检查会话'}).click()
+  await expect(page.getByText('会话配置允许',{exact:true})).toHaveCount(3)
+  await expect(page.getByText('该插件只支持群聊',{exact:true})).toHaveCount(0)
+  await expect(page.getByText('该插件需要 OneBot',{exact:true})).toHaveCount(0)
+  expect(state.writes).toHaveLength(0)
+  expect(state.capabilityWrites).toHaveLength(0)
+})
 
 async function openConfig(page) {
   await page.locator('.plugin-card').filter({has:page.getByRole('heading',{name:'琼华',exact:true})})

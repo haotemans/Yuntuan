@@ -486,6 +486,7 @@
       "doc": "docs/features/extensions/plugins/qq.md",
       "source": [
         "plugins/qq/src/lib.rs",
+        "plugins/qq/src/channel.rs",
         "plugins/qq/src/tools.rs"
       ],
       "tests": [

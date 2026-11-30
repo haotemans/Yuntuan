@@ -46,7 +46,9 @@ impl Op {
     fn description(self) -> &'static str {
         match self {
             Self::ChannelStatus => "查询当前 QQ 通道（OneBot 或 QQ 官方机器人）的连接与账号状态",
-            Self::GroupInfo => "查询当前 QQ 群的基础信息（OneBot 返回群详情，官方通道返回通道状态）",
+            Self::GroupInfo => {
+                "查询当前 QQ 群的基础信息（OneBot 返回群详情，官方通道返回通道状态）"
+            }
             Self::MemberInfo => "查询当前 QQ 群指定成员的群名片、角色与活跃信息（仅 OneBot）",
             Self::UserInfo => "查询指定 QQ 号用户的公开基础资料（仅 OneBot）",
             Self::EssenceList => "查看当前 QQ 群的精华消息列表（仅 OneBot）",
@@ -148,7 +150,7 @@ pub(crate) struct Handler {
     pub op: Op,
 }
 
-fn ensure_onebot(ctx: &ToolCtx) -> Result<()> {
+pub(crate) fn ensure_onebot(ctx: &ToolCtx) -> Result<()> {
     ensure!(
         ctx.inferred_platform() == ONEBOT,
         ToolError::new(
@@ -161,12 +163,16 @@ fn ensure_onebot(ctx: &ToolCtx) -> Result<()> {
 
 fn parse_numeric_id(raw: &str, label: &str) -> Result<u64> {
     let stripped = raw.strip_prefix("p_").unwrap_or(raw);
-    let id = stripped.parse::<u64>().ok().filter(|&n| n > 0).ok_or_else(|| {
-        ToolError::new(
-            ToolErrorKind::InvalidArguments,
-            format!("无法从当前上下文解析有效的{label}"),
-        )
-    })?;
+    let id = stripped
+        .parse::<u64>()
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| {
+            ToolError::new(
+                ToolErrorKind::InvalidArguments,
+                format!("无法从当前上下文解析有效的{label}"),
+            )
+        })?;
     Ok(id)
 }
 
@@ -216,7 +222,9 @@ impl Handler {
                     let app_id = data["app_id"].as_str().unwrap_or("未配置");
                     let state = data["state"].as_str().unwrap_or("unknown");
                     return Ok(ToolOutput {
-                        summary: format!("当前通道：QQ 官方机器人（AppID: {app_id}，状态：{state}）"),
+                        summary: format!(
+                            "当前通道：QQ 官方机器人（AppID: {app_id}，状态：{state}）"
+                        ),
                         artifacts: vec![],
                         data,
                     });
@@ -417,10 +425,7 @@ impl Handler {
                     .map(str::trim)
                     .filter(|s| !s.is_empty() && s.chars().count() <= 2000)
                     .ok_or_else(|| {
-                        ToolError::new(
-                            ToolErrorKind::InvalidArguments,
-                            "群公告正文须为 1–2000 字",
-                        )
+                        ToolError::new(ToolErrorKind::InvalidArguments, "群公告正文须为 1–2000 字")
                     })?;
                 let data = self
                     .host
@@ -461,9 +466,7 @@ impl Tool for Handler {
                     && matches!(platform, ONEBOT | QQ_OFFICIAL)
             }
             Op::MemberInfo | Op::EssenceList => {
-                platform == ONEBOT
-                    && self.settings.allow_group_queries
-                    && ctx.chat_type == "group"
+                platform == ONEBOT && self.settings.allow_group_queries && ctx.chat_type == "group"
             }
             Op::UserInfo => platform == ONEBOT && self.settings.allow_group_queries,
             Op::Poke => platform == ONEBOT && self.settings.allow_poke,
@@ -492,6 +495,23 @@ impl Tool for Handler {
 
 #[async_trait]
 impl Skill for Handler {
+    fn available_in_chat(&self, chat_id: &str) -> bool {
+        if chat_id.starts_with("qq-official_") {
+            return matches!(self.op, Op::ChannelStatus)
+                || (matches!(self.op, Op::GroupInfo)
+                    && self.settings.allow_group_queries
+                    && chat_id.starts_with("qq-official_group_"));
+        }
+        match self.op {
+            Op::ChannelStatus => true,
+            Op::GroupInfo | Op::MemberInfo | Op::UserInfo | Op::EssenceList => {
+                self.settings.allow_group_queries
+            }
+            Op::Poke => self.settings.allow_poke,
+            Op::GroupNotice => self.settings.allow_owner_notice,
+        }
+    }
+
     fn def(&self) -> SkillDef {
         SkillDef {
             name: self.op.tool_name(),

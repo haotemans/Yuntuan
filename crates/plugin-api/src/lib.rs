@@ -281,6 +281,16 @@ pub trait Plugin: Send + Sync {
     fn uses_qzone(&self) -> bool {
         false
     }
+
+    /// Whole-plugin conversation restriction, independent of access to host services.
+    /// Mixed-channel plugins override this and gate individual Tools/Skills instead.
+    fn requires_onebot(&self) -> bool {
+        self.uses_group_moderation() || self.uses_qzone()
+    }
+
+    fn requires_group(&self) -> bool {
+        self.uses_group_moderation()
+    }
     fn default_timeout_ms(&self) -> u64 {
         30_000
     }

@@ -4,14 +4,21 @@
 
 **当前状态：代码入口已实现（基于 `ProtocolGateway` 单元测试通过，真实 NapCat/QQ 环境验收待完成）**。
 
-> 将 QQ 平台专属交互与兼容逻辑（群/成员信息、精华消息、戳一戳、群公告）收口为独立插件，通过核心 `onebot` 协议网关调用。
+> 将 QQ 平台专属交互与兼容逻辑收口为独立插件，通过宿主协议网关按当前通道调用。
 
 ## 实际行为
 
 - **纯协议网关调用**：插件通过 `HostServices::call_protocol` 同时兼容 `onebot` 与 `qq_official` 两种协议后端，不直接依赖 `adapter-qq` 或 `core`。
 - **通道边界**：
   - `qq.channel_status`（`/QQ状态`、`/频道状态`）与 `qq.group_info`（`/群信息`）同时支持 OneBot QQ 与 QQ 官方机器人通道。
+  - `qq.bot_info`（`/机器人信息`）、`qq.current_identity`（`/我的身份`）、`qq.capabilities`（`/QQ能力`、`/接口能力`）支持两条通道，均为只读操作。命令无需模型，仍受宿主 Tool/Skill 开关及会话授权约束。
   - `qq.member_info`、`qq.user_info`、`qq.essence_list`、`qq.poke`、`qq.group_notice`、`qq.qzone_*` 与群管/审核能力仅在 `onebot` 通道可用；在 `qq_official` 通道中自动隐藏并在直接调用时明确提示不支持。
+- **官方身份与能力查询**：
+  - 插件整体支持 OneBot 与官方通道的群聊/私聊，面板预检不再错误要求全部操作使用 OneBot 群聊；具体能力仍按各自通道、插件配置及权限校验。
+  - 机器人资料通过官方 `GET /users/@me` 或 OneBot `get_login_info` 实时读取，只返回必要资料字段；缺少有效机器人 ID 时报告失败，不把 AppID 当 Bot ID 或 QQ 号。官方接口参见[腾讯资料文档](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/channel/manage/user/me.md)。
+  - `/我的身份` 只读取宿主传入的当前会话和发送者，官方身份返回 AppID、用户 OpenID、会话 OpenID 和原始内部标识，明确区别 QQ 号；不查询其他人、不合并人物、不授予管理权。官方上下文须匹配当前协议账号，私聊目标还须匹配发送者，拒绝跨账号、混用 QQ 号或畸形标识。
+  - `/QQ能力` 根据已注册工具及其当前通道适用性生成清单，包含插件配置约束，不代表宿主最终授权、持久 Tool 开关或腾讯账号的实际接口授权；`provider_permissions=not_queried`。同时标注官方被动回复时限、次数和单图限制；连接在线不代表真实调用成功。图片/表情实际发送走[QQ 适配器](../../adapter-qq/qq.md)。
+  - 官方通道不支持的群管、审核、QQ空间技能从自然语言技能列表隐藏，工具执行入口再次校验通道，避免绕过展示层后误用 OneBot 服务。显式命令仍受宿主技能适用性和工具授权校验，不进行跨通道降级。
 - **能力清单**：
   - `qq.group_info` / `/群信息`：查询当前 QQ 群信息（`get_group_info`）。
   - `qq.member_info` / `/群成员 [QQ号]`：查询当前群成员信息（`get_group_member_info`）。
@@ -29,8 +36,11 @@
 ## 对应实现（本页负责的主源码）
 
 - [`plugins/qq/src/lib.rs`](../../../../plugins/qq/src/lib.rs)
+- [`plugins/qq/src/channel.rs`](../../../../plugins/qq/src/channel.rs)
 - [`plugins/qq/src/tools.rs`](../../../../plugins/qq/src/tools.rs)
 
 ## 验证入口
 
 - [`plugins/qq/src/tests.rs`](../../../../plugins/qq/src/tests.rs)
+
+新增回归覆盖官方群/私聊身份与账号隔离、真实资料字段裁剪、无模型命令、能力清单与实际工具适用性一致，以及所有不支持操作在调用 OneBot 服务前拒绝。自动化使用模拟宿主，不作为真实腾讯资料查询或群管理权限验收证据。

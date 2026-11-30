@@ -78,6 +78,18 @@ async fn command_and_agent_share_tool_permissions_without_recursively_taking_the
     )
     .await
     .unwrap();
+    let metadata = manager
+        .list()
+        .into_iter()
+        .find(|p| p["name"] == "qq")
+        .unwrap();
+    assert_eq!(metadata["requires_onebot"], false);
+    assert_eq!(metadata["requires_group"], false);
+    // Service declarations remain enabled; they are independent of whole-plugin scope.
+    assert!(yuantuan_plugin_qq::plugin().uses_group_moderation());
+    assert!(yuantuan_plugin_qq::plugin().uses_qzone());
+    assert!(yuantuan_plugin_qq::moderator::plugin().requires_onebot());
+    assert!(yuantuan_plugin_qq::moderator::plugin().requires_group());
     let tool = tools.get("qq.qzone_publish").unwrap();
     yuantuan_core::capabilities::register(
         &db_path,
@@ -96,8 +108,14 @@ async fn command_and_agent_share_tool_permissions_without_recursively_taking_the
     .unwrap();
     let skill = skills.get("qq.qzone_publish").unwrap();
     assert!(!skill.accepts_empty_command());
-    assert!(skills.get("qq.qzone_status").unwrap().accepts_empty_command());
-    assert!(skills.get("qq.qzone_history").unwrap().accepts_empty_command());
+    assert!(skills
+        .get("qq.qzone_status")
+        .unwrap()
+        .accepts_empty_command());
+    assert!(skills
+        .get("qq.qzone_history")
+        .unwrap()
+        .accepts_empty_command());
     assert!(skill
         .invoke(&context(), json!({"content":"禁用Tool时不应发布"}))
         .await
