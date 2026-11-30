@@ -79,6 +79,10 @@ OneBot 传输层通过 [`onebot_gateway`](../../../crates/adapter-qq/src/client.
 
 ## 网关续接与观测
 
+官方消息接收分阶段记录：网关事件到达、消息必要字段是否齐备、消息入库（本地消息编号），以及未入库原因 `invalid_envelope`、`invalid_timestamp`、`bot_sender`、`empty_content`、`duplicate_message`。数据库处理异常明确记录后按原策略重连，不支持的二进制帧只记录长度。日志不写消息正文、OpenID、媒体 URL、访问令牌或 `message_scene` 鉴权数据；未知事件名只接受不超过64字节的大写字母、数字和下划线。没有入库记录不再直接解释为腾讯没有推送，应先查看网关及解析日志。
+
+发送者优先使用已有 `author.member_openid` / `author.user_openid`；字段缺失或为 null 时，兼容新版事件的 `author.id`，仍按原 AppID 命名空间保存人物，既有专用字段不被覆盖。无效专用标识不自动换用另一个身份，不从昵称、正文或跨通道记忆关联推断权限。字段契约参见[官方全量群事件](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html)。该兼容基于文档及模拟事件验证，尚不能据此断定某次真实收不到消息就是字段差异造成的。
+
 READY/RESUMED明确记录已连接；服务端Op7正常轮换记为INFO并短延时续接，保留会话与最新序号。未建立有效连接的连续失败继续退避，续接未确认三次后重新Identify。4006/4007与内部错误等重新建立会话，4009保留Resume。权限、封禁和无效参数关闭码停止循环并显示具体码。心跳未ACK仍断开重连，不用历史READY掩盖当前状态。参考[腾讯关闭码](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/dev-prepare/error-trace/websocket.md)。
 
 实现：[媒体预检与上传](../../../crates/adapter-qq/src/official/media.rs)。回归覆盖模拟群/私聊上传与发送、序号与来源、上传拒绝不发送、缺回执不重试、数据目录隔离、GIF原字节，以及READY→Op7→Resume→心跳ACK。真实客户端图像和动画展示仍需单独验收。

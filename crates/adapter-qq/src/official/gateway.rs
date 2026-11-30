@@ -174,7 +174,21 @@ impl OfficialQq {
                                     ready = true;
                                 }
                                 "RESUMED" => ready = session.id.is_some(),
-                                _ if ready => ingest::accept(self, kind, &event["d"]).await?,
+                                _ if ready => {
+                                    // Event names only; never record raw payloads, tokens,
+                                    // message_scene authentication data or chat contents.
+                                    let event_name = if kind.len() <= 64
+                                        && kind.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') {
+                                        kind
+                                    } else {
+                                        "UNRECOGNIZED"
+                                    };
+                                    tracing::info!(event=event_name,sequence=?event["s"].as_u64(),"QQ 官方网关事件已接收");
+                                    if let Err(error) = ingest::accept(self, kind, &event["d"]).await {
+                                        tracing::error!(event=event_name,error=%error,"QQ 官方消息处理失败");
+                                        return Err(error);
+                                    }
+                                }
                                 _ => continue,
                             }
                             if let Some(seq) = event["s"].as_u64() { session.sequence = Some(seq); }
@@ -222,6 +236,9 @@ async fn next_payload(socket: &mut Socket) -> Result<Value> {
             }
             Some(Ok(Message::Close(frame))) => {
                 return Err(Closed(frame.map(|f| f.code.into()).unwrap_or(1000)).into());
+            }
+            Some(Ok(Message::Binary(bytes))) => {
+                tracing::warn!(frame_bytes=bytes.len(),"QQ 官方网关收到不支持的二进制帧，未解析");
             }
             Some(Ok(_)) => {}
             Some(Err(_)) => bail!("QQ 官方网关读取失败"),
