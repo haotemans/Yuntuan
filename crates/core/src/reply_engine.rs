@@ -1011,6 +1011,7 @@ async fn process_plugin_result(
         }
     }
     if !artifacts.is_empty()
+        && crate::platform::chat_platform(&job.chat_id).is_none()
         && policy
             .forward_threshold
             .is_some_and(|n| artifacts.len() >= n.max(1))
@@ -1104,7 +1105,7 @@ async fn process_plugin_result(
                 }],
             )
             .await;
-        } else if delivery == MediaDelivery::Unconfirmed {
+        } else if delivery == MediaDelivery::Unconfirmed && crate::platform::chat_platform(&job.chat_id).is_none() {
             process_bubbles(
                 eng,
                 job,
@@ -1281,6 +1282,15 @@ async fn process_media_caption_with_file(
     match send_with_retry(eng, job, &req).await {
         Ok(data) => {
             let message_id = data.get("message_id").and_then(|x| x.as_i64());
+            let confirmed = message_id.is_some() || (crate::platform::chat_platform(&job.chat_id).is_some()
+                && data["platform_message_id"].as_str().is_some_and(|id|!id.is_empty()));
+            if crate::platform::chat_platform(&job.chat_id).is_some() && !confirmed {
+                eng.bus.publish(Event::BubbleSent(BubbleSentPayload {
+                    chat_id:job.chat_id.clone(),bubble_index:0,total:1,ok:false,
+                    note:Some("QQ 官方图片未返回消息回执，送达待确认，保留文件且不自动重发".into()),
+                }));
+                return MediaDelivery::Unconfirmed;
+            }
             if let Some(id) = message_id {
                 eng.self_ids.record(id);
             }
@@ -1298,11 +1308,11 @@ async fn process_media_caption_with_file(
                 },
                 kind == "image",
                 message_id,
-                meme_id.filter(|_| message_id.is_some()),
+                meme_id.filter(|_| confirmed),
             )
             .await;
             let note = if retention == ArtifactRetention::DeleteAfterSend {
-                if message_id.is_some() {
+                if confirmed {
                     match remove_delivered_artifact(&eng.db_path, path).await {
                         Ok(()) => format!("{note}；临时文件已删除"),
                         Err(e) => {

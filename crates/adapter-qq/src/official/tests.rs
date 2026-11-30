@@ -194,3 +194,70 @@ async fn official_gateway_and_passive_replies_keep_namespaces_and_receipts() {
     database.close().await;
     let _ = std::fs::remove_file(path);
 }
+
+#[tokio::test]
+async fn official_images_upload_then_send_with_original_scope_and_opaque_receipt(){
+    use std::sync::atomic::{AtomicUsize,Ordering};
+    use base64::Engine;
+    let root=std::env::temp_dir().join(format!("yt-official-media-{}",rand_suffix()));
+    std::fs::create_dir_all(root.join("plugins/nai-image/artifacts")).unwrap();
+    let path=root.join("test.db");let mut c=db::connect(&path).await.unwrap();db::migrate(&mut c).await.unwrap();
+    let bus=EventBus::default();
+    let mut adapter=OfficialQq::new(OfficialQqConfig{enabled:true,app_id:"123".into(),app_secret:"fixture-secret".into(),..Default::default()},path.clone(),bus).unwrap();
+    let image=b"\x89PNG\r\n\x1a\nfixture";
+    let file=root.join("plugins/nai-image/artifacts/generated.png");std::fs::write(&file,image).unwrap();
+    let uploads=Arc::new(AtomicUsize::new(0));let sends=Arc::new(AtomicUsize::new(0));
+    let mode=Arc::new(AtomicUsize::new(0));let upload_mode=mode.clone();let send_mode=mode.clone();
+    let u=uploads.clone();let s=sends.clone();
+    let router=Router::new().route("/token",post(||async{Json(json!({"access_token":"media-token","expires_in":7200}))}))
+        .route("/v2/{kind}/{recipient}/files",post(move|Path((kind,recipient)):Path<(String,String)>,headers:HeaderMap,Json(body):Json<Value>|{let u=u.clone();let mode=upload_mode.clone();async move{
+            assert_eq!(headers["authorization"],"QQBot media-token");assert_eq!(headers["x-union-appid"],"123");
+            assert!(matches!((kind.as_str(),recipient.as_str()),("groups","room")|("users","member")));
+            assert_eq!(body["srv_send_msg"],false);assert_eq!(body["file_type"],1);assert!(body.get("url").is_none());
+            assert_eq!(base64::engine::general_purpose::STANDARD.decode(body["file_data"].as_str().unwrap()).unwrap(),image);
+            u.fetch_add(1,Ordering::SeqCst);
+            if mode.load(Ordering::SeqCst)==1 {(axum::http::StatusCode::BAD_REQUEST,Json(json!({"code":850019})))}else{(axum::http::StatusCode::OK,Json(json!({"file_info":"uploaded-info","file_uuid":"uuid","ttl":3600})))}
+        }}))
+        .route("/v2/{kind}/{recipient}/messages",post(move|Path((kind,recipient)):Path<(String,String)>,Json(body):Json<Value>|{let s=s.clone();let mode=send_mode.clone();async move{
+            assert!(matches!((kind.as_str(),recipient.as_str()),("groups","room")|("users","member")));
+            assert_eq!(body["msg_type"],7);assert_eq!(body["media"]["file_info"],"uploaded-info");assert_eq!(body["content"],"画好了");
+            assert!(body["msg_seq"].as_i64().is_some_and(|v|v>0));s.fetch_add(1,Ordering::SeqCst);Json(if mode.load(Ordering::SeqCst)==2 {json!({})}else{json!({"id":"opaque-image-receipt"})})
+        }}));
+    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();let address=listener.local_addr().unwrap();
+    let server=tokio::spawn(async move{axum::serve(listener,router).await.unwrap()});
+    let inner=Arc::get_mut(&mut adapter.0).unwrap();inner.token_url=format!("http://{address}/token");inner.api_root=format!("http://{address}");
+    let mut last=None;
+    for (event,body,chat_type) in [
+        ("GROUP_AT_MESSAGE_CREATE",json!({"id":"group-image","group_openid":"room","author":{"member_openid":"member"},"content":"画图"}),ChatType::Group),
+        ("C2C_MESSAGE_CREATE",json!({"id":"private-image","author":{"user_openid":"member"},"content":"画图"}),ChatType::Private),
+    ]{
+        let mut body=body;body["timestamp"]=json!(sqlx::query_scalar::<_,String>("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')").fetch_one(&mut *c).await.unwrap());
+        ingest::accept(&adapter,event,&body).await.unwrap();
+        let (id,chat):(i64,String)=sqlx::query_as("SELECT msg_id,chat_id FROM messages ORDER BY msg_id DESC LIMIT 1").fetch_one(&mut *c).await.unwrap();
+        let source=if chat_type==ChatType::Group{yuantuan_core::meme::file_url(&file)}else{format!("base64://{}",base64::engine::general_purpose::STANDARD.encode(image))};
+        let req=SendRequest{chat_type,target:0,operation:SendOperation::Message,platform_reply:Some(PlatformReply{platform:QQ_OFFICIAL_ID,chat_id:chat,anchor_msg_id:id}),segments:json!([{"type":"image","data":{"file":source}},{"type":"text","data":{"text":"画好了"}}])};
+        let mut invalid=req.clone();invalid.segments=json!([{"type":"image","data":{"file":"base64://broken"}}]);assert!(adapter.send(invalid).await.is_err());
+        let receipt=adapter.send(req.clone()).await.unwrap();assert_eq!(receipt["platform_message_id"],"opaque-image-receipt");last=Some(req);
+    }
+    assert_eq!(uploads.load(Ordering::SeqCst),2);assert_eq!(sends.load(Ordering::SeqCst),2);
+    mode.store(1,Ordering::SeqCst);
+    let error=adapter.send(last.clone().unwrap()).await.unwrap_err();assert!(error.downcast_ref::<DeliveryUnconfirmed>().is_none());assert_eq!(sends.load(Ordering::SeqCst),2,"upload rejection must not send a message");
+    mode.store(2,Ordering::SeqCst);
+    let error=adapter.send(last.unwrap()).await.unwrap_err();assert!(error.downcast_ref::<DeliveryUnconfirmed>().is_some());assert_eq!(sends.load(Ordering::SeqCst),3,"uncertain delivery must not be retried");
+    server.abort();let database=c.database();drop(c);database.close().await;
+}
+
+fn rand_suffix()->String{format!("{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())}
+
+#[tokio::test]
+async fn official_media_preflight_rejects_mixed_payloads_and_paths_outside_data(){
+    use base64::Engine;
+    let root=std::env::temp_dir().join(format!("yt-official-preflight-{}",rand_suffix()));std::fs::create_dir_all(&root).unwrap();
+    let db=root.join("test.db");let png=format!("base64://{}",base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nfixture"));
+    for segments in [json!([{"type":"image","data":{"file":png}},{"type":"image","data":{"file":png}}]),json!([{"type":"video","data":{"file":"file:///etc/passwd"}}]),json!([{"type":"image","data":{"file":"https://example.org/a.png"}}]),json!([{"type":"image","data":{"file":"base64://YWJj"}}])]{assert!(media::prepare(&db,&segments).await.is_err());}
+    let outside=root.with_extension("png");std::fs::write(&outside,b"\x89PNG\r\n\x1a\nfixture").unwrap();
+    assert!(media::prepare(&db,&json!([{"type":"image","data":{"file":yuantuan_core::meme::file_url(&outside)}}])).await.is_err());
+    let gif=b"GIF89a-original-animated-bytes";let result=media::prepare(&db,&json!([{"type":"image","data":{"file":format!("base64://{}",base64::engine::general_purpose::STANDARD.encode(gif))}}])).await.unwrap();
+    assert_eq!(base64::engine::general_purpose::STANDARD.decode(result.image.unwrap()).unwrap(),gif);
+    std::fs::remove_file(outside).unwrap();
+}

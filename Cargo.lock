@@ -2928,6 +2928,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "futures-util",
  "image",
  "reqwest",
@@ -3017,6 +3018,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "yuantuan-plugin-qq"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "yuantuan-plugin-api",
+]
+
+[[package]]
 name = "yuantuan-plugin-quark-drive"
 version = "0.1.0"
 dependencies = [
@@ -3029,19 +3043,6 @@ dependencies = [
  "tokio",
  "yuantuan-plugin-api",
  "zip",
-]
-
-[[package]]
-name = "yuantuan-plugin-qq"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "yuantuan-plugin-api",
 ]
 
 [[package]]

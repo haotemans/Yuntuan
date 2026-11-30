@@ -32,7 +32,7 @@ OneBot 在登录握手后接收 NapCat 的 `notice/notify/poke`。事件账号�
 
 配置存于主配置文件的 `[qq_official]`，默认关闭。管理面板只显示密钥是否已保存，留空保留原值。云团从 `api.bot.qq.com` 获取令牌和网关地址，主动连接安全 WebSocket，支持新旧官方网关域名。收到 READY 或 RESUMED 后显示已连接；断线时退避并尝试续接。协议见 [腾讯 WebSocket 文档](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html)。
 
-接收 `C2C_MESSAGE_CREATE`、`GROUP_AT_MESSAGE_CREATE`，以及群侧授权后的 `GROUP_MESSAGE_CREATE`。全量事件由官方 `mentions.is_you` 标记判定是否 @ 当前机器人，普通消息按现有群聊策略参与决策和记忆。可识别的图片交给现有视觉链路。回复通过官方 API 被动发送文本，两种场景均在 60 分钟内，默认群聊每条最多 5 次、单聊最多 4 次，暂按标准群额度执行。回复使用原通道、原会话的锚点。不同事件类型重复派发按账号和原始消息 ID 去重，发送序号先持久化，回执不明时保持待确认。引用、主动推送、频道、出站富媒体与群管理留待扩展。详见 [全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 和 [发送规则](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)。
+接收 `C2C_MESSAGE_CREATE`、`GROUP_AT_MESSAGE_CREATE`，以及群侧授权后的 `GROUP_MESSAGE_CREATE`。全量事件由官方 `mentions.is_you` 标记判定是否 @ 当前机器人，普通消息按现有群聊策略参与决策和记忆。可识别的图片交给现有视觉链路。回复通过官方 API 被动发送文字或单张图片（可附文字），两种场景均在 60 分钟内，默认群聊每条最多 5 次、单聊最多 4 次，暂按标准群额度执行。回复使用原通道、原会话的锚点。不同事件类型重复派发按账号和原始消息 ID 去重，发送序号先持久化，回执不明时保持待确认。引用、主动推送、频道、视频/语音/文件与群管理留待扩展。详见 [全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 和 [发送规则](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)。
 
 两条通道使用同一个记忆库。管理员可在「平台接入 → QQ 官方机器人 → 跨通道记忆关联」每行填写 `OpenID = OneBot QQ 号`，保存后重启。配置文件等价字段为 `[qq_official.memory_links]`，QQ 号需用字符串。管理员可从记忆人物列表 API `/api/memories/people` 的 `id` 或 `aliases` 中读取 `qq-official_user_<AppID>_<OpenID>` 对应的 OpenID。确认属于同一人的身份合并展示为一张卡，原人物、会话、回执和权限保留各自的标识。人物记忆的读取规则详见[记忆库](../core/memory.md)。
 
@@ -66,3 +66,19 @@ OneBot 在登录握手后接收 NapCat 的 `notice/notify/poke`。事件账号�
 QQ空间通过装配层注入受限服务并复用现有NapcatSender，不导出QQ登录凭据。`send_qzone_msg` 使用90秒回执等待，兼容图片数组为字符串的原生接口；普通非媒体动作预算不变。账号、图片和发布回执规则见[QQ空间](../extensions/plugins/qzone.md)，不将QQ连接成功当作说说已经发布。
 
 OneBot 传输层通过 [`onebot_gateway`](../../../crates/adapter-qq/src/client.rs) 实现 `ProtocolGateway`，QQ 官方机器人通过 [`official_gateway`](../../../crates/adapter-qq/src/official.rs) 实现 `ProtocolGateway`，共同注册到 `ServiceRegistry` 供平台插件调用；[`avatar_resolver`](../../../crates/adapter-qq/src/lib.rs) 为核心记忆库注入 QQ 头像解析接口，跨通道身份关联经核心 `sync_platform_identity_links` 写入，[`platform.rs`](../../../crates/core/src/platform.rs) 提供通用 `resolved_chat_platform` 解析。NapCat 动态 `SharedToken` 已下沉回 [`client.rs`](../../../crates/adapter-qq/src/client.rs)，不再由核心 `core` 持有 `napcat_slot`。
+
+## 官方图片、表情与生图回复
+
+适配层接收文字和至多一张图片，先完整预检再调用接口。库存表情的 base64、NAI 等插件本地图片、任务结果单张图片共用同一路径。单图上限8MiB，接受 PNG/JPEG/GIF/WebP 文件签名；GIF保留原始字节，不转换为静态首帧。腾讯侧格式、大小和审核限制仍以接口返回为准，上传成功不等于客户端可见或动画播放成功。单消息多图、合并转发、视频等在发送前拒绝。
+
+本地 file URL 必须解析到当前数据库父目录（data）内的普通文件，拒绝符号链接逃逸；不下载工具参数中的任意远端 URL。以纯 base64 file_data 调用同类型目标的 POST /v2/users/{openid}/files 或 /v2/groups/{group_openid}/files，固定 srv_send_msg=false。取得 file_info 后以 msg_type=7、media.file_info 和原消息 msg_id/msg_seq 发送，不公开本地图片 HTTP 地址。
+
+协议参见[腾讯富媒体接口](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/rich-media.md)与[官方 SDK 示例](https://github.com/tencent-connect/botpy/blob/master/examples/demo_group_reply_file.py)。公开文档仍将 file_data 标为未支持；本轮真实账号已用本地 PNG 上传取得 file_info，这只证明该账号当前接口可用，不推广为所有账号保证。腾讯拒绝时报告上传失败并保留产物，不自动改走公网托管。
+
+上传未返回 file_info 不发送消息。最终发送超时、HTTP 5xx、成功响应损坏或缺少消息ID均标为送达待确认，不自动重试、不清理产物；成功以官方字符串ID为准。回复来源、时限与次数仍校验，失败占用的序号不回滚，避免重复使用不确定动作编号。
+
+## 网关续接与观测
+
+READY/RESUMED明确记录已连接；服务端Op7正常轮换记为INFO并短延时续接，保留会话与最新序号。未建立有效连接的连续失败继续退避，续接未确认三次后重新Identify。4006/4007与内部错误等重新建立会话，4009保留Resume。权限、封禁和无效参数关闭码停止循环并显示具体码。心跳未ACK仍断开重连，不用历史READY掩盖当前状态。参考[腾讯关闭码](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/dev-prepare/error-trace/websocket.md)。
+
+实现：[媒体预检与上传](../../../crates/adapter-qq/src/official/media.rs)。回归覆盖模拟群/私聊上传与发送、序号与来源、上传拒绝不发送、缺回执不重试、数据目录隔离、GIF原字节，以及READY→Op7→Resume→心跳ACK。真实客户端图像和动画展示仍需单独验收。

@@ -71,7 +71,7 @@ const platforms = [
     endpoint:{label:'反向 WebSocket', format:address => `ws://${address}/ws`},
   },
   {
-    id:'qq_official', title:'QQ 官方机器人', description:'接收单聊和群消息，支持文字回复。群全量消息由 QQ 群授权。',
+    id:'qq_official', title:'QQ 官方机器人', description:'接收单聊和群消息，支持文字、单张图片、表情与生图结果回复。图片最多 8MiB；群全量消息由 QQ 群授权。',
     configKey:'qq_official', addressKey:'app_id', secretKey:'app_secret',
     defaultEnabled:false, defaultAddress:'',
     addressLabel:'AppID', addressPlaceholder:'开放平台的机器人 AppID', secretLabel:'AppSecret',
