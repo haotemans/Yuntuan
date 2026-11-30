@@ -227,6 +227,7 @@ impl Handler {
         }
     }
     async fn execute(&self, ctx: &ToolCtx, args: Value) -> Result<ToolOutput> {
+        crate::tools::ensure_onebot(ctx)?;
         if ctx.chat_type != "group" {
             bail!("敬之仅支持群聊");
         }
@@ -315,6 +316,10 @@ impl Tool for Handler {
 }
 #[async_trait]
 impl Skill for Handler {
+    fn available_in_chat(&self, chat_id: &str) -> bool {
+        !chat_id.starts_with("qq-official_")
+    }
+
     fn def(&self) -> SkillDef {
         SkillDef {
             name: self.name(),

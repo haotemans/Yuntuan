@@ -148,7 +148,7 @@ pub(crate) struct Handler {
     pub op: Op,
 }
 
-fn ensure_onebot(ctx: &ToolCtx) -> Result<()> {
+pub(crate) fn ensure_onebot(ctx: &ToolCtx) -> Result<()> {
     ensure!(
         ctx.inferred_platform() == ONEBOT,
         ToolError::new(
@@ -492,6 +492,23 @@ impl Tool for Handler {
 
 #[async_trait]
 impl Skill for Handler {
+    fn available_in_chat(&self, chat_id: &str) -> bool {
+        if chat_id.starts_with("qq-official_") {
+            return matches!(self.op, Op::ChannelStatus)
+                || (matches!(self.op, Op::GroupInfo)
+                    && self.settings.allow_group_queries
+                    && chat_id.starts_with("qq-official_group_"));
+        }
+        match self.op {
+            Op::ChannelStatus => true,
+            Op::GroupInfo | Op::MemberInfo | Op::UserInfo | Op::EssenceList => {
+                self.settings.allow_group_queries
+            }
+            Op::Poke => self.settings.allow_poke,
+            Op::GroupNotice => self.settings.allow_owner_notice,
+        }
+    }
+
     fn def(&self) -> SkillDef {
         SkillDef {
             name: self.op.tool_name(),

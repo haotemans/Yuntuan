@@ -176,6 +176,7 @@ impl Handler {
     }
     }
     async fn execute(&self, ctx: &ToolCtx, args: Value) -> Result<ToolOutput> {
+        crate::tools::ensure_onebot(ctx)?;
         let actor = ctx
             .sender_pid
             .strip_prefix("p_")
@@ -312,6 +313,10 @@ impl Tool for Handler {
 }
 #[async_trait]
 impl Skill for Handler {
+    fn available_in_chat(&self, chat_id: &str) -> bool {
+        !chat_id.starts_with("qq-official_")
+    }
+
     fn def(&self) -> SkillDef {
         SkillDef{name:self.name(),description:self.description(),prompt_template:String::new(),tools:vec![self.name()],role_hint:Some("仅执行当前管理员明确授权的申请操作。先读取真实申请编号，不编造flag、申请人或权限；好友管理仅允许超级管理员私聊。")}
     }

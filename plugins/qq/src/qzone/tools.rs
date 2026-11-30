@@ -36,6 +36,7 @@ impl Handler {
         args
     }
     async fn execute(&self, ctx: &ToolCtx, args: Value) -> Result<ToolOutput> {
+        crate::tools::ensure_onebot(ctx)?;
         match self.op {
             Op::Publish => self.publisher.publish(ctx, self.args(args)).await,
             Op::Status => self.publisher.status(ctx).await,
@@ -80,6 +81,10 @@ impl Tool for Handler {
 }
 #[async_trait]
 impl Skill for Handler {
+    fn available_in_chat(&self, chat_id: &str) -> bool {
+        !chat_id.starts_with("qq-official_")
+    }
+
     fn def(&self) -> SkillDef {
         SkillDef {
             name: self.name(),

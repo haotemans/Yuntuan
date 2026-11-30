@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use tokio::task::JoinHandle;
 use yuantuan_plugin_api::*;
 
+mod channel;
 pub mod moderator;
 pub mod qzone;
 #[cfg(test)]
@@ -153,6 +154,7 @@ impl Plugin for QqPlatformPlugin {
 
         qzone::register_qzone_capabilities(&ctx, &config, &mut caps)?;
         let worker = moderator::register_moderator_capabilities(&ctx, &config, &mut caps)?;
+        channel::register(ctx.host.clone(), &mut caps);
         if let Some(previous) = self.moderator_worker.lock().unwrap().replace(worker) {
             previous.abort();
         }
