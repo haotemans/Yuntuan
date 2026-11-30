@@ -14,6 +14,7 @@
 
 - `Tool` 是结构化执行能力；`Skill` 是 Rust trait 定义的技能入口；`Plugin` 把 Tool/Skill 打包给宿主，管理归属、会话范围、超时、并发和输出限制。
 - 当前插件在构建时编译进程序，面板支持列出、配置和启停已编译插件；把任意插件文件丢进目录不会自动安装。
+- `Plugin::requires_onebot/requires_group` 单独声明整个插件的会话限制，默认保留旧插件行为；`uses_group_moderation/uses_qzone` 仅声明可使用的宿主服务。混合通道插件可覆盖前者，并按各 Tool/Skill 限制实际支持范围。鸿雁因此可通过官方私聊配置预检，不再因其中包含群管/空间功能而整体标记为 OneBot 群聊专用；预检仍只表示配置允许，不替代实际操作者及平台权限核验。
 - `SKILL.md` 是插件的参考或使用契约，不代表运行时会自动解析并安装 Markdown Skill。
 
 好友与入群申请通过受限 `HostServices.membership` 服务提供，仅主理人插件且已声明管理能力可用；宿主传递已应用的配置和会话范围，适配层按真实申请核验权限。共享申请动作与群规则类型在 [`membership.rs`](../../../crates/plugin-api/src/membership.rs)，业务约束见[主理人](plugins/moderator.md)。

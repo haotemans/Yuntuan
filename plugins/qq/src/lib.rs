@@ -84,6 +84,14 @@ impl Plugin for QqPlatformPlugin {
         true
     }
 
+    fn requires_onebot(&self) -> bool {
+        false
+    }
+
+    fn requires_group(&self) -> bool {
+        false
+    }
+
     fn default_timeout_ms(&self) -> u64 {
         120_000
     }

@@ -156,7 +156,10 @@ async fn plugin_stop_cancels_automatic_request_polling() {
         )
         .await
         .unwrap();
-    assert!(caps.tools.iter().any(|tool| tool.name() == "qq.group_requests"));
+    assert!(caps
+        .tools
+        .iter()
+        .any(|tool| tool.name() == "qq.group_requests"));
     tokio::task::yield_now().await;
     assert!(h
         .calls
