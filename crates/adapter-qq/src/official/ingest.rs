@@ -26,13 +26,11 @@ fn image_url(attachment: &Value) -> Option<String> {
         && parsed.username().is_empty()
         && parsed.password().is_none()
         && parsed.port_or_known_default() == Some(443)
-        && parsed
-            .host_str()
-            .is_some_and(|host| {
-                host == "multimedia.nt.qq.com.cn"
-                    || host.ends_with(".qq.com")
-                    || host.ends_with(".qpic.cn")
-            }))
+        && parsed.host_str().is_some_and(|host| {
+            host == "multimedia.nt.qq.com.cn"
+                || host.ends_with(".qq.com")
+                || host.ends_with(".qpic.cn")
+        }))
     .then_some(url)
 }
 
@@ -49,20 +47,44 @@ fn group_content<'a>(text: &'a str, is_self: impl FnOnce(&str) -> bool) -> &'a s
     text
 }
 
+// Current schemas also expose the same scoped OpenID as author.id. Keep the
+// existing specific field authoritative, so upgrading never rewrites identities.
+fn author_openid<'a>(author: &'a Value, field: &str) -> Option<&'a str> {
+    let value = match author.get(field) {
+        None | Some(Value::Null) => author.get("id"),
+        value => value,
+    };
+    value.and_then(Value::as_str).filter(|id| valid_openid(id))
+}
+
+fn ignored(event: &str, reason: &'static str) {
+    tracing::info!(event, reason, "QQ 官方消息未入库");
+}
+
 pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> Result<()> {
     let (kind, sender, recipient) = match event {
         "GROUP_AT_MESSAGE_CREATE" | "GROUP_MESSAGE_CREATE" => (
             "group",
-            data.pointer("/author/member_openid")
-                .and_then(Value::as_str),
+            author_openid(&data["author"], "member_openid"),
             data["group_openid"].as_str(),
         ),
         "C2C_MESSAGE_CREATE" => {
-            let user = data.pointer("/author/user_openid").and_then(Value::as_str);
+            let user = author_openid(&data["author"], "user_openid");
             ("private", user, user)
         }
         _ => return Ok(()),
     };
+    tracing::info!(
+        event,
+        chat_type = kind,
+        has_sender = sender.is_some(),
+        has_recipient = recipient.is_some_and(valid_openid),
+        has_message_id = data["id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty() && id.len() <= 512),
+        has_timestamp = data["timestamp"].as_str().is_some_and(|ts| ts.len() <= 64),
+        "QQ 官方消息已到达"
+    );
     let (Some(sender), Some(recipient), Some(key), Some(timestamp)) = (
         sender.filter(|id| valid_openid(id)),
         recipient.filter(|id| valid_openid(id)),
@@ -71,9 +93,11 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
             .filter(|id| !id.is_empty() && id.len() <= 512),
         data["timestamp"].as_str().filter(|ts| ts.len() <= 64),
     ) else {
+        ignored(event, "invalid_envelope");
         return Ok(());
     };
     if data.pointer("/author/bot").and_then(Value::as_bool) == Some(true) {
+        ignored(event, "bot_sender");
         return Ok(());
     }
     let mut image_urls = Vec::new();
@@ -130,6 +154,7 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
     .take(16000)
     .collect();
     if text.is_empty() && image_urls.is_empty() && !at_me {
+        ignored(event, "empty_content");
         return Ok(());
     }
     let chat_id = format!("{QQ_OFFICIAL_PREFIX}{kind}_{account}_{recipient}");
@@ -149,6 +174,7 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
         .fetch_one(&mut *c)
         .await?;
     let Some(ts) = ts.filter(|ts| *ts > 0 && *ts <= yuantuan_core::window::now() + 120) else {
+        ignored(event, "invalid_timestamp");
         return Ok(());
     };
     let mut tx = c.begin_immediate().await?;
@@ -161,6 +187,7 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
     .fetch_one(&mut *tx)
     .await?;
     if seen {
+        ignored(event, "duplicate_message");
         return Ok(());
     }
     sqlx::query(
@@ -213,6 +240,14 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
             .await?;
     }
     tx.commit().await?;
+    tracing::info!(
+        event,
+        msg_id,
+        chat_type = kind,
+        at_me,
+        has_image,
+        "QQ 官方消息已入库"
+    );
     adapter
         .0
         .bus

@@ -247,6 +247,68 @@ async fn official_images_upload_then_send_with_original_scope_and_opaque_receipt
     server.abort();let database=c.database();drop(c);database.close().await;
 }
 
+#[tokio::test]
+async fn official_common_author_id_keeps_existing_identity_and_rejects_invalid_specific_ids() {
+    let root = std::env::temp_dir().join(format!("yt-official-author-{}", rand_suffix()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("test.db");
+    let mut c = db::connect(&path).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    let timestamp: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')")
+        .fetch_one(&mut *c).await.unwrap();
+    let database = c.database();
+    drop(c);
+    let bus = EventBus::default();
+    let mut received = bus.subscribe();
+    let adapter = OfficialQq::new(OfficialQqConfig {
+        enabled: true, app_id: "123".into(), app_secret: "fixture".into(), ..Default::default()
+    }, path.clone(), bus).unwrap();
+    let base = json!({"id":"source","timestamp":timestamp,"content":"/QQ状态","group_openid":"room","author":{"id":"member"}});
+    for (index, (event, author)) in [
+        ("GROUP_MESSAGE_CREATE", json!({"id":"member"})),
+        ("GROUP_AT_MESSAGE_CREATE", json!({"member_openid":"member","id":"other"})),
+        ("C2C_MESSAGE_CREATE", json!({"id":"member"})),
+        ("C2C_MESSAGE_CREATE", json!({"user_openid":null,"id":"member"})),
+        ("C2C_MESSAGE_CREATE", json!({"user_openid":"member","id":"other"})),
+    ].into_iter().enumerate() {
+        let mut data = base.clone();
+        data["id"] = json!(format!("source-{index}"));
+        data["author"] = author;
+        ingest::accept(&adapter, event, &data).await.unwrap();
+        let Event::MessageReceived(message) = received.try_recv().unwrap() else { panic!("expected message") };
+        assert_eq!(message.sender_pid, "qq-official_user_123_member");
+        assert_eq!(message.text, "/QQ状态");
+        assert_eq!(message.at_me, event == "GROUP_AT_MESSAGE_CREATE");
+        // Duplicate deliveries must not dispatch a second command or create another person.
+        ingest::accept(&adapter, event, &data).await.unwrap();
+        assert!(matches!(received.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Empty)));
+    }
+    for (index, patch) in [
+        json!({"author":{"member_openid":"../bad","id":"member"}}),
+        json!({"author":{"member_openid":7,"id":"member"}}),
+        json!({"author":{"id":"../bad"}}),
+        json!({"author":{"id":"member","bot":true}}),
+        json!({"group_openid":"../bad"}),
+        json!({"timestamp":42}),
+        json!({"timestamp":"not-a-timestamp"}),
+        json!({"timestamp":"2999-01-01T00:00:00Z"}),
+        json!({"content":""}),
+    ].into_iter().enumerate() {
+        let mut data = base.clone();
+        data["id"] = json!(format!("invalid-{index}"));
+        for (key, value) in patch.as_object().unwrap() { data[key] = value.clone(); }
+        ingest::accept(&adapter, "GROUP_MESSAGE_CREATE", &data).await.unwrap();
+        assert!(matches!(received.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Empty)));
+    }
+    let mut c = db::connect(&path).await.unwrap();
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM messages").fetch_one(&mut *c).await.unwrap(),5);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM persons WHERE person_id LIKE 'qq-official_user_%'").fetch_one(&mut *c).await.unwrap(),1);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM platform_messages").fetch_one(&mut *c).await.unwrap(),5);
+    drop(c);
+    database.close().await;
+    let _ = std::fs::remove_dir_all(root);
+}
+
 fn rand_suffix()->String{format!("{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())}
 
 #[tokio::test]
