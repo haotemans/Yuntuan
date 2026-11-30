@@ -144,3 +144,29 @@ async fn verify_task_outbox(chat: &'static str, actor: &str, platform: Option<&'
 async fn schema_validator_rejects_invalid_arguments_before_external_call() {
     assert!(crate::capabilities::validate(&json!({"type":"object","required":["count"],"properties":{"count":{"type":"integer","minimum":1,"maximum":4}}}),&json!({"count":99})).is_err());
 }
+
+#[tokio::test]
+async fn official_generated_image_uses_opaque_receipt_for_retention_and_never_forwards(){
+    for confirmed in [true,false] {
+        let root=std::env::temp_dir().join(format!("yt-official-image-{}",rand::random::<u64>()));std::fs::create_dir_all(root.join("plugins/nai-image/artifacts")).unwrap();
+        let db=root.join("test.db");let mut c=crate::db::connect(&db).await.unwrap();crate::db::migrate(&mut c).await.unwrap();
+        let artifact=root.join("plugins/nai-image/artifacts/image.png");std::fs::write(&artifact,b"fixture-image").unwrap();
+        let count=Arc::new(AtomicUsize::new(0));let calls=count.clone();
+        let bus=EventBus::default();let mut rx=bus.subscribe();
+        let send:SendFn=Arc::new(move|request|{
+            calls.fetch_add(1,Ordering::SeqCst);assert_eq!(request.operation,SendOperation::Message);
+            assert_eq!(request.platform_reply.as_ref().unwrap().platform,crate::platform::QQ_OFFICIAL_ID);
+            assert_eq!(request.segments[0]["type"],"image");assert_eq!(request.segments[1]["data"]["text"],"生图结果");
+            Box::pin(async move{Ok(if confirmed{json!({"platform_message_id":"opaque-image!"})}else{json!({})})})
+        });
+        let eng=Arc::new(ReplyEngine::new(db.clone(),bus,send,Default::default(),Arc::new(std::sync::RwLock::new(ReplyCfg::default())),Default::default()));
+        let job=ReplyJob{freshness:None,chat_id:"qq-official_private_123_member".into(),chat_type:ChatType::Private,target:0,anchor_msg_id:1,mention:false,mention_qq:None,kind:JobKind::Image(artifact.clone())};
+        process_plugin_result(&eng,&job,"生图结果",&[artifact.clone()],ArtifactRetention::DeleteAfterSend,DeliveryPolicy{forward_threshold:Some(1),..Default::default()}).await;
+        assert_eq!(count.load(Ordering::SeqCst),1,"no forward or duplicate caption/failure sends");
+        assert_eq!(artifact.exists(),!confirmed);
+        let mut found=false;while let Ok(event)=rx.try_recv(){if let Event::BubbleSent(e)=event{assert_eq!(e.ok,confirmed);found=true}}
+        assert!(found);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM messages WHERE sender_pid='self'").fetch_one(&mut *c).await.unwrap(),i64::from(confirmed));
+        drop(eng);let pool=c.database();drop(c);pool.close().await;
+    }
+}

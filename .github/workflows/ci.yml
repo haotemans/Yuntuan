@@ -113,6 +113,8 @@ jobs:
           cargo test --locked -p yuantuan-adapter-qq --lib qzone
           cargo test --locked -p yuantuan-core --lib bot::tests::plugin_command_works_without_models_and_keeps_output_as_text
           cargo test --locked -p yuantuan-adapter-qq --lib moderation
+          cargo test --locked -p yuantuan-adapter-qq --lib official
+          cargo test --locked -p yuantuan-core --lib official_generated_image
           cargo test --locked -p yuantuan-core --lib bot::dispatch_tests
           cargo test --locked -p yuantuan-core --lib engagement::tests
           cargo test --locked -p yuantuan-core --test tool_usability

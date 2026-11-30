@@ -1,6 +1,7 @@
 //! QQ Open Platform gateway and passive replies. OpenIDs stay in this adapter.
 mod gateway;
 mod ingest;
+mod media;
 
 use anyhow::{anyhow, ensure, Context, Result};
 use reqwest::{Client, Response, Url};
@@ -125,6 +126,7 @@ impl OfficialQq {
             .http
             .request(method, format!("{}{path}", self.0.api_root))
             .header(reqwest::header::AUTHORIZATION, format!("QQBot {token}"))
+            .header("X-Union-Appid", &self.0.cfg.app_id)
     }
 
     async fn gateway_url(&self, token: &str) -> Result<String> {
@@ -156,19 +158,15 @@ impl OfficialQq {
         ensure!(self.0.cfg.enabled, "QQ 官方机器人未启用");
         ensure!(
             req.operation == SendOperation::Message,
-            "QQ 官方机器人当前支持文本回复"
+            "QQ 官方机器人不支持合并转发或撤回操作"
         );
         let source = req.platform_reply.context("缺少 QQ 官方机器人回复来源")?;
         ensure!(
             source.platform == QQ_OFFICIAL_ID,
             "QQ 官方机器人回复通道不匹配"
         );
-        let mut content = String::new();
-        for segment in req.segments.as_array().context("回复消息格式无效")? {
-            ensure!(segment["type"] == "text", "QQ 官方机器人当前支持文本回复");
-            content.push_str(segment["data"]["text"].as_str().unwrap_or_default());
-        }
-        ensure!(!content.trim().is_empty(), "QQ 官方机器人回复正文为空");
+        // Validate the complete payload before token requests, sequence allocation or uploads.
+        let prepared = media::prepare(&self.0.db_path, &req.segments).await?;
         let (scope, kind, limit) = match req.chat_type {
             ChatType::Group => ("groups", "group", 5_i64),
             ChatType::Private => ("users", "private", 4_i64),
@@ -194,20 +192,31 @@ impl OfficialQq {
         .context("QQ 官方回复来源不匹配、已过期或达到回复次数上限")?;
         ensure!(valid_openid(&recipient), "QQ 官方回复目标无效");
         drop(c);
+        let uploaded = if let Some(image) = prepared.image {
+            Some(self.upload_image(scope, &recipient, &token, image).await?)
+        } else { None };
+        let mut payload=json!({"content":prepared.content,"msg_type":0,"msg_id":msg_id,"msg_seq":seq});
+        if let Some(file_info)=uploaded {
+            payload["msg_type"]=json!(7);
+            payload["media"]=json!({"file_info":file_info});
+        }
         let response = self
             .request(
                 reqwest::Method::POST,
                 &format!("/v2/{scope}/{recipient}/messages"),
                 &token,
             )
-            .json(&json!({"content":content,"msg_type":0,"msg_id":msg_id,"msg_seq":seq}))
+            .json(&payload)
             .send()
             .await
             .map_err(|_| DeliveryUnconfirmed("QQ 官方回复未收到确认".into()))?;
         if response.status().as_u16() == 401 {
             self.0.token.lock().await.take();
         }
-        let result = response_json(response, "发送 QQ 官方回复").await?;
+        let accepted=response.status().is_success()||response.status().is_server_error();
+        let result = response_json(response, "发送 QQ 官方回复").await.map_err(|e| {
+            if accepted {anyhow!(DeliveryUnconfirmed("QQ 官方回复响应不完整，送达待确认".into()))}else{e}
+        })?;
         let id = result["id"]
             .as_str()
             .filter(|s| !s.is_empty() && s.len() <= 512)

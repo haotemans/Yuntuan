@@ -21,6 +21,8 @@ const INTENTS: u64 = 1 << 25;
 pub(super) struct Session {
     id: Option<String>,
     sequence: Option<u64>,
+    ready_at: Option<Instant>,
+    resume_failures: u8,
 }
 
 impl Session {
@@ -36,6 +38,14 @@ impl Session {
 
 #[derive(Debug)]
 struct Closed(u16);
+#[derive(Debug)]
+struct Reconnect;
+impl std::fmt::Display for Reconnect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "QQ 官方网关请求续接")
+    }
+}
+impl std::error::Error for Reconnect {}
 
 impl std::fmt::Display for Closed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -53,29 +63,52 @@ impl OfficialQq {
             let Err(error) = self.connect_gateway(&mut session).await else {
                 return;
             };
-            if self.status().state == "online" {
+            let lived = session.ready_at.take().map(|v| v.elapsed());
+            if lived.is_some_and(|v| v >= Duration::from_secs(60)) {
                 delay = Duration::from_secs(2);
             }
+            if lived.is_none() && session.id.is_some() {
+                session.resume_failures = session.resume_failures.saturating_add(1);
+                if session.resume_failures >= 3 {
+                    session = Session::default();
+                }
+            }
             let code = error.downcast_ref::<Closed>().map(|e| e.0);
-            if matches!(code, Some(4013 | 4014 | 4914 | 4915)) {
+            if matches!(
+                code,
+                Some(4001 | 4002 | 4010 | 4011 | 4012 | 4013 | 4014 | 4914 | 4915)
+            ) {
                 self.set_status(
                     "error",
-                    Some("请核对 QQ 开放平台账号状态和群聊/单聊权限".into()),
+                    Some(format!(
+                        "QQ 网关拒绝连接（{}），请核对账号、权限及连接参数",
+                        code.unwrap()
+                    )),
                 );
                 return;
             }
-            if matches!(code, Some(4004 | 4006 | 4007)) {
+            if matches!(code, Some(4004 | 4006 | 4007 | 4900..=4913)) {
                 session = Session::default();
             }
             if code == Some(4004) {
                 self.0.token.lock().await.take();
             }
+            let requested = error.is::<Reconnect>();
             let wait = if code == Some(4008) {
                 Duration::from_secs(60)
+            } else if requested && lived.is_some() {
+                Duration::from_secs(1)
             } else {
                 delay
             };
-            tracing::warn!(error=%error, "QQ 官方机器人将重连");
+            if requested && lived.is_some() {
+                tracing::info!(
+                    online_secs = lived.unwrap().as_secs(),
+                    "QQ 官方网关主动轮换，准备续接"
+                );
+            } else {
+                tracing::warn!(error=%error,close_code=code,retry_secs=wait.as_secs(),"QQ 官方机器人将重连");
+            }
             self.set_status("reconnecting", Some(error.to_string()));
             time::sleep(wait).await;
             delay = (delay * 2).min(Duration::from_secs(60));
@@ -146,11 +179,18 @@ impl OfficialQq {
                             }
                             if let Some(seq) = event["s"].as_u64() { session.sequence = Some(seq); }
                             if ready && self.status().state != "online" {
+                                session.ready_at=Some(Instant::now());
+                                session.resume_failures=0;
+                                tracing::info!(event=kind,"QQ 官方机器人网关已连接");
                                 self.set_status("online", None);
                             }
                         }
-                        Some(1) => send_payload(socket, json!({"op":1,"d":session.sequence})).await?,
-                        Some(7) => bail!("QQ 官方网关请求重连"),
+                        Some(1) => {
+                            send_payload(socket, json!({"op":1,"d":session.sequence})).await?;
+                            acknowledged=false;
+                            heartbeat.reset();
+                        }
+                        Some(7) => return Err(Reconnect.into()),
                         Some(9) => {
                             if event["d"] != true { *session = Session::default(); }
                             bail!("QQ 官方网关会话需要重新建立");
@@ -187,5 +227,63 @@ async fn next_payload(socket: &mut Socket) -> Result<Value> {
             Some(Err(_)) => bail!("QQ 官方网关读取失败"),
             None => return Err(anyhow!("QQ 官方网关已断开")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{extract::WebSocketUpgrade, routing::get, Router};
+
+    #[tokio::test]
+    async fn requested_reconnect_preserves_sequence_and_resumes_with_a_fresh_token() {
+        let app=Router::new()
+            .route("/first",get(|ws:WebSocketUpgrade|async{ws.on_upgrade(|mut ws|async move{
+                use axum::extract::ws::Message;
+                ws.send(Message::Text(json!({"op":10,"d":{"heartbeat_interval":100}}).to_string().into())).await.unwrap();
+                let identify:Value=serde_json::from_str(ws.recv().await.unwrap().unwrap().to_text().unwrap()).unwrap();assert_eq!(identify["op"],2);
+                ws.send(Message::Text(json!({"op":0,"t":"READY","s":17,"d":{"session_id":"session"}}).to_string().into())).await.unwrap();
+                ws.send(Message::Text(json!({"op":7}).to_string().into())).await.unwrap();
+            })}))
+            .route("/resume",get(|ws:WebSocketUpgrade|async{ws.on_upgrade(|mut ws|async move{
+                use axum::extract::ws::Message;
+                ws.send(Message::Text(json!({"op":10,"d":{"heartbeat_interval":100}}).to_string().into())).await.unwrap();
+                let resume:Value=serde_json::from_str(ws.recv().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+                assert_eq!(resume,json!({"op":6,"d":{"token":"QQBot refreshed","session_id":"session","seq":17}}));
+                ws.send(Message::Text(json!({"op":0,"t":"RESUMED","s":18,"d":{}}).to_string().into())).await.unwrap();
+                let beat:Value=serde_json::from_str(ws.recv().await.unwrap().unwrap().to_text().unwrap()).unwrap();assert_eq!(beat,json!({"op":1,"d":18}));
+                ws.send(Message::Text(json!({"op":11}).to_string().into())).await.unwrap();
+                ws.send(Message::Text(json!({"op":7}).to_string().into())).await.unwrap();
+            })}));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let adapter = OfficialQq::new(
+            yuantuan_core::platform::OfficialQqConfig {
+                enabled: true,
+                app_id: "123".into(),
+                app_secret: "secret".into(),
+                ..Default::default()
+            },
+            std::env::temp_dir().join("not-opened.db"),
+            Default::default(),
+        )
+        .unwrap();
+        let mut session = Session::default();
+        for (path, token) in [("first", "initial"), ("resume", "refreshed")] {
+            adapter.set_status("reconnecting", None);
+            let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/{path}"))
+                .await
+                .unwrap();
+            let error = adapter
+                .run_socket(&mut ws, &mut session, token)
+                .await
+                .unwrap_err();
+            assert!(error.is::<Reconnect>());
+            assert_eq!(adapter.status().state, "online");
+            assert!(session.ready_at.is_some());
+        }
+        assert_eq!(session.sequence, Some(18));
+        server.abort();
     }
 }

@@ -26,6 +26,7 @@ test('shows separate running platforms and saves QQ official credentials without
   await page.goto('/platform')
   const onebot = page.locator('.n-card').filter({hasText:'OneBot 11'})
   const official = page.locator('.n-card').filter({hasText:'QQ 官方机器人'})
+  await expect(official).toContainText('支持文字、单张图片、表情与生图结果回复')
   await expect(onebot.getByText('已连接',{exact:true})).toBeVisible()
   await expect(onebot.getByText('9999',{exact:true})).toBeVisible()
   await expect(official.getByText('未启用',{exact:true})).toBeVisible()
