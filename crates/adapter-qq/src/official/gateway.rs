@@ -145,6 +145,9 @@ impl OfficialQq {
             .as_u64()
             .filter(|v| (20..=120_000).contains(v))
             .context("QQ 官方网关的心跳周期无效")?;
+        // A successful Resume replays dispatches BEFORE its final RESUMED event.
+        // Fresh Identify still requires READY before accepting any business data.
+        let replaying = session.id.is_some() && session.sequence.is_some();
         send_payload(socket, session.identify(token)).await?;
         let interval = Duration::from_millis(millis);
         let mut heartbeat = time::interval_at(Instant::now() + interval, interval);
@@ -174,7 +177,7 @@ impl OfficialQq {
                                     ready = true;
                                 }
                                 "RESUMED" => ready = session.id.is_some(),
-                                _ if ready => {
+                                _ if ready || replaying => {
                                     // Event names only; never record raw payloads, tokens,
                                     // message_scene authentication data or chat contents.
                                     let event_name = if kind.len() <= 64
@@ -189,9 +192,17 @@ impl OfficialQq {
                                         return Err(error);
                                     }
                                 }
-                                _ => continue,
+                                _ => {
+                                    tracing::warn!("QQ 官方新连接在 READY 前收到业务事件，未处理");
+                                    continue;
+                                },
                             }
                             if let Some(seq) = event["s"].as_u64() { session.sequence = Some(seq); }
+                            if replaying && !ready {
+                                // A large but progressing backlog must not trip the
+                                // initial handshake timeout while awaiting RESUMED.
+                                deadline.as_mut().reset(Instant::now() + HANDSHAKE);
+                            }
                             if ready && self.status().state != "online" {
                                 session.ready_at=Some(Instant::now());
                                 session.resume_failures=0;
@@ -251,6 +262,102 @@ async fn next_payload(socket: &mut Socket) -> Result<Value> {
 mod tests {
     use super::*;
     use axum::{extract::WebSocketUpgrade, routing::get, Router};
+
+    #[tokio::test]
+    async fn resume_dispatches_backlog_before_resumed_and_keeps_fresh_identify_gated() {
+        use axum::extract::ws::Message;
+        use yuantuan_core::{db, event::{Event, EventBus}, platform::OfficialQqConfig};
+        let root = std::env::temp_dir().join(format!("qq-resume-replay-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("test.db");
+        let mut c = db::connect(&path).await.unwrap();
+        db::migrate(&mut c).await.unwrap();
+        let timestamp: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')").fetch_one(&mut *c).await.unwrap();
+        let database = c.database();
+        drop(c);
+        let bus = EventBus::default();
+        let mut received = bus.subscribe();
+        let release = std::sync::Arc::new(tokio::sync::Notify::new());
+        let group = json!({"op":0,"t":"GROUP_MESSAGE_CREATE","s":18,"d":{
+            "id":"replay-group","timestamp":timestamp,"content":"/QQ状态","group_openid":"room","author":{"member_openid":"member"}
+        }});
+        let app = Router::new()
+            .route("/fresh", get({
+                let mut premature = group.clone(); premature["d"]["id"] = json!("premature");
+                move |upgrade: WebSocketUpgrade| {
+                    let premature = premature.clone();
+                    async move { upgrade.on_upgrade(move |mut ws| async move {
+                        ws.send(Message::Text(json!({"op":10,"d":{"heartbeat_interval":1000}}).to_string().into())).await.unwrap();
+                        let identify: Value = serde_json::from_str(ws.recv().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+                        assert_eq!(identify["op"],2);
+                        // Fresh Identify must still wait for READY before accepting messages.
+                        ws.send(Message::Text(premature.to_string().into())).await.unwrap();
+                        ws.send(Message::Text(json!({"op":0,"t":"READY","s":17,"d":{"session_id":"session"}}).to_string().into())).await.unwrap();
+                        ws.send(Message::Text(json!({"op":7}).to_string().into())).await.unwrap();
+                    }) }
+                }
+            }))
+            .route("/resume", get({
+                let release = release.clone();
+                move |upgrade: WebSocketUpgrade| {
+                    let group = group.clone(); let timestamp = timestamp.clone(); let release = release.clone();
+                    async move { upgrade.on_upgrade(move |mut ws| async move {
+                        ws.send(Message::Text(json!({"op":10,"d":{"heartbeat_interval":1000}}).to_string().into())).await.unwrap();
+                        let resume: Value = serde_json::from_str(ws.recv().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+                        assert_eq!(resume,json!({"op":6,"d":{"token":"QQBot refreshed","session_id":"session","seq":17}}));
+                        ws.send(Message::Text(group.to_string().into())).await.unwrap();
+                        // Tencent documents replay BEFORE RESUMED. Hold the acknowledgement
+                        // until the test proves that the group message was actually committed.
+                        release.notified().await;
+                        ws.send(Message::Text(json!({"op":0,"t":"C2C_MESSAGE_CREATE","s":19,"d":{
+                            "id":"replay-private","timestamp":timestamp,"content":"私聊补发","author":{"user_openid":"member"}
+                        }}).to_string().into())).await.unwrap();
+                        ws.send(Message::Text(json!({"op":0,"t":"RESUMED","s":20,"d":""}).to_string().into())).await.unwrap();
+                        let mut duplicate = group; duplicate["s"] = json!(21);
+                        ws.send(Message::Text(duplicate.to_string().into())).await.unwrap();
+                        loop {
+                            let beat: Value = serde_json::from_str(ws.recv().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+                            assert_eq!(beat["op"],1);
+                            ws.send(Message::Text(json!({"op":11}).to_string().into())).await.unwrap();
+                            if beat["d"] == 21 { break; }
+                        }
+                        ws.send(Message::Text(json!({"op":7}).to_string().into())).await.unwrap();
+                    }) }
+                }
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let adapter = OfficialQq::new(OfficialQqConfig{enabled:true,app_id:"123".into(),app_secret:"fixture".into(),..Default::default()},path.clone(),bus).unwrap();
+        let mut session = Session::default();
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/fresh")).await.unwrap();
+        assert!(adapter.run_socket(&mut ws,&mut session,"initial").await.unwrap_err().is::<Reconnect>());
+        assert!(received.try_recv().is_err());
+        adapter.set_status("reconnecting",None);
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/resume")).await.unwrap();
+        let runner = adapter.clone();
+        let running = tokio::spawn(async move {
+            let result = runner.run_socket(&mut ws,&mut session,"refreshed").await;
+            (result,session)
+        });
+        let Event::MessageReceived(group) = time::timeout(Duration::from_secs(3),received.recv()).await.expect("replayed group event must arrive BEFORE RESUMED").unwrap() else { panic!("expected group replay") };
+        assert_eq!(group.chat_id,"qq-official_group_123_room");
+        assert!(!group.at_me);
+        assert_eq!(adapter.status().state,"reconnecting");
+        release.notify_one();
+        let (result,session) = time::timeout(Duration::from_secs(8),running).await.unwrap().unwrap();
+        assert!(result.unwrap_err().is::<Reconnect>());
+        assert_eq!(session.sequence,Some(21));
+        assert_eq!(adapter.status().state,"online");
+        let Event::MessageReceived(private) = received.try_recv().unwrap() else { panic!("expected private replay") };
+        assert_eq!(private.chat_type,"private");
+        assert_eq!(private.sender_pid,group.sender_pid);
+        assert!(received.try_recv().is_err());
+        let mut c = db::connect(&path).await.unwrap();
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM messages").fetch_one(&mut *c).await.unwrap(),2);
+        drop(c);server.abort();database.close().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[tokio::test]
     async fn requested_reconnect_preserves_sequence_and_resumes_with_a_fresh_token() {
