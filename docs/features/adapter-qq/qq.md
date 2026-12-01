@@ -85,4 +85,6 @@ OneBot 传输层通过 [`onebot_gateway`](../../../crates/adapter-qq/src/client.
 
 READY/RESUMED明确记录已连接；服务端Op7正常轮换记为INFO并短延时续接，保留会话与最新序号。未建立有效连接的连续失败继续退避，续接未确认三次后重新Identify。4006/4007与内部错误等重新建立会话，4009保留Resume。权限、封禁和无效参数关闭码停止循环并显示具体码。心跳未ACK仍断开重连，不用历史READY掩盖当前状态。参考[腾讯关闭码](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/dev-prepare/error-trace/websocket.md)。
 
+按[官方 WebSocket 续接顺序](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html)，Resume 的补发消息发生在最终 `RESUMED` 之前：携带已有会话和序号续接时立即处理补发业务事件并更新序号，持续补发会延长等待最终确认的期限，状态仍在 `RESUMED` 到达后才切为在线。首次 Identify 继续拒绝 `READY` 之前的业务事件。重复补发沿用原消息去重，不重复触发命令或创建人物；这项修复覆盖断线补发丢失，不作为当前真实免 @ 投递问题已解决的证明。网关回归通过模拟 WebSocket 的补发→入库→RESUMED→重复消息→心跳确认顺序验证。
+
 实现：[媒体预检与上传](../../../crates/adapter-qq/src/official/media.rs)。回归覆盖模拟群/私聊上传与发送、序号与来源、上传拒绝不发送、缺回执不重试、数据目录隔离、GIF原字节，以及READY→Op7→Resume→心跳ACK。真实客户端图像和动画展示仍需单独验收。
