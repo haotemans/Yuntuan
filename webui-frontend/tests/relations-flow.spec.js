@@ -47,7 +47,7 @@ async function openGraph(page, options = {}) {
     if (pathname === '/api/dashboard' && options.slowDashboard) return
     if (pathname === '/api/relations') {
       requestedPlatforms.push(url.searchParams.get('platform'))
-      if (options.delayRelations) await new Promise(resolve => setTimeout(resolve, 500))
+      if (options.delayRelations) await new Promise(resolve => { options.releaseRelations = resolve })
       if (options.fail) return route.fulfill({ status: 500, json: { error: '数据库暂时不可用' } })
       return route.fulfill({ json: options.empty ? { nodes: [], edges: [] } : options.graph || { nodes, edges } })
     }
@@ -72,6 +72,16 @@ test('relations overview shows platform cards and enters scoped graph', async ({
   await expect(page.locator('.yt-page-title')).toContainText('QQ 官方机器人')
   await page.getByRole('button', { name: '返回平台列表' }).click()
   await expect(page).toHaveURL('/relations')
+  expect(errors).toEqual([])
+})
+
+test('official graph drawer uses a channel label instead of a raw OpenID', async ({ page }) => {
+  const id = 'qq-official_user_1906510453_C1352B6E78DB0A79803D92DC63562401'
+  const errors = await openGraph(page, { platform: 'qq_official', graph: { nodes: [{ id: 'self', name: '云团' }, { id, name: '吾鱼', platform: 'qq_official' }], edges: [] } })
+  await page.locator('.n-select').click()
+  await page.getByText('吾鱼', { exact: true }).click()
+  await expect(page.locator('.person-id')).toHaveText('QQ 官方用户')
+  await expect(page.locator('.person-drawer')).not.toContainText(id)
   expect(errors).toEqual([])
 })
 
@@ -161,10 +171,12 @@ test('empty graphs show a clear empty state', async ({ page }) => {
 })
 
 test('leaving while a request is pending does not initialize a detached canvas', async ({ page }) => {
-  const errors = await openGraph(page, { delayRelations: true })
+  const options = { delayRelations: true }
+  const errors = await openGraph(page, options)
   await expect(page.getByRole('status')).toContainText('正在加载关系图谱')
   await page.evaluate(() => { document.querySelector('.yt-brand').click() })
   await expect(page).toHaveURL('/')
+  options.releaseRelations()
   // The request completes after navigation; the old component must stay disposed.
   await page.waitForTimeout(700)
   expect(errors).toEqual([])

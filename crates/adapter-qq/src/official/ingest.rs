@@ -61,6 +61,27 @@ fn ignored(event: &str, reason: &'static str) {
     tracing::info!(event, reason, "QQ 官方消息未入库");
 }
 
+fn avatar_url(author: &Value) -> Option<String> {
+    let raw = author["avatar"].as_str()?.trim();
+    if raw.len() > 2048 { return None; }
+    let url = if raw.starts_with("//") { format!("https:{raw}") } else { raw.to_owned() };
+    let parsed = reqwest::Url::parse(&url).ok()?;
+    (parsed.scheme() == "https" && parsed.username().is_empty() && parsed.password().is_none()
+        && parsed.port_or_known_default() == Some(443)
+        && parsed.host_str().is_some_and(|host| ["qq.com", "qlogo.cn", "qpic.cn", "gtimg.cn"].iter()
+            .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))))
+        .then_some(url)
+}
+
+#[cfg(test)]
+#[test]
+fn official_avatar_accepts_only_https_tencent_media_hosts() {
+    for url in ["http://qlogo.cn/a", "https://qlogo.cn.evil.example/a", "https://user:pass@qlogo.cn/a", "https://qlogo.cn:444/a", "data:image/png;base64,AAAA", "https://127.0.0.1/a"] {
+        assert!(avatar_url(&json!({"avatar":url})).is_none(), "{url}");
+    }
+    assert_eq!(avatar_url(&json!({"avatar":"//thirdqq.qlogo.cn/a"})).as_deref(), Some("https://thirdqq.qlogo.cn/a"));
+}
+
 pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> Result<()> {
     let (kind, sender, recipient) = match event {
         "GROUP_AT_MESSAGE_CREATE" | "GROUP_MESSAGE_CREATE" => (
@@ -78,6 +99,7 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
         event,
         chat_type = kind,
         has_sender = sender.is_some(),
+        has_avatar = data["author"]["avatar"].as_str().is_some_and(|url| !url.is_empty()),
         has_recipient = recipient.is_some_and(valid_openid),
         has_message_id = data["id"]
             .as_str()
@@ -200,6 +222,12 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
     .bind(ts)
     .execute(&mut *tx)
     .await?;
+    if let Some(url) = avatar_url(author) {
+        sqlx::query("INSERT INTO person_avatars(person_id,avatar_url,source_ts) VALUES(?,?,?)
+            ON CONFLICT(person_id) DO UPDATE SET avatar_url=excluded.avatar_url,source_ts=excluded.source_ts
+            WHERE excluded.source_ts>=person_avatars.source_ts")
+            .bind(&person).bind(url).bind(ts).execute(&mut *tx).await?;
+    }
     sqlx::query("INSERT OR IGNORE INTO identities(person_id,platform,platform_uid) VALUES(?,?,?)")
         .bind(&person)
         .bind(QQ_OFFICIAL_ID)

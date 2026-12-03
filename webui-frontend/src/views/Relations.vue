@@ -218,7 +218,7 @@ function nodeQq(node) {
 function formatNodeId(node) {
   if (node.id === 'self') return selfQq.value ? `QQ ${selfQq.value}` : '云团'
   const qq = nodeQq(node)
-  return qq ? `QQ ${qq}` : String(node.id)
+  return qq ? `QQ ${qq}` : (node.platform === 'qq_official' || String(node.id).startsWith('qq-official_') ? 'QQ 官方用户' : '渠道用户')
 }
 
 function peerName(id) {

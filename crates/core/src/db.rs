@@ -447,6 +447,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V0.23 每日 Agent 任务与触发记录", include_str!("db/scheduled_agents_v23.sql")),
     ("V0.24 平台无关记忆身份关联", include_str!("db/memory_identity_v24.sql")),
     ("V0.25 独立渠道记忆与关系空间", include_str!("db/memory_spaces_v25.sql")),
+    ("V0.26 渠道人物头像", "CREATE TABLE IF NOT EXISTS person_avatars (
+        person_id TEXT PRIMARY KEY NOT NULL REFERENCES persons(person_id),
+        avatar_url TEXT NOT NULL,
+        source_ts INTEGER NOT NULL
+    );"),
 ];
 
 pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {

@@ -714,6 +714,24 @@ async fn spaces_keep_real_profiles_separate_and_reject_binding_an_unseen_identit
         INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts) VALUES(51,'official','group','qq-official_user_123_A','我现在用 Julia',51);
         INSERT INTO person_profile_facts(person_id,field,content,source_msg_id,evidence_quote,updated_at) VALUES('qq-official_user_123_A','technical_preferences','Julia',51,'我现在用 Julia',51);
         INSERT INTO relationship_edges(from_pid,to_pid,trust,familiar,updated_at) VALUES('self','qq-official_user_123_A',0.8,0.2,51);").await.unwrap();
+    c.execute_batch("INSERT INTO person_avatars VALUES('qq-official_user_123_A','https://thirdqq.qlogo.cn/avatar/actual',51);
+        INSERT INTO relationship_edges(from_pid,to_pid,trust,familiar,updated_at) VALUES('self','p_101',0.9,0.3,51);
+        INSERT INTO memory_space_records(space_id,collection,record_key,record_id,payload,origin_space,imported,updated_at)
+        SELECT 'qq_official',collection,record_key,record_id,payload,origin_space,1,updated_at FROM memory_space_records WHERE space_id='onebot';
+        INSERT INTO memory_space_people SELECT 'qq_official',person_id,directory_id,origin_space FROM memory_space_people WHERE space_id='onebot';").await.unwrap();
+    let directory=r.get("/api/memories/people?platform=qq_official").await;
+    let official=directory["people"].as_array().unwrap().iter().find(|p|p["id"]=="qq-official_user_123_A").unwrap();
+    assert_eq!(official["avatar_url"],"https://thirdqq.qlogo.cn/avatar/actual");
+    let graph=r.get("/api/relations?platform=qq_official").await;
+    assert_eq!(graph["nodes"].as_array().unwrap().len(),2);
+    assert_eq!(graph["edges"].as_array().unwrap().len(),1);
+    assert!(graph["nodes"].as_array().unwrap().iter().all(|n|n["id"]!="p_101" && n["id"]!="p_202"));
+    assert_eq!(graph["nodes"].as_array().unwrap().iter().find(|n|n["id"]=="qq-official_user_123_A").unwrap()["avatar_url"],official["avatar_url"]);
+    let catalog=r.get("/api/memory-spaces").await;
+    let official_catalog=catalog["platforms"].as_array().unwrap().iter().find(|p|p["id"]=="qq_official").unwrap();
+    assert_eq!(official_catalog["edges"],1);
+    assert_eq!(official_catalog["nodes"],2);
+    assert_eq!(directory["total"],3); // Historical memory remains browseable.
     let own=r.get("/api/relations/person/qq-official_user_123_A?platform=qq_official").await;
     assert_eq!(own["profile"][0]["content"],"Julia");
     let onebot=r.get("/api/memories/people?platform=onebot").await;

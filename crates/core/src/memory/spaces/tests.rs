@@ -122,10 +122,10 @@ async fn migration_preserves_complete_snapshots_and_subsequent_writes_are_isolat
         scalar(
             &mut c,
             "qq_official",
-            "SELECT CAST(trust AS TEXT) FROM relationship_edges"
+            "SELECT CAST(COUNT(*) AS TEXT) FROM relationship_edges"
         )
         .await,
-        "0.7"
+        "0"
     );
     c.execute_batch("PRAGMA user_version=24").await.unwrap();
     db::migrate(&mut c).await.unwrap();
@@ -340,8 +340,8 @@ async fn real_scores_round_trip_without_float_bit_changes_in_baselines_and_updat
     db::migrate(&mut c).await.unwrap();
     for space in ["onebot","qq_official"] {
         for (table,a,b) in [("relationship_edges","trust","familiar"),("relationship_events","delta_trust","delta_familiar")] {
-            let sql=scoped_sql(space,&format!("SELECT {a},{b} FROM {table}")).unwrap();
-            let (actual_a,actual_b):(f64,f64)=sqlx::query_as(&sql).fetch_one(&mut *c).await.unwrap();
+            let sql=format!("SELECT json_extract(payload,'$.{a}'),json_extract(payload,'$.{b}') FROM memory_space_records WHERE space_id=? AND collection=?");
+            let (actual_a,actual_b):(f64,f64)=sqlx::query_as(&sql).bind(space).bind(table).fetch_one(&mut *c).await.unwrap();
             assert_eq!(actual_a.to_bits(),trust.to_bits(),"{space}/{table}/{a}");
             assert_eq!(actual_b.to_bits(),familiar.to_bits(),"{space}/{table}/{b}");
         }
@@ -349,7 +349,30 @@ async fn real_scores_round_trip_without_float_bit_changes_in_baselines_and_updat
     let fresh=0.12345678901234566_f64;
     sqlx::query("UPDATE relationship_edges SET trust=?").bind(fresh).execute(&mut *c).await.unwrap();
     let new_score:f64=sqlx::query_scalar(&scoped_sql("onebot","SELECT trust FROM relationship_edges").unwrap()).fetch_one(&mut *c).await.unwrap();
-    let old_score:f64=sqlx::query_scalar(&scoped_sql("qq_official","SELECT trust FROM relationship_edges").unwrap()).fetch_one(&mut *c).await.unwrap();
+    let old_score:f64=sqlx::query_scalar("SELECT json_extract(payload,'$.trust') FROM memory_space_records WHERE space_id='qq_official' AND collection='relationship_edges'").fetch_one(&mut *c).await.unwrap();
     assert_eq!(new_score.to_bits(),fresh.to_bits());assert_eq!(old_score.to_bits(),trust.to_bits());
+    let database=c.database();drop(c);database.close().await;let _=std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn relationships_are_native_while_imported_memory_and_audit_snapshots_survive() {
+    let (mut c, root) = legacy().await;
+    db::migrate(&mut c).await.unwrap();
+    c.execute_batch("INSERT INTO relationship_edges(from_pid,to_pid,trust,familiar,updated_at) VALUES
+        ('self','qq-official_user_123_A',0.4,0.2,5),('p_42','qq-official_user_123_A',0.8,0.7,5);").await.unwrap();
+    for (space, expected) in [("onebot", "p_42"), ("qq_official", "qq-official_user_123_A")] {
+        let sql = scoped_sql(space, "SELECT from_pid,to_pid FROM relationship_edges").unwrap();
+        let edges: Vec<(String,String)> = sqlx::query_as(&sql).fetch_all(&mut *c).await.unwrap();
+        assert_eq!(edges, vec![("self".into(), expected.into())]);
+    }
+    let events: i64 = sqlx::query_scalar(&scoped_sql("qq_official", "SELECT COUNT(*) FROM relationship_events").unwrap()).fetch_one(&mut *c).await.unwrap();
+    assert_eq!(events, 0);
+    assert_eq!(scalar(&mut c, "qq_official", "SELECT content FROM long_memories WHERE id=1").await, "我喜欢写Rust");
+    let archived: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM memory_space_records WHERE space_id='qq_official' AND collection IN ('relationship_edges','relationship_events') AND imported=1").fetch_one(&mut *c).await.unwrap();
+    assert_eq!(archived, 2);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM relationship_edges").fetch_one(&mut *c).await.unwrap(), 3);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM memory_identity_links").fetch_one(&mut *c).await.unwrap(), 0);
+    let spaces = catalog(&mut c).await.unwrap();
+    assert!(spaces.iter().all(|s| s["edges"] == 1 && s["nodes"] == 2));
     let database=c.database();drop(c);database.close().await;let _=std::fs::remove_dir_all(root);
 }
