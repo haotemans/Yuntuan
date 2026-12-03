@@ -6,8 +6,8 @@
         <span class="yt-page-sub mono" v-if="d.uptime_secs != null">运行 {{ fmtUptime(d.uptime_secs) }}</span>
       </div>
       <n-space align="center" :size="10">
-        <n-tag size="small" :type="d.adapter_connected ? 'success' : 'default'" :bordered="false">
-          {{ d.adapter_connected ? 'NapCat 已连接' : 'NapCat 未连接' }}
+        <n-tag v-for="platform in connectionTags" :key="platform.id" size="small" :type="platform.tone" :bordered="false">
+          {{ platform.label }}
         </n-tag>
         <n-button size="small" secondary :loading="refreshing" @click="load">刷新</n-button>
       </n-space>
@@ -42,8 +42,9 @@
               <span><i class="legend-out" />发送</span>
             </span>
           </template>
-          <yt-skeleton v-if="loadingFirst" :height="190" />
+          <yt-skeleton v-if="metricsLoadingFirst || (!authoritativeHours && eventsLoadingFirst && !metricsError)" :height="190" />
           <HourBars v-else-if="hasHourData" :hours="hourSeries" />
+          <empty-state v-else-if="metricsError || (!authoritativeHours && eventsError)" title="消息统计暂不可用" />
           <empty-state v-else title="今日暂无消息记录" />
         </n-card>
 
@@ -51,7 +52,7 @@
           <template #header-extra>
             <router-link to="/trace" class="card-link">全部记录</router-link>
           </template>
-          <yt-skeleton v-if="loadingFirst" :height="180" />
+          <yt-skeleton v-if="eventsLoadingFirst" :height="180" />
           <template v-else>
             <div v-if="recent.length">
               <div v-for="e in recent" :key="e.id ?? e._k" class="mini-event">
@@ -61,7 +62,7 @@
                 <span class="mini-time">{{ fmtAgo(e.ts) }}</span>
               </div>
             </div>
-            <empty-state v-else title="暂无实时事件" />
+            <empty-state v-else :title="eventsError ? '事件流暂不可用' : '暂无实时事件'" />
           </template>
         </n-card>
       </div>
@@ -91,7 +92,7 @@
         <div class="resource-block">
           <div class="resource-label">
             <span>今日 Token 总量</span>
-            <span class="mono resource-cap">{{ d.llm_calls_today ?? 0 }} 次调用</span>
+            <span class="mono resource-cap">{{ d.llm_calls_today ?? '—' }} 次调用</span>
           </div>
           <div class="resource-value mono">{{ d.tokens_today == null ? '—' : fmtNum(d.tokens_today) }}</div>
           <div class="token-split">
@@ -108,7 +109,7 @@
         <div class="resource-block last">
           <div class="resource-label">
             <span>累计 Token 总量</span>
-            <span class="mono resource-cap">{{ d.llm_calls_total ?? 0 }} 次调用</span>
+            <span class="mono resource-cap">{{ d.llm_calls_total ?? '—' }} 次调用</span>
           </div>
           <div class="resource-value mono">{{ d.tokens_total == null ? '—' : fmtNum(d.tokens_total) }}</div>
           <div class="token-split">
@@ -152,7 +153,8 @@ const recent = ref([])
 /** @type {import('vue').Ref<{ in: number, out: number }[]>} */
 const hourSeries = ref(Array.from({ length: 24 }, () => ({ in: 0, out: 0 })))
 const hasHourData = ref(false)
-const loadingFirst = ref(true)
+const metricsLoadingFirst = ref(true), eventsLoadingFirst = ref(true)
+const authoritativeHours = ref(false)
 const refreshing = ref(false)
 const metricsError = ref(''), eventsError = ref('')
 const loadError = computed(() => metricsError.value || eventsError.value)
@@ -160,7 +162,26 @@ const ui = useUiStore()
 let timer = null
 let metricsTimer = null, metricsPending = false, metricsAgain = false, stopped = false
 let liveDuringLoad = null
+let metricsRequest = null, eventsRequest = null
 const seenMessages = new Set()
+
+const connectionTags = computed(() => {
+  if (Array.isArray(d.value.platforms) && d.value.platforms.length) {
+    const platforms = d.value.platforms.filter(p => p && typeof p.id === 'string')
+    const enabled = platforms.filter(p => p.state !== 'disabled')
+    return (enabled.length ? enabled : platforms).map(p => ({
+      id:p.id, tone:p.state === 'online' ? 'success' : p.state === 'error' ? 'error' : 'default',
+      label:`${p.id === 'qq_official' ? 'QQ 官方 Bot' : p.id === 'onebot' ? 'OneBot' : p.id} ${p.state === 'online' ? '已连接' : p.state === 'disabled' ? '未启用' : p.state === 'connecting' || p.state === 'reconnecting' ? '连接中' : p.state === 'error' ? '连接异常' : '未连接'}`,
+    }))
+  }
+  return [{id:'onebot',tone:d.value.adapter_connected ? 'success' : 'default',label:d.value.adapter_connected == null ? '连接状态待更新' : `OneBot ${d.value.adapter_connected ? '已连接' : '未连接'}`}]
+})
+
+function requestError(error, label, previous) {
+  const timeout = ['ECONNABORTED','ETIMEDOUT'].includes(error?.code)
+  const invalid = error?.message === 'invalid_dashboard' || error?.message === 'invalid_events'
+  return `${label}${timeout ? '请求超时' : invalid ? '返回格式异常' : '暂时无法加载'}，点击刷新重试。${previous ? '当前保留上次成功的数据。' : ''}`
+}
 
 function rememberMessage(event) {
   const key = messageEventKey(event)
@@ -226,10 +247,19 @@ function aggregateHours(events) {
 async function loadMetrics() {
   if (metricsPending) { metricsAgain = true; return }
   metricsPending = true
+  const request = metricsRequest = new AbortController()
   try {
-    const { data } = await api.get('/dashboard')
+    const offset = -new Date().getTimezoneOffset()
+    const { data } = await api.get(`/dashboard?utc_offset_minutes=${offset}`, {signal:request.signal})
     if (stopped) return
+    if (!data || !['messages_in_today','messages_out_today','decision_calls_today','active_tasks'].every(key => Number.isFinite(data[key]))) throw new Error('invalid_dashboard')
+    if (data.hour_series != null && (!Array.isArray(data.hour_series) || data.hour_series.length !== 24 || !data.hour_series.every(h => Number.isFinite(h?.in) && h.in >= 0 && Number.isFinite(h?.out) && h.out >= 0))) throw new Error('invalid_dashboard')
     d.value = data
+    if (data.hour_series) {
+      hourSeries.value = data.hour_series
+      hasHourData.value = data.hour_series.some(h => h.in > 0 || h.out > 0)
+      authoritativeHours.value = true
+    }
     metricsError.value = ''
     ui.setMood(data.mood)
     sample('inToday', data.messages_in_today)
@@ -238,9 +268,10 @@ async function loadMetrics() {
     sample('tasks', data.active_tasks)
     sample('tokens', data.tokens_today)
     sample('mem', Math.round((data.mem_rss_bytes ?? 0) / 1048576))
-  } catch {
-    if (!stopped) metricsError.value = '运行数据获取失败，请检查后端服务状态。'
+  } catch (error) {
+    if (!stopped) metricsError.value = requestError(error,'运行指标',d.value.messages_in_today != null)
   } finally {
+    metricsLoadingFirst.value = false
     metricsPending = false
     if (metricsAgain) { metricsAgain = false; queueMetricsRefresh() }
   }
@@ -249,24 +280,31 @@ async function loadMetrics() {
 async function load() {
   if (refreshing.value || stopped) return
   refreshing.value = true
+  try { await Promise.allSettled([loadMetrics(),loadEvents()]) }
+  finally { refreshing.value = false }
+}
+
+async function loadEvents() {
   liveDuringLoad = []
-  await loadMetrics()
+  const request = eventsRequest = new AbortController()
   try {
-    const { data } = await api.get('/events?limit=500')
+    const { data } = await api.get('/events?limit=500', {signal:request.signal})
     if (stopped) return
+    if (!Array.isArray(data?.events)) throw new Error('invalid_events')
     const events = mergeEventRows([...liveDuringLoad, ...data.events])
     for (const event of events) rememberMessage(event)
     recent.value = events.slice(0, 8)
-    const { buckets, any } = aggregateHours(events)
-    hourSeries.value = buckets
-    hasHourData.value = any
+    if (!authoritativeHours.value) {
+      const { buckets, any } = aggregateHours(events)
+      hourSeries.value = buckets
+      hasHourData.value = any
+    }
     eventsError.value = ''
-  } catch {
-    if (!stopped) eventsError.value = '事件流获取失败，请检查后端服务状态。'
+  } catch (error) {
+    if (!stopped) eventsError.value = requestError(error,'事件流',recent.value.length > 0)
   } finally {
     liveDuringLoad = null
-    loadingFirst.value = false
-    refreshing.value = false
+    eventsLoadingFirst.value = false
   }
 }
 
@@ -284,7 +322,7 @@ function onWsEvent(ev) {
   recent.value = mergeEventRows([item, ...recent.value], 8)
   const midnight = new Date(); midnight.setHours(0, 0, 0, 0)
   const t0 = Math.floor(midnight.getTime() / 1000)
-  if (item.ts >= t0) {
+  if (!authoritativeHours.value && item.ts >= t0) {
     const h = new Date(item.ts * 1000).getHours()
     if (ev.kind === 'MessageReceived') { hourSeries.value[h].in++; hasHourData.value = true }
     else if (ev.kind === 'BubbleSent') { hourSeries.value[h].out++; hasHourData.value = true }
@@ -297,7 +335,7 @@ onMounted(() => {
   timer = setInterval(load, 60000)
   off = subscribeWs(onWsEvent)
 })
-onUnmounted(() => { stopped = true; clearInterval(timer); clearTimeout(metricsTimer); off && off() })
+onUnmounted(() => { stopped = true; metricsRequest?.abort(); eventsRequest?.abort(); clearInterval(timer); clearTimeout(metricsTimer); off && off() })
 </script>
 
 <style scoped>

@@ -2,6 +2,84 @@ import { expect, test } from '@playwright/test'
 import path from 'node:path'
 import fs from 'node:fs'
 
+test('authoritative hours survive a failed refresh and show the official connection independently',async ({page})=>{
+  const state={fail:false,invalid:false,count:1400,reads:0,socket:null,offsetSeen:false}
+  await page.addInitScript(()=>localStorage.setItem('yt_token','test-only'))
+  await page.routeWebSocket('**/ws**',socket=>{state.socket=socket})
+  await page.route('**/api/**',route=>{
+    const url=new URL(route.request().url())
+    if(url.pathname==='/api/dashboard'){
+      state.reads++
+      state.offsetSeen ||= url.searchParams.has('utc_offset_minutes')
+      if(state.fail)return route.fulfill({status:500,json:{error:'temporary'}})
+      if(state.invalid)return route.fulfill({json:{unexpected:true}})
+      const hours=Array.from({length:24},()=>({in:0,out:0}));hours[12]={in:state.count,out:25}
+      return route.fulfill({json:{messages_in_today:state.count,messages_out_today:25,decision_calls_today:154,active_tasks:0,
+        mood:'calm',hour_series:hours,platforms:[{id:'onebot',state:'offline'},{id:'qq_official',state:'online'}]}})
+    }
+    return route.fulfill({json:url.pathname==='/api/events'?{events:[]}:{}})
+  })
+  await page.goto('/')
+  const count=page.locator('.stat-card').filter({hasText:'今日接收消息'}).locator('.stat-num')
+  await expect(count).toHaveText('1400')
+  expect(state.offsetSeen).toBe(true)
+  await expect(page.getByText('QQ 官方 Bot 已连接',{exact:true})).toBeVisible()
+  await expect(page.getByText('OneBot 未连接',{exact:true})).toBeVisible()
+  const bucket=page.locator('.hourbars-svg title')
+  await expect(bucket.filter({hasText:'收到 1400 / 发送 25'})).toHaveCount(1)
+  state.fail=true
+  await page.getByRole('button',{name:'刷新',exact:true}).click()
+  await expect(page.getByText(/运行指标暂时无法加载.*保留上次成功的数据/)).toBeVisible()
+  await expect(count).toHaveText('1400')
+  await expect(bucket.filter({hasText:'收到 1400 / 发送 25'})).toHaveCount(1)
+  await expect(page.getByText('今日暂无消息记录',{exact:true})).toHaveCount(0)
+  state.fail=false;state.invalid=true
+  await page.getByRole('button',{name:'刷新',exact:true}).click()
+  await expect(page.getByText(/运行指标返回格式异常/)).toBeVisible()
+  await expect(count).toHaveText('1400')
+  state.invalid=false;state.count=1401
+  await page.getByRole('button',{name:'刷新',exact:true}).click()
+  await expect(count).toHaveText('1401')
+  await expect(page.locator('.n-alert')).toHaveCount(0)
+  state.socket.send(JSON.stringify(received(2000,'已计入快照的消息')))
+  await expect.poll(()=>state.reads).toBeGreaterThan(4)
+  await expect(bucket.filter({hasText:'收到 1401 / 发送 25'})).toHaveCount(1)
+  await expect(count).toHaveText('1401')
+})
+
+test('a slow metrics request does not block events and first-load failures are not empty data',async ({page})=>{
+  let release
+  const gate=new Promise(resolve=>{release=resolve})
+  await page.addInitScript(()=>localStorage.setItem('yt_token','test-only'))
+  await page.routeWebSocket('**/ws**',()=>{})
+  await page.route('**/api/**',async route=>{
+    const pathname=new URL(route.request().url()).pathname
+    if(pathname==='/api/dashboard') {await gate;return route.fulfill({status:503,json:{error:'unavailable'}})}
+    if(pathname==='/api/events')return route.fulfill({json:{events:[stored(received(77,'独立加载的事件'))]}})
+    return route.fulfill({json:{}})
+  })
+  await page.goto('/')
+  await expect(page.locator('.mini-text').filter({hasText:'独立加载的事件'})).toBeVisible()
+  await expect(page.locator('.stat-num')).toHaveText(['—','—','—','—'])
+  release()
+  await expect(page.getByText(/运行指标暂时无法加载/)).toBeVisible()
+  await expect(page.locator('.stat-num')).toHaveText(['—','—','—','—'])
+  await expect(page.getByText('今日暂无消息记录',{exact:true})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'刷新',exact:true})).not.toHaveClass(/n-button--loading/)
+})
+
+test('failed metrics and events show unavailable placeholders rather than fabricated zero statistics',async ({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('yt_token','test-only'))
+  await page.routeWebSocket('**/ws**',()=>{})
+  await page.route('**/api/**',route=>route.fulfill({status:500,json:{error:'unavailable'}}))
+  await page.goto('/')
+  await expect(page.getByText('消息统计暂不可用',{exact:true})).toBeVisible()
+  await expect(page.getByText('事件流暂不可用',{exact:true})).toBeVisible()
+  await expect(page.getByText('今日暂无消息记录',{exact:true})).toHaveCount(0)
+  await expect(page.locator('.stat-num')).toHaveText(['—','—','—','—'])
+  await expect(page.getByText('连接状态待更新',{exact:true})).toBeVisible()
+})
+
 function received(msgId, text = '1') {
   return { kind: 'MessageReceived', msg_id: msgId, chat_id: '42', chat_type: 'group',
     sender_pid: 'p_2001', text, ts: Math.floor(Date.now() / 1000) }
