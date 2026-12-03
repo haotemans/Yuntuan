@@ -174,7 +174,12 @@ pub fn scoped_sql(space: &str, sql: &str) -> Result<String> {
             .map(|c| format!("json_extract(payload,'$.{c}') AS {c}"))
             .collect::<Vec<_>>()
             .join(",");
-        ctes.push(format!("{table} AS (SELECT {fields} FROM main.memory_space_records WHERE space_id={space} AND collection='{table}')"));
+        // Keep imported snapshots for audit/rollback, but never use unmatched
+        // cross-channel relationships in either the graph or model context.
+        let native = if matches!(*table, "relationship_edges" | "relationship_events") {
+            format!(" AND origin_space={space} AND (json_extract(payload,'$.from_pid')='self' OR EXISTS(SELECT 1 FROM main.memory_space_origins o WHERE o.person_id=json_extract(payload,'$.from_pid') AND o.space_id={space})) AND (json_extract(payload,'$.to_pid')='self' OR EXISTS(SELECT 1 FROM main.memory_space_origins o WHERE o.person_id=json_extract(payload,'$.to_pid') AND o.space_id={space}))")
+        } else { String::new() };
+        ctes.push(format!("{table} AS (SELECT {fields} FROM main.memory_space_records WHERE space_id={space} AND collection='{table}'{native})"));
     }
     ctes.push(format!("memory_directory AS (SELECT person_id,directory_id FROM main.memory_space_people WHERE space_id={space})"));
     ctes.push(format!("memory_aliases AS (SELECT a.person_id,b.person_id AS alias FROM main.memory_space_people a JOIN main.memory_space_people b ON a.space_id=b.space_id AND a.directory_id=b.directory_id AND a.person_id<>b.person_id WHERE a.space_id={space})"));
@@ -421,8 +426,17 @@ pub async fn bind_observed(c: &mut SqliteConnection, a: &str, b: &str) -> Result
 }
 
 pub async fn catalog(c: &mut SqliteConnection) -> Result<Vec<Value>> {
-    let rows=sqlx::query("SELECT s.id,s.title,s.created_at,(SELECT COUNT(DISTINCT directory_id) FROM memory_space_people p WHERE p.space_id=s.id) AS people,(SELECT COUNT(*) FROM memory_space_records r WHERE r.space_id=s.id AND r.collection='long_memories') AS memories,(SELECT COUNT(*) FROM memory_space_records r WHERE r.space_id=s.id AND r.collection IN ('summaries','memory_diary_entries')) AS summaries,(SELECT COUNT(*) FROM memory_space_records r WHERE r.space_id=s.id AND r.collection='relationship_edges') AS edges,(SELECT COUNT(*) FROM memory_space_migrations m WHERE m.space_id=s.id AND source_count<>copied_count) AS migration_errors FROM memory_spaces s ORDER BY s.created_at,s.id").fetch_all(c).await?;
-    rows.iter().map(|r|Ok(json!({"id":r.try_get::<String,_>("id")?,"title":r.try_get::<String,_>("title")?,"people":r.try_get::<i64,_>("people")?,"nodes":r.try_get::<i64,_>("people")?,"memories":r.try_get::<i64,_>("memories")?,"summaries":r.try_get::<i64,_>("summaries")?,"edges":r.try_get::<i64,_>("edges")?,"migration_errors":r.try_get::<i64,_>("migration_errors")?}))).collect()
+    let rows=sqlx::query("SELECT s.id,s.title,(SELECT COUNT(DISTINCT directory_id) FROM memory_space_people p WHERE p.space_id=s.id) AS people,(SELECT COUNT(*) FROM memory_space_records r WHERE r.space_id=s.id AND r.collection='long_memories') AS memories,(SELECT COUNT(*) FROM memory_space_records r WHERE r.space_id=s.id AND r.collection IN ('summaries','memory_diary_entries')) AS summaries,(SELECT COUNT(*) FROM memory_space_migrations m WHERE m.space_id=s.id AND source_count<>copied_count) AS migration_errors FROM memory_spaces s ORDER BY s.created_at,s.id").fetch_all(&mut *c).await?;
+    let mut items = Vec::new();
+    for row in rows {
+        let space: String = row.try_get("id")?;
+        let edges: i64 = sqlx::query_scalar(&scoped_sql(&space, "SELECT COUNT(*) FROM relationship_edges")?)
+            .fetch_one(&mut *c).await?;
+        let nodes: i64 = sqlx::query_scalar("SELECT COUNT(DISTINCT directory_id)+1 FROM memory_space_people p JOIN memory_space_origins o ON o.person_id=p.person_id AND o.space_id=p.space_id WHERE p.space_id=? AND p.directory_id<>'self'")
+            .bind(&space).fetch_one(&mut *c).await?;
+        items.push(json!({"id":space,"title":row.try_get::<String,_>("title")?,"people":row.try_get::<i64,_>("people")?,"nodes":nodes,"memories":row.try_get::<i64,_>("memories")?,"summaries":row.try_get::<i64,_>("summaries")?,"edges":edges,"migration_errors":row.try_get::<i64,_>("migration_errors")?}));
+    }
+    Ok(items)
 }
 
 /// Imported history cannot start a maintenance job in a different channel.

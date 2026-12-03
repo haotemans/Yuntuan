@@ -79,6 +79,7 @@ fn cte(summary: bool) -> String {
         COALESCE(d.directory_id,r.owner_id) AS directory_id,
         (SELECT platform FROM identities WHERE person_id=p.person_id ORDER BY id DESC LIMIT 1) AS platform,
         (SELECT platform_uid FROM identities WHERE person_id=p.person_id ORDER BY id DESC LIMIT 1) AS platform_uid,
+        (SELECT avatar_url FROM person_avatars WHERE person_id=p.person_id) AS stored_avatar,
         COALESCE(r.stored_chat_type,(SELECT chat_type FROM messages WHERE msg_id=r.source_msg_id AND chat_id=r.chat_id)) AS chat_type,
         (SELECT card FROM member_profiles WHERE person_id=r.owner_id AND chat_id=r.chat_id) AS card
         FROM records r LEFT JOIN memory_directory d ON d.person_id=r.owner_id AND r.owner_type='person'
@@ -143,6 +144,7 @@ fn identity(
     name: Option<String>,
     platform: Option<String>,
     platform_uid: Option<String>,
+    stored_avatar: Option<String>,
     kind: &str,
 ) -> Value {
     let platform_uid = platform_uid.filter(|s| !s.is_empty());
@@ -150,10 +152,10 @@ fn identity(
         (Some("qq"), Some(uid)) if uid.bytes().all(|c| c.is_ascii_digit()) => Some(uid.to_owned()),
         _ => None,
     };
-    let avatar_url = match (resolver, platform.as_deref(), platform_uid.as_deref()) {
+    let avatar_url = stored_avatar.or_else(|| match (resolver, platform.as_deref(), platform_uid.as_deref()) {
         (Some(f), Some(p), Some(uid)) => f(p, uid),
         _ => None,
-    };
+    });
     let name = name.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
         if kind == "chat" {
             format!("会话 {id}")
@@ -214,7 +216,7 @@ async fn list(state: AppState, q: MemQuery, summary: bool) -> ApiResult {
         let owner_type:String=r.try_get("owner_type")?;
         let content:String=r.try_get("content")?;
         let mut item=json!({"id":r.try_get::<i64,_>("id")?,"owner_type":owner_type,"owner_id":owner_id,
-            "owner":identity(state.extras.avatar_resolver.as_ref(),&directory_id,r.try_get("owner_name")?,r.try_get("platform")?,r.try_get("platform_uid")?,&owner_type),
+            "owner":identity(state.extras.avatar_resolver.as_ref(),&directory_id,r.try_get("owner_name")?,r.try_get("platform")?,r.try_get("platform_uid")?,r.try_get("stored_avatar")?,&owner_type),
             "content":content,"source":r.try_get::<String,_>("source")?,"created_at":r.try_get::<i64,_>("created_at")?,
             "updated_at":r.try_get::<i64,_>("updated_at")?,"conversation":conversation(r.try_get("chat_id")?,r.try_get("chat_type")?),
             "source_msg_id":r.try_get::<Option<i64>,_>("source_msg_id")?,"source_end_msg_id":r.try_get::<Option<i64>,_>("source_end_msg_id")?,
@@ -302,6 +304,7 @@ fn people_filtered(q: &MemQuery, count: bool) -> QueryBuilder<'static, Sqlite> {
             ORDER BY peer.last_seen DESC,peer.person_id LIMIT 1)) AS display_name,matched.last_seen,
             (SELECT platform FROM identities WHERE person_id=p.person_id ORDER BY id DESC LIMIT 1) AS platform,
             (SELECT platform_uid FROM identities WHERE person_id=p.person_id ORDER BY id DESC LIMIT 1) AS platform_uid,
+            (SELECT avatar_url FROM person_avatars WHERE person_id=p.person_id) AS stored_avatar,
             (SELECT json_group_array(person_id) FROM memory_directory
              WHERE directory_id=p.person_id AND person_id<>p.person_id) AS aliases
             FROM matched JOIN persons p ON p.person_id=matched.directory_id");
@@ -371,6 +374,7 @@ pub async fn people(State(state): State<AppState>, Query(q): Query<MemQuery>) ->
                 r.try_get("display_name")?,
                 r.try_get("platform")?,
                 r.try_get("platform_uid")?,
+                r.try_get("stored_avatar")?,
                 "person",
             );
             let aliases: String = r.try_get("aliases")?;

@@ -88,8 +88,12 @@ pub async fn relations(
         let nodes_sql=q.sql(
                 "SELECT p.person_id, COALESCE(p.display_name, ''), p.first_seen, p.last_seen,
                     (SELECT i.platform FROM identities i WHERE i.person_id=p.person_id ORDER BY i.id DESC LIMIT 1),
-                    (SELECT i.platform_uid FROM identities i WHERE i.person_id=p.person_id ORDER BY i.id DESC LIMIT 1)
+                    (SELECT i.platform_uid FROM identities i WHERE i.person_id=p.person_id ORDER BY i.id DESC LIMIT 1),
+                    (SELECT avatar_url FROM person_avatars WHERE person_id=p.person_id)
                  FROM persons p")?;
+        let nodes_sql = if let Some(space) = q.platform.as_deref() {
+            format!("{nodes_sql} WHERE p.person_id='self' OR EXISTS(SELECT 1 FROM main.memory_space_origins o WHERE o.person_id=p.person_id AND o.space_id='{space}')")
+        } else { nodes_sql };
         let mut stmt = conn
             .prepare(
                 &nodes_sql,
@@ -110,10 +114,11 @@ pub async fn relations(
                     }
                     _ => None,
                 };
-                let avatar_url = match (resolver, platform.as_deref(), platform_uid.as_deref()) {
+                let stored_avatar: Option<String> = r.try_get(6)?;
+                let avatar_url = stored_avatar.or_else(|| match (resolver, platform.as_deref(), platform_uid.as_deref()) {
                     (Some(f), Some(p), Some(uid)) => f(p, uid),
                     _ => None,
-                };
+                });
                 Ok(json!({
                     "id": id,
                     "name": r.try_get::<String, _>(1)?,
@@ -157,10 +162,12 @@ pub async fn relations(
         edges.extend(rows.filter_map(|r| r.ok()));
     }
     if q.platform.is_some() {
-        let visible: HashSet<String> = nodes
+        let mut visible: HashSet<String> = nodes
             .iter()
             .filter_map(|n| n["id"].as_str().map(str::to_owned))
             .collect();
+        // canonical_graph adds the bot node even before a channel has stored it.
+        visible.insert("self".into());
         edges.retain(|e| {
             e["from"].as_str().is_some_and(|id| visible.contains(id))
                 && e["to"].as_str().is_some_and(|id| visible.contains(id))

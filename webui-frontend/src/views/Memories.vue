@@ -26,7 +26,7 @@
           <n-alert v-if="peopleError" type="error" class="memory-alert" role="alert">{{ peopleError }} <n-button text size="tiny" @click="loadPeople">重试</n-button></n-alert>
           <button v-for="person in people" :key="person.id" type="button" class="person-option" :class="{ active: selectedPerson?.id === person.id }" :aria-pressed="selectedPerson?.id === person.id" @click="choosePerson(person)">
             <span class="memory-avatar"><img v-if="avatar(person)" :src="avatar(person)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="badAvatars.add(person.id)" /><span v-else>{{ initial(person) }}</span></span>
-            <span class="identity-text"><span class="identity-name">{{ person.name }}</span><span class="identity-id mono">{{ person.qq || person.id }}</span></span>
+            <span class="identity-text"><span class="identity-name">{{ person.name }}</span><span class="identity-id">{{ identityLabel(person) }}</span></span>
           </button>
           <div v-if="!peopleLoading && !peopleError && !people.length" class="memory-empty-small">暂无匹配人物</div>
         </n-spin>
@@ -40,7 +40,8 @@
       <n-card size="small" class="memory-content">
         <div v-if="selectedPerson" class="selected-person">
           <span class="memory-avatar large"><img v-if="avatar(selectedPerson)" :src="avatar(selectedPerson)" alt="" referrerpolicy="no-referrer" @error="badAvatars.add(selectedPerson.id)" /><span v-else>{{ initial(selectedPerson) }}</span></span>
-          <div class="identity-text"><span class="selected-name">{{ selectedPerson.name }}</span><span class="identity-id mono">{{ selectedPerson.qq ? `QQ ${selectedPerson.qq}` : selectedPerson.id }}</span></div>
+          <div class="identity-text"><span class="selected-name">{{ selectedPerson.name }}</span><span class="identity-id">{{ identityLabel(selectedPerson) }}</span></div>
+          <details class="identity-details"><summary>身份标识</summary><span class="mono">{{ selectedPerson.id }}</span></details>
           <n-tag v-if="selectedPerson.imported_only" size="small" :bordered="false">历史导入 · 未绑定当前渠道</n-tag>
           <n-button v-if="selectedPerson.id !== 'self'" size="small" secondary class="relations-link" :loading="refreshingProfile" :disabled="refreshingProfile || selectedPerson.can_refresh === false" @click="refreshProfile">整理画像</n-button>
           <n-button v-if="selectedPerson.id !== 'self'" size="small" secondary @click="openHistory">画像变更</n-button>
@@ -102,7 +103,7 @@
             </article>
             <div v-else-if="!selectedPerson" class="portrait-directory">
               <button v-for="person in people" :key="person.id" type="button" class="portrait-card" @click="choosePerson(person)">
-                <span class="portrait-card-head"><span class="memory-avatar"><img v-if="avatar(person)" :src="avatar(person)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="badAvatars.add(person.id)" /><span v-else>{{ initial(person) }}</span></span><span class="identity-text"><span class="identity-name">{{ person.name }}</span><span class="identity-id mono">{{ person.qq || person.id }}</span></span></span>
+                <span class="portrait-card-head"><span class="memory-avatar"><img v-if="avatar(person)" :src="avatar(person)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="badAvatars.add(person.id)" /><span v-else>{{ initial(person) }}</span></span><span class="identity-text"><span class="identity-name">{{ person.name }}</span><span class="identity-id">{{ identityLabel(person) }}</span></span></span>
                 <span v-if="person.portrait_preview" class="portrait-preview">{{ person.portrait_preview }}</span>
                 <span v-else-if="person.profile?.length" class="portrait-preview">{{ person.profile.map(f => f.content).join('；') }}</span>
                 <span v-else class="record-time">暂无画像</span>
@@ -188,7 +189,7 @@ import EmptyState from '../components/EmptyState.vue'
 import YtIcon from '../components/YtIcon.vue'
 import mascot from '../assets/mascot.png'
 
-type Person = { id: string; name: string; qq?: string | null; avatar_url?: string | null; kind?: string; profile?: Profile[]; profile_updated_at?: number | null; portrait_preview?: string | null; imported_only?: boolean; can_refresh?: boolean }
+type Person = { id: string; name: string; platform?: string | null; qq?: string | null; avatar_url?: string | null; kind?: string; profile?: Profile[]; profile_updated_at?: number | null; portrait_preview?: string | null; imported_only?: boolean; can_refresh?: boolean }
 type Conversation = { id: string; chat_type: string | null; label: string }
 type Memory = { id: number; owner_type: string; owner_id: string; owner: Person; content: string; source: string; updated_at: number; date?: string; source_msg_id?: number; source_end_msg_id?: number; conversation?: Conversation; group_card?: string }
 type Profile = { field: string; content: string; evidence_quote: string; updated_at: number }
@@ -253,6 +254,11 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 const profileLabels: Record<string, string> = { preferred_name: '称呼', technical_preferences: '技术偏好', ongoing_projects: '进行中的项目', communication_style: '交流偏好', interests: '兴趣爱好' }
 function avatar(p: Person) { return badAvatars.has(p.id) ? undefined : p.id === 'self' ? mascot : p.avatar_url || undefined }
+function identityLabel(p: Person) {
+  if (p.id === 'self') return '云团'
+  if (p.qq) return `QQ ${p.qq}`
+  return p.platform === 'qq_official' || p.id.startsWith('qq-official_') ? 'QQ 官方用户' : '渠道用户'
+}
 function initial(p: Person) { return Array.from(p.name || '?')[0] }
 function errorText(e: any) { return e.response?.data?.error || '加载失败，请重试' }
 function sourceLabel(r: Memory) { return r.source_end_msg_id ? '窗口归纳' : r.source === 'explicit' && r.source_msg_id ? '消息记忆' : r.source === 'consolidation' ? '自动归纳' : '历史记忆' }
@@ -449,6 +455,9 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(searchTimer); clearInterva
 .identity-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .identity-name { font-weight: 600; overflow-wrap: anywhere; }
 .identity-id, .record-qq { font-size: 12px; color: var(--yt-ink-3); overflow-wrap: anywhere; }
+.identity-details { position: relative; color: var(--yt-ink-3); font-size: 12px; flex-shrink: 0; }
+.identity-details summary { cursor: pointer; }
+.identity-details[open] > span { position: absolute; z-index: 2; top: 24px; left: 0; width: min(280px, 65vw); padding: 12px; background: var(--yt-elevated); border: 1px solid var(--yt-card-border); border-radius: 8px; overflow-wrap: anywhere; }
 .selected-person { display: flex; align-items: center; gap: 12px; padding-bottom: 18px; }
 .selected-name { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
 .relations-link { margin-left: auto; }

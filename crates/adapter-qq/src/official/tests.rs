@@ -265,11 +265,11 @@ async fn official_common_author_id_keeps_existing_identity_and_rejects_invalid_s
     }, path.clone(), bus).unwrap();
     let base = json!({"id":"source","timestamp":timestamp,"content":"/QQ状态","group_openid":"room","author":{"id":"member"}});
     for (index, (event, author)) in [
-        ("GROUP_MESSAGE_CREATE", json!({"id":"member"})),
+        ("GROUP_MESSAGE_CREATE", json!({"id":"member","avatar":"https://thirdqq.qlogo.cn/avatar/first"})),
         ("GROUP_AT_MESSAGE_CREATE", json!({"member_openid":"member","id":"other"})),
-        ("C2C_MESSAGE_CREATE", json!({"id":"member"})),
+        ("C2C_MESSAGE_CREATE", json!({"id":"member","avatar":"//thirdqq.qlogo.cn/avatar/current"})),
         ("C2C_MESSAGE_CREATE", json!({"user_openid":null,"id":"member"})),
-        ("C2C_MESSAGE_CREATE", json!({"user_openid":"member","id":"other"})),
+        ("C2C_MESSAGE_CREATE", json!({"user_openid":"member","id":"other","avatar":"https://qlogo.cn.evil.example/avatar"})),
     ].into_iter().enumerate() {
         let mut data = base.clone();
         data["id"] = json!(format!("source-{index}"));
@@ -304,6 +304,13 @@ async fn official_common_author_id_keeps_existing_identity_and_rejects_invalid_s
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM messages").fetch_one(&mut *c).await.unwrap(),5);
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM persons WHERE person_id LIKE 'qq-official_user_%'").fetch_one(&mut *c).await.unwrap(),1);
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM platform_messages").fetch_one(&mut *c).await.unwrap(),5);
+    assert_eq!(sqlx::query_scalar::<_,String>("SELECT avatar_url FROM person_avatars WHERE person_id='qq-official_user_123_member'").fetch_one(&mut *c).await.unwrap(),"https://thirdqq.qlogo.cn/avatar/current");
+    let mut late = base.clone();
+    late["id"] = json!("late-avatar");
+    late["timestamp"] = json!("2020-01-01T00:00:00Z");
+    late["author"]["avatar"] = json!("https://thirdqq.qlogo.cn/avatar/stale");
+    ingest::accept(&adapter,"GROUP_MESSAGE_CREATE",&late).await.unwrap();
+    assert_eq!(sqlx::query_scalar::<_,String>("SELECT avatar_url FROM person_avatars").fetch_one(&mut *c).await.unwrap(),"https://thirdqq.qlogo.cn/avatar/current");
     drop(c);
     database.close().await;
     let _ = std::fs::remove_dir_all(root);

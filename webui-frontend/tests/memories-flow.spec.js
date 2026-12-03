@@ -52,7 +52,7 @@ async function openMemories(page, options = {}) {
     if (url.pathname === '/api/memories/people') {
       if (state.fail) return route.fulfill({ status: 500, json: { error: '读取失败' } })
       const term = (q.get('search') || '').toLowerCase()
-      const found = people.filter(p => !term || [p.name, p.qq, ...p.profile.map(f => f.content)].join(' ').toLowerCase().includes(term))
+      const found = (options.people || people).filter(p => !term || [p.name, p.qq, ...(p.profile || []).map(f => f.content)].join(' ').toLowerCase().includes(term))
         .map(p => options.imported ? { ...p, imported_only:true, can_refresh:false } : p)
       return route.fulfill({ json: { people: found, page: 1, total: found.length, has_more: false } })
     }
@@ -105,6 +105,29 @@ async function openMemories(page, options = {}) {
   return state
 }
 const person = (page, id) => page.locator('.person-option').filter({ hasText: id })
+
+test('official identities stay compact and real avatars display with fallback on failure', async ({ page }) => {
+  const id = 'qq-official_user_1906510453_C1352B6E78DB0A79803D92DC63562401'
+  await page.route('https://thirdqq.qlogo.cn/**', route => route.request().url().endsWith('/missing') ? route.abort() : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><rect width="50" height="50" fill="blue"/></svg>' }))
+  await openMemories(page, { platform: 'qq_official', people: [
+    { id, name: '暂时躺平的咸鱼(待业中)', platform: 'qq_official', avatar_url: 'https://thirdqq.qlogo.cn/avatar/actual', profile: [] },
+    { id: 'qq-official_user_1906510453_B', name: '吾鱼', platform: 'qq_official', avatar_url: 'https://thirdqq.qlogo.cn/avatar/missing', profile: [] },
+  ] })
+  await expect(page.locator('.portrait-card').first()).toContainText('QQ 官方用户')
+  await expect(page.locator('.person-option').nth(1)).not.toContainText(id)
+  await expect(page.locator('.portrait-directory')).not.toContainText('qq-official_user_')
+  await expect.poll(() => page.locator('.portrait-card').first().locator('img').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
+  await expect(page.locator('.portrait-card').nth(1).locator('img')).toHaveCount(0)
+  await expect(page.locator('.portrait-card').nth(1).locator('.memory-avatar')).toHaveText('吾')
+  await page.locator('.portrait-card').first().click()
+  await expect(page.locator('.selected-person .identity-id')).toHaveText('QQ 官方用户')
+  await expect(page.getByText(id, { exact: true })).toBeHidden()
+  await page.getByText('身份标识', { exact: true }).click()
+  await expect(page.getByText(id, { exact: true })).toBeVisible()
+  await page.getByText('身份标识', { exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
 
 test('memories overview shows separate platform cards and enters scoped view', async ({ page }) => {
   const state = await openMemories(page, { stayOnHub: true })
