@@ -329,3 +329,27 @@ async fn imported_private_evidence_does_not_become_public_or_another_private_ses
     database.close().await;
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[tokio::test]
+async fn real_scores_round_trip_without_float_bit_changes_in_baselines_and_updates() {
+    let (mut c,root)=legacy().await;
+    let trust=0.30000000000000004_f64;
+    let familiar=0.49999999999999994_f64;
+    sqlx::query("UPDATE relationship_edges SET trust=?,familiar=?").bind(trust).bind(familiar).execute(&mut *c).await.unwrap();
+    sqlx::query("UPDATE relationship_events SET delta_trust=?,delta_familiar=?").bind(trust).bind(familiar).execute(&mut *c).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    for space in ["onebot","qq_official"] {
+        for (table,a,b) in [("relationship_edges","trust","familiar"),("relationship_events","delta_trust","delta_familiar")] {
+            let sql=scoped_sql(space,&format!("SELECT {a},{b} FROM {table}")).unwrap();
+            let (actual_a,actual_b):(f64,f64)=sqlx::query_as(&sql).fetch_one(&mut *c).await.unwrap();
+            assert_eq!(actual_a.to_bits(),trust.to_bits(),"{space}/{table}/{a}");
+            assert_eq!(actual_b.to_bits(),familiar.to_bits(),"{space}/{table}/{b}");
+        }
+    }
+    let fresh=0.12345678901234566_f64;
+    sqlx::query("UPDATE relationship_edges SET trust=?").bind(fresh).execute(&mut *c).await.unwrap();
+    let new_score:f64=sqlx::query_scalar(&scoped_sql("onebot","SELECT trust FROM relationship_edges").unwrap()).fetch_one(&mut *c).await.unwrap();
+    let old_score:f64=sqlx::query_scalar(&scoped_sql("qq_official","SELECT trust FROM relationship_edges").unwrap()).fetch_one(&mut *c).await.unwrap();
+    assert_eq!(new_score.to_bits(),fresh.to_bits());assert_eq!(old_score.to_bits(),trust.to_bits());
+    let database=c.database();drop(c);database.close().await;let _=std::fs::remove_dir_all(root);
+}
