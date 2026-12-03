@@ -872,6 +872,50 @@ async fn pages_api_full_pass() {
     assert_eq!(kb, json!({"enabled": false, "docs": 0}));
 }
 
+#[tokio::test]
+async fn dashboard_day_buckets_use_all_messages_and_the_callers_timezone() {
+    let rig=start().await;
+    let mut c=db::connect(&rig.db_path).await.unwrap();
+    for offset in [-480,330,480] {
+        let (status,before)=rig.get(&format!("/api/dashboard?utc_offset_minutes={offset}")).await;
+        assert_eq!(status,200);
+        let start=before["day_start"].as_i64().unwrap();let end=before["day_end"].as_i64().unwrap();
+        assert_eq!(end-start,86400);assert_eq!(before["utc_offset_minutes"],offset);
+        assert_eq!((start+offset*60).rem_euclid(86400),0);
+        c.execute("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<505)
+            INSERT INTO messages(chat_id,chat_type,sender_pid,text,ts) SELECT 'dashboard','group','p_2001','source',?1 FROM n",yuantuan_core::db::params![start+12*3600]).await.unwrap();
+        for (actor,at) in [("self",start),("p_2001",start-1),("p_2001",end)] {
+            c.execute("INSERT INTO messages(chat_id,chat_type,sender_pid,text,ts) VALUES('dashboard','group',?1,'boundary',?2)",yuantuan_core::db::params![actor,at]).await.unwrap();
+        }
+        c.execute("INSERT INTO llm_usage(ts,role,model,prompt_tokens,completion_tokens,total_tokens) VALUES(?1,'bot_chat','mock',80,20,100),(?2,'bot_chat','mock',100,100,200)",yuantuan_core::db::params![start,end]).await.unwrap();
+        c.execute("INSERT INTO events(kind,payload,ts) VALUES('DecisionMade','{}',?1),('DecisionMade','{}',?2)",yuantuan_core::db::params![start,end]).await.unwrap();
+        let (status,after)=rig.get(&format!("/api/dashboard?utc_offset_minutes={offset}")).await;
+        assert_eq!(status,200);
+        assert_eq!(after["messages_in_today"].as_i64().unwrap(),before["messages_in_today"].as_i64().unwrap()+505);
+        assert_eq!(after["messages_out_today"].as_i64().unwrap(),before["messages_out_today"].as_i64().unwrap()+1);
+        assert_eq!(after["decision_calls_today"].as_i64().unwrap(),before["decision_calls_today"].as_i64().unwrap()+1);
+        assert_eq!(after["tokens_today"].as_i64().unwrap(),before["tokens_today"].as_i64().unwrap()+100);
+        assert_eq!(after["tokens_total"].as_i64().unwrap(),before["tokens_total"].as_i64().unwrap()+300);
+        let hours=after["hour_series"].as_array().unwrap();assert_eq!(hours.len(),24);
+        assert!(hours[12]["in"].as_i64().unwrap()>=505);
+        assert_eq!(hours.iter().map(|h|h["in"].as_i64().unwrap()).sum::<i64>(),after["messages_in_today"].as_i64().unwrap());
+        assert_eq!(hours.iter().map(|h|h["out"].as_i64().unwrap()).sum::<i64>(),after["messages_out_today"].as_i64().unwrap());
+        assert!(after["platforms"].is_array());
+    }
+    assert_eq!(rig.get("/api/dashboard?utc_offset_minutes=841").await.0,400);
+    assert_eq!(rig.get("/api/dashboard?utc_offset_minutes=-841").await.0,400);
+}
+
+#[tokio::test]
+async fn dashboard_query_failure_is_an_error_instead_of_successful_zero_counters() {
+    let rig=start().await;
+    let mut c=db::connect(&rig.db_path).await.unwrap();
+    c.execute_batch("DROP TABLE llm_usage").await.unwrap();
+    let (status,data)=rig.get("/api/dashboard").await;
+    assert_eq!(status,500);assert!(data["error"].as_str().unwrap().contains("暂时不可用"));
+    assert!(data.get("messages_in_today").is_none());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ws_pushes_events_and_config_write_applies() {
     let rig = start().await;
