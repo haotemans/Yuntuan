@@ -359,7 +359,10 @@ pub(crate) async fn migrate_legacy(c: &mut SqliteConnection) -> Result<()> {
                 "json_object({})",
                 columns
                     .iter()
-                    .map(|column| format!("'{column}',{prefix}.{column}"))
+                    // json_object's default REAL rendering can round an f64 to
+                    // 15 significant digits. Emit SQLite's extended precision
+                    // representation as a JSON number for a lossless round trip.
+                    .map(|column| format!("'{column}',CASE WHEN typeof({prefix}.{column})='real' THEN json(printf('%!.26g',{prefix}.{column})) ELSE {prefix}.{column} END"))
                     .collect::<Vec<_>>()
                     .join(",")
             )
