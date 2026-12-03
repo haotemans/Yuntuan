@@ -1,0 +1,41 @@
+# 独立记忆与关系数据空间
+
+[核心索引](README.md) · [记忆算法](memory.md) · [存储迁移](storage.md)
+
+## 当前契约
+
+`memory::spaces` 是核心存储边界，不依赖 QQ 适配器、网络框架或插件。渠道登记 `space_id`、会话和已出现的原始人物标识，模型上下文和管理员接口按空间读取记忆、画像、摘要与关系网。空间是同一 SQLite 文件内的独立数据分区，不是平台名称过滤；不另启进程、数据库服务或向量库。
+
+实现入口：[spaces.rs](../../../crates/core/src/memory/spaces.rs)；结构迁移：[memory_spaces_v25.sql](../../../crates/core/src/db/memory_spaces_v25.sql)。
+
+`register_space` 可建立任意合法渠道空间；`register_source` 在适配器消息事务内登记会话及人物来源，拒绝把同一原始身份或会话改归另一个空间。`chat_sql` 和 `scoped_sql` 只供可信宿主代码构造受空间限制的查询，HTTP 不接受任意 SQL。现有 `memory` 算法、夜间队列和回复上下文共用该边界；新增平台无须修改记忆模块中的 QQ 前缀判断。
+
+## V25 迁移与后续写入
+
+首次升级在同一迁移事务中，把旧库人物、身份、群名片、长期记忆、摘要、当前画像、画像版本、结构化记忆/事实/日记、关系边与关系事件，完整复制为 `onebot`、`qq_official` 两份初始快照。旧消息、图片证据、数据库原表、任务、凭据、配置和整理进度原样保留。历史渠道识别仅存在于这次兼容迁移；保留原始作者、会话、消息编号、时间与依据，不伪造官方 OpenID 或虚构出处。
+
+`memory_space_records` 保存每个空间自己的完整行快照，`memory_space_people` 保存空间内人物目录，`memory_space_routes/origins` 保存真实渠道来源。`memory_space_migrations` 逐空间、逐集合记录原始数量与复制数量。重放迁移不会重新拷贝已经独立的数据；不是在每次启动时重新同步两份库。
+
+旧归纳和画像算法通过原写入接口工作，由数据库事务内的兼容触发器把变化投影到来源空间。后续修改、删除、新增都只影响对应空间；另一空间的初始副本保持不变。此过渡保留旧模型算法及回滚能力，不声称已删除所有旧表。聊天读取、平台记忆页面、人物画像版本、出处、关系节点详情和图谱都采用所选空间快照。无 `platform` 参数的旧管理员 API 保留原兼容行为，新界面与渠道调用显式指定空间。
+
+夜间画像工作队列按实际原始渠道身份独立领取，已匹配身份也不把两侧后续发言合为一批；私聊仍保持原会话隔离。历史导入可以由管理员浏览，不代表同一资料已获准在任意群聊公开，Bot 召回继续校验原作者、引文、群/私聊和会话范围。
+
+## 身份绑定
+
+QQ 号和 OpenID 仅是渠道外部标识，核心使用适配器传入的稳定人物 ID。只有管理员明确给出的对应关系且两边人物均已出现时才绑定；不按昵称、头像、相似原话或“两个 ID 都存在”自动猜测配对。未出现的一方不创建占位 OpenID，不新建伪人物，不共享权限。
+
+`POST /api/memory-spaces/identities/bind {source_pid,target_pid}` 沿用管理员 Bearer 认证，核对两侧真实来源、保存确认记录和审计。绑定将各空间的现有资料归并到一张人物目录卡，不开启后续跨空间同步，也不修改聊天管理员授权。旧配置的 `memory_links` 同样只激活两侧已出现的明确配对。
+
+本轮按用户要求**不新增生产身份绑定**。历史导入但没有当前渠道身份的卡片显示“历史导入 · 未绑定当前渠道”，可查资料及来源，不能从这里触发另一渠道的画像维护；管理员整理入口遇到此情况返回409。已绑定者选择当前空间真实出现的身份整理。
+
+## 接口与界面
+
+- Rust：`register_space`、`register_source`、`for_chat`、`chat_sql`、`scoped_sql`、`space_profiles`、`native_subject`、`bind_observed`、`catalog`。
+- 管理员目录：`GET /api/memory-spaces`；原 `GET /api/memories/platforms` 为同一目录的兼容入口。
+- 原记忆、人物、画像历史、出处、关系 API 使用 `platform=<space_id>` 选择空间，仍受管理员认证保护。不同空间可有相同目录 ID，但不能因此取另一空间的新数据。
+
+## 整理和验收边界
+
+本次“整理”是保留历史的结构迁移、空间内目录归并、有效资料展示和来源核验，不批量调用模型重写220个人物，不删除失败记录，也不把 `request_failed/storage_failed` 改成成功。空内容、null/undefined、重复主题与有效原话筛选沿用现有查询规则；模型提炼质量仍需另行验证。
+
+核心回归见 [spaces/tests.rs](../../../crates/core/src/memory/spaces/tests.rs)：V24升级、逐集合数量、完整快照、重放幂等、修改/删除隔离、明确配对与未出现身份拒绝、第三个无QQ前缀的渠道，以及来源和画像保留。管理员 API 回归见 [memories_api.rs](../../../crates/webui/tests/memories_api.rs)，浏览器见 [memories-flow.spec.js](../../../webui-frontend/tests/memories-flow.spec.js) 与 [relations-flow.spec.js](../../../webui-frontend/tests/relations-flow.spec.js)。这些模拟测试不替代生产副本迁移核对、真实模型调用或客户端回聊。

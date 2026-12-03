@@ -158,7 +158,7 @@ pub async fn current(
         }
         return Ok(items);
     }
-    let rows = sqlx::query(
+    let statement = super::spaces::chat_sql(conn,chat,chat_type,
         "WITH visible AS (
             SELECT *, ROW_NUMBER() OVER(
                 PARTITION BY owner_id,item_key,source_chat_type,source_chat_id
@@ -177,7 +177,8 @@ pub async fn current(
                 OR m.chat_id!=visible.source_chat_id OR m.chat_type!=visible.source_chat_type
                 OR instr(COALESCE(m.text,''),json_extract(e.value,'$.quote'))=0
         ) ORDER BY source_end_id DESC,id DESC LIMIT 24",
-    )
+    ).await?;
+    let rows = sqlx::query(&statement)
     .bind(owner_type)
     .bind(owner)
     .bind(cutoff)
@@ -215,7 +216,7 @@ pub async fn scoped_profile(
             .map(serde_json::from_value)
             .collect::<std::result::Result<Vec<_>, _>>()?);
     }
-    let result = sqlx::query(
+    let statement = super::spaces::chat_sql(conn,chat,chat_type,
         "WITH ranked AS (
             SELECT p.*, m.chat_type, m.chat_id, ROW_NUMBER() OVER(
                 PARTITION BY p.person_id,p.field ORDER BY p.source_msg_id DESC,p.id DESC) AS identity_rank
@@ -227,7 +228,8 @@ pub async fn scoped_profile(
             SELECT *, ROW_NUMBER() OVER(PARTITION BY field ORDER BY source_msg_id DESC,id DESC) AS rn
             FROM ranked WHERE identity_rank=1 AND (chat_type='group' OR (chat_id=?3 AND chat_type=?4))
         ) SELECT field,content,source_msg_id,evidence_quote,source_ts FROM visible WHERE rn=1 ORDER BY field LIMIT ?5",
-    )
+    ).await?;
+    let result = sqlx::query(&statement)
     .bind(person)
     .bind(cutoff)
     .bind(chat)

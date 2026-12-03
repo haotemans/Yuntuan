@@ -30,6 +30,9 @@ impl Rig {
         let path = dir.join("db.sqlite");
         let mut conn = db::connect(&path).await.unwrap();
         db::migrate(&mut conn).await.unwrap();
+        for (chat,kind,person) in [("10","group","p_101"),("10","private","p_101"),("20","group","p_101"),("10","group","p_202")] {
+            yuantuan_core::memory::spaces::register_source(&mut conn,"onebot",chat,kind,person).await.unwrap();
+        }
         conn.execute_batch("INSERT INTO persons(person_id,display_name,first_seen,last_seen) VALUES('p_101','同名',1,10),('p_202','同名',1,9);
    INSERT INTO identities(person_id,platform,platform_uid) VALUES('p_101','qq','101'),('p_202','qq','202');
    INSERT INTO member_profiles(chat_id,person_id,card,updated_at) VALUES('10','p_101','冰猪',1),('20','p_101','小冰',1);
@@ -441,6 +444,8 @@ async fn linked_platform_accounts_share_one_directory_card_and_keep_original_sou
     let r = Rig::start().await;
     let official = "qq-official_user_123_OPEN_1";
     let mut c = db::connect(&r.dir.join("db.sqlite")).await.unwrap();
+    yuantuan_core::memory::spaces::register_source(&mut c,"qq_official","official_group","group",official).await.unwrap();
+    yuantuan_core::memory::spaces::register_source(&mut c,"qq_official","official_private","private","qq-official_user_123_OPEN_2").await.unwrap();
     c.execute_batch("INSERT INTO persons(person_id,display_name,first_seen,last_seen) VALUES
         ('qq-official_user_123_OPEN_1','官方群名片',1,99),('qq-official_user_123_OPEN_2','官方私聊昵称',1,98);
       INSERT INTO qq_memory_links(official_pid,onebot_pid) VALUES
@@ -695,4 +700,29 @@ async fn semantic_portrait_is_visible_in_directory_without_legacy_fields() {
         response["people"][0]["portrait_preview"],
         "正在研究图像模型"
     );
+}
+
+#[tokio::test]
+async fn spaces_keep_real_profiles_separate_and_reject_binding_an_unseen_identity() {
+    let r=Rig::start().await;
+    let catalog=r.get("/api/memory-spaces").await;
+    assert_eq!(catalog["platforms"].as_array().unwrap().len(),2);
+    let mut c=db::connect(&r.dir.join("db.sqlite")).await.unwrap();
+    yuantuan_core::memory::spaces::register_source(&mut c,"qq_official","official","group","qq-official_user_123_A").await.unwrap();
+    c.execute_batch("INSERT INTO persons(person_id,display_name,first_seen,last_seen) VALUES('qq-official_user_123_A','小冰猪',51,51);
+        INSERT INTO identities(person_id,platform,platform_uid) VALUES('qq-official_user_123_A','qq_official','123:A');
+        INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts) VALUES(51,'official','group','qq-official_user_123_A','我现在用 Julia',51);
+        INSERT INTO person_profile_facts(person_id,field,content,source_msg_id,evidence_quote,updated_at) VALUES('qq-official_user_123_A','technical_preferences','Julia',51,'我现在用 Julia',51);
+        INSERT INTO relationship_edges(from_pid,to_pid,trust,familiar,updated_at) VALUES('self','qq-official_user_123_A',0.8,0.2,51);").await.unwrap();
+    let own=r.get("/api/relations/person/qq-official_user_123_A?platform=qq_official").await;
+    assert_eq!(own["profile"][0]["content"],"Julia");
+    let onebot=r.get("/api/memories/people?platform=onebot").await;
+    assert_eq!(onebot["total"],2);
+    assert!(onebot["people"].as_array().unwrap().iter().all(|p|p["id"]!="qq-official_user_123_A"));
+    let onebot_graph=r.get("/api/relations?platform=onebot").await;
+    assert!(onebot_graph["edges"].as_array().unwrap().iter().all(|e|e["to"]!="qq-official_user_123_A"));
+    let denied=r.http.post(format!("{}/api/memory-spaces/identities/bind",r.base)).bearer_auth(&r.token).json(&json!({"source_pid":"qq-official_user_123_missing","target_pid":"p_101"})).send().await.unwrap();
+    assert_eq!(denied.status(),StatusCode::CONFLICT);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM memory_identity_links").fetch_one(&mut *c).await.unwrap(),0);
+    assert_eq!(r.http.post(format!("{}/api/memory-spaces/identities/bind",r.base)).json(&json!({"source_pid":"qq-official_user_123_A","target_pid":"p_101"})).send().await.unwrap().status(),StatusCode::UNAUTHORIZED);
 }

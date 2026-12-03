@@ -292,10 +292,11 @@ pub async fn capture_reply_snapshot(
         .chain(anchor_message.mentions.iter().map(String::as_str))
         .collect();
     let mut participants = Vec::new();
+    let edge_sql=memory::spaces::chat_sql(&mut tx,&anchor.chat_id,&anchor.chat_type,"SELECT trust,familiar FROM relationship_edges WHERE from_pid='self' AND to_pid IN (SELECT ?1 UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?1) ORDER BY updated_at DESC LIMIT 1").await?;
     for &id in ids.iter().take(8) {
         let (trust, familiar): (f64, f64) = tx
             .query_row(
-                "SELECT trust,familiar FROM relationship_edges WHERE from_pid='self' AND to_pid=?1",
+                &edge_sql,
                 crate::db::params![id],
                 |r| Ok((r.try_get(0)?, r.try_get(1)?)),
             )
@@ -364,7 +365,8 @@ pub async fn capture_reply_snapshot(
         .copied()
         .chain(recent.iter().map(|m| m.person_id.as_str()))
         .collect();
-    let relationships = tx.prepare("SELECT from_pid,to_pid,trust,familiar FROM relationship_edges WHERE updated_at<=?1 ORDER BY updated_at DESC LIMIT 256").await?
+    let relationship_sql=memory::spaces::chat_sql(&mut tx,&anchor.chat_id,&anchor.chat_type,"SELECT from_pid,to_pid,trust,familiar FROM relationship_edges WHERE updated_at<=?1 ORDER BY updated_at DESC LIMIT 256").await?;
+    let relationships = tx.prepare(&relationship_sql).await?
         .query_map(params![anchor.ts], |r| Ok((r.try_get::<String,_>(0)?,r.try_get::<String,_>(1)?,r.try_get::<f64,_>(2)?,r.try_get::<f64,_>(3)?))).await?
         .collect::<sqlx::Result<Vec<_>>>()?.into_iter().filter(|(from,to,_,_)| relationship_ids.contains(from.as_str()) && relationship_ids.contains(to.as_str()))
         .take(12).map(|(from,to,trust,familiar)| json!({"from":from,"to":to,"trust":trust,"familiar":familiar,"meaning":"历史互动指标，不证明现实身份或亲密关系"})).collect();

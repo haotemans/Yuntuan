@@ -171,6 +171,7 @@ pub async fn ingest_message(
     let display_name = if is_self { "云团" } else { display };
     let mut conn = yuantuan_core::db::connect(db_path).await?;
     let mut tx = conn.transaction().await.context("开启摄取事务失败")?;
+    yuantuan_core::memory::spaces::register_source(&mut tx, "onebot", &chat_id, chat_type, &person_id).await?;
     tx.execute(
         "INSERT INTO persons(person_id, display_name, first_seen, last_seen) VALUES (?1, ?2, ?3, ?3)
          ON CONFLICT(person_id) DO UPDATE SET last_seen = excluded.last_seen, display_name = excluded.display_name",

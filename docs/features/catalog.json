@@ -159,6 +159,15 @@
       "module": "core"
     },
     {
+      "id": "memory-spaces",
+      "title": "独立记忆与关系数据空间",
+      "status": "迁移和空间隔离（生产验收另计）",
+      "doc": "docs/features/core/memory-spaces.md",
+      "source": ["crates/core/src/memory/spaces.rs"],
+      "tests": ["crates/core/src/memory/spaces/tests.rs", "crates/webui/tests/memories_api.rs", "webui-frontend/tests/memories-flow.spec.js"],
+      "module": "core"
+    },
+    {
       "id": "personality",
       "title": "人格与回复示例版本",
       "status": "已实现（代码入口）",

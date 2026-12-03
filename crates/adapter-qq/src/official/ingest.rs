@@ -178,6 +178,7 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
         return Ok(());
     };
     let mut tx = c.begin_immediate().await?;
+    yuantuan_core::memory::spaces::register_source(&mut tx, QQ_OFFICIAL_ID, &chat_id, kind, &person).await?;
     let seen: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM platform_messages WHERE platform=? AND account=? AND message_key=?)",
     )

@@ -15,6 +15,15 @@ const conversations = [
   { id: '100', chat_type: 'group', label: '群聊 100' }, { id: '200', chat_type: 'group', label: '群聊 200' },
   { id: '101', chat_type: 'private', label: '私聊 101' },
 ]
+test('imported history stays browseable in the selected space without refreshing another channel',async ({page})=>{
+  const state=await openMemories(page,{platform:'qq_official',imported:true})
+  await page.locator('.person-option').filter({hasText:'小冰猪'}).click()
+  await expect(page.getByText('历史导入 · 未绑定当前渠道',{exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'整理画像',exact:true})).toBeDisabled()
+  await expect.poll(()=>state.requests.some(r=>r.path==='/api/relations/person/p_101'&&r.platform==='qq_official')).toBe(true)
+  await page.getByRole('button',{name:'画像变更',exact:true}).click()
+  await expect.poll(()=>state.requests.some(r=>r.path==='/api/memories/people/p_101/profile-history'&&r.platform==='qq_official')).toBe(true)
+})
 async function openMemories(page, options = {}) {
   const state = { requests: [], fail: !!options.fail, slowPerson: options.slowPerson, refreshed: false, refreshFail: false, rows: Array.from({ length: 251 }, (_, i) => {
     const person = i % 2 ? people[1] : people[0]
@@ -44,6 +53,7 @@ async function openMemories(page, options = {}) {
       if (state.fail) return route.fulfill({ status: 500, json: { error: '读取失败' } })
       const term = (q.get('search') || '').toLowerCase()
       const found = people.filter(p => !term || [p.name, p.qq, ...p.profile.map(f => f.content)].join(' ').toLowerCase().includes(term))
+        .map(p => options.imported ? { ...p, imported_only:true, can_refresh:false } : p)
       return route.fulfill({ json: { people: found, page: 1, total: found.length, has_more: false } })
     }
     if (url.pathname === '/api/memories/conversations') return route.fulfill({ json: { conversations } })

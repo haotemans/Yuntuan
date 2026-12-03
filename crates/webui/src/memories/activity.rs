@@ -12,6 +12,7 @@ use sqlx::{QueryBuilder, Row, Sqlite};
 
 #[derive(Default, Deserialize)]
 pub struct ActivityQuery {
+    platform: Option<String>,
     chat_id: Option<String>,
     chat_type: Option<String>,
     search: Option<String>,
@@ -22,11 +23,15 @@ pub struct ActivityQuery {
 }
 
 impl ActivityQuery {
+    fn sql(&self,sql:&str)->Result<String,(StatusCode,Json<Value>)> {
+        match self.platform.as_deref(){Some(space)=>yuantuan_core::memory::spaces::scoped_sql(space,sql).map_err(db_error),None=>Ok(sql.into())}
+    }
     async fn validate(
         &self,
         conn: &mut sqlx::SqliteConnection,
     ) -> Result<(), (StatusCode, Json<Value>)> {
         MemQuery {
+            platform: self.platform.clone(),
             chat_id: self.chat_id.clone(),
             chat_type: self.chat_type.clone(),
             search: self.search.clone(),
@@ -82,7 +87,11 @@ pub async fn status(
     let mut conn = state.open_db().await.map_err(db_error)?;
     q.validate(&mut conn).await?;
     check_person(&mut conn, &id).await?;
-    let row = sqlx::query("WITH clock AS (SELECT CAST(strftime('%s','now') AS INTEGER) AS now),
+    let id=match q.platform.as_deref() {
+        Some(space)=>yuantuan_core::memory::spaces::native_subject(&mut conn,space,&id).await.map_err(db_error)?.unwrap_or(id),
+        None=>id,
+    };
+    let statement=q.sql("WITH clock AS (SELECT CAST(strftime('%s','now') AS INTEGER) AS now),
         day AS (SELECT now,((now+?2*60)/86400)*86400-?2*60 AS start FROM clock)
         SELECT COUNT(m.msg_id) AS total,COUNT(CASE WHEN m.ts>=day.start AND m.ts<day.start+86400 THEN 1 END) AS today_count,
           MAX(m.ts) AS last_seen,MAX(CASE WHEN length(trim(COALESCE(m.text,'')))>=4 THEN m.msg_id END) AS latest_text_id,
@@ -90,7 +99,8 @@ pub async fn status(
           COALESCE((SELECT cursor FROM memory_progress WHERE stage='portrait' AND owner_id=?1 AND chat_type=''),0) AS cursor,
           COALESCE((SELECT baseline FROM memory_progress WHERE stage='portrait' AND owner_id=?1 AND chat_type=''),0) AS baseline
         FROM day LEFT JOIN messages m ON m.chat_type IN ('group','private')
-         AND m.sender_pid IN (SELECT ?1 UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?1)")
+         AND m.sender_pid IN (SELECT ?1 UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?1)")?;
+    let row = sqlx::query(&statement)
         .bind(&id).bind(q.offset()).fetch_one(&mut *conn).await.map_err(db_error)?;
     let raw: Option<String> = row.try_get("refresh").map_err(db_error)?;
     let refresh = raw
@@ -98,19 +108,21 @@ pub async fn status(
         .unwrap_or(json!({}));
     let cursor: i64 = row.try_get("cursor").map_err(db_error)?;
     let baseline: i64 = row.try_get("baseline").map_err(db_error)?;
-    let coverage=sqlx::query("SELECT COUNT(*) AS total, COUNT(CASE WHEN m.msg_id<=COALESCE(p.baseline,0) THEN 1 END) AS legacy,
+    let statement=q.sql("SELECT COUNT(*) AS total, COUNT(CASE WHEN m.msg_id<=COALESCE(p.baseline,0) THEN 1 END) AS legacy,
       COUNT(CASE WHEN m.msg_id>COALESCE(p.cursor,0) AND c.msg_id IS NULL THEN 1 END) AS pending,
       COUNT(CASE WHEN m.msg_id>COALESCE(p.cursor,0) AND c.msg_id IS NULL AND m.ts>=unixepoch()-2592000 THEN 1 END) AS recent_pending,
       MIN(CASE WHEN m.msg_id>COALESCE(p.cursor,0) AND c.msg_id IS NULL THEN m.ts END) AS oldest_pending_at
       FROM messages m LEFT JOIN portrait_coverage c ON c.person_id=m.sender_pid AND c.msg_id=m.msg_id
       LEFT JOIN memory_progress p ON p.owner_id=m.sender_pid AND p.stage='portrait' AND p.chat_type=''
       WHERE m.sender_pid IN (SELECT ?1 UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?1)
-        AND m.chat_type IN ('group','private') AND length(trim(COALESCE(m.text,'')))>=4")
+        AND m.chat_type IN ('group','private') AND length(trim(COALESCE(m.text,'')))>=4")?;
+    let coverage=sqlx::query(&statement)
       .bind(&id).fetch_one(&mut *conn).await.map_err(db_error)?;
     let pending: i64 = coverage.try_get("pending").map_err(db_error)?;
     let eligible: i64 = coverage.try_get("total").map_err(db_error)?;
-    let last=sqlx::query("SELECT r.*,b.from_id,b.end_id,b.started_at,b.finished_at,b.lease_until FROM portrait_runs r JOIN memory_batches b ON b.id=r.batch_id
-      WHERE b.owner_id IN (SELECT ?1 UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?1) ORDER BY b.id DESC LIMIT 1")
+    let statement=q.sql("SELECT r.*,b.from_id,b.end_id,b.started_at,b.finished_at,b.lease_until FROM portrait_runs r JOIN memory_batches b ON b.id=r.batch_id
+      WHERE b.owner_id=?1 ORDER BY b.id DESC LIMIT 1")?;
+    let last=sqlx::query(&statement)
       .bind(&id).fetch_optional(&mut *conn).await.map_err(db_error)?;
     let last_run=last.map(|r|->sqlx::Result<Value>{
         let status:String=r.try_get("status")?;
@@ -140,11 +152,13 @@ fn filtered(
     start: Option<i64>,
     count: bool,
 ) -> QueryBuilder<'static, Sqlite> {
-    let mut b = QueryBuilder::new(if count {
+    let statement=if count {
         "SELECT COUNT(*) FROM messages m WHERE m.sender_pid IN "
     } else {
         "SELECT m.msg_id,m.text,m.ts,m.has_image,m.chat_id,m.chat_type FROM messages m WHERE m.sender_pid IN "
-    });
+    };
+    let statement=q.sql(statement).expect("validated space ID");
+    let mut b = QueryBuilder::new(statement);
     person_members(&mut b, id);
     b.push(" AND m.chat_type IN ('group','private')");
     if let Some(start) = start {
@@ -228,20 +242,22 @@ pub async fn profile_history(
     let mut tx = sqlx::Connection::begin(&mut *conn)
         .await
         .map_err(db_error)?;
+    let scoped=|sql:&str|->Result<String,(StatusCode,Json<Value>)>{match q.platform.as_deref(){Some(space)=>yuantuan_core::memory::spaces::scoped_sql(space,sql).map_err(db_error),None=>Ok(sql.into())}};
+    let count_sql=scoped("SELECT COUNT(*) FROM person_profile_versions WHERE person_id IN (SELECT ?1 UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?1)")?;
     let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM person_profile_versions
-            WHERE person_id IN (SELECT ?1 UNION ALL SELECT alias FROM qq_memory_aliases WHERE person_id=?1)")
+        sqlx::query_scalar(&count_sql)
             .bind(&id)
             .fetch_one(&mut *tx)
             .await
             .map_err(db_error)?;
     let size = q.page_size.unwrap_or(24);
     let page = q.page.unwrap_or(1).min((total - 1).max(0) / size + 1);
-    let rows=sqlx::query("WITH linked AS (SELECT ?1 AS person_id UNION ALL SELECT alias FROM qq_memory_aliases WHERE person_id=?1)
+    let rows_sql=scoped("WITH linked AS (SELECT ?1 AS person_id UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?1)
        SELECT v.*,EXISTS(SELECT 1 FROM person_profile_facts p WHERE p.person_id=v.person_id AND p.field=v.field AND p.source_msg_id=v.source_msg_id AND p.content=v.content AND p.evidence_quote=v.evidence_quote
          AND NOT EXISTS(SELECT 1 FROM person_profile_facts newer WHERE newer.person_id IN linked AND newer.field=p.field AND newer.source_msg_id>p.source_msg_id)) AS current,
        EXISTS(SELECT 1 FROM messages m WHERE m.msg_id=v.source_msg_id AND m.sender_pid=v.person_id AND m.chat_id=v.source_chat_id AND m.chat_type=v.source_chat_type AND instr(m.text,v.evidence_quote)>0) AS source_valid
-       FROM person_profile_versions v WHERE v.person_id IN linked ORDER BY v.source_msg_id DESC,v.id DESC LIMIT ?2 OFFSET ?3")
+       FROM person_profile_versions v WHERE v.person_id IN linked ORDER BY v.source_msg_id DESC,v.id DESC LIMIT ?2 OFFSET ?3")?;
+    let rows=sqlx::query(&rows_sql)
        .bind(&id).bind(size).bind((page-1)*size).fetch_all(&mut *tx).await.map_err(db_error)?;
     let versions=rows.iter().map(|r|->sqlx::Result<Value>{
         let content:String=r.try_get("content")?;let quote:String=r.try_get("evidence_quote")?;
@@ -256,9 +272,11 @@ pub async fn profile_history(
     ))
 }
 
-pub async fn profile_source(state: &AppState, id: i64) -> ApiResult {
+pub async fn profile_source(state: &AppState, id: i64, space:Option<&str>) -> ApiResult {
     let mut conn = state.open_db().await.map_err(db_error)?;
-    let source=sqlx::query("SELECT m.*,(SELECT display_name FROM persons WHERE person_id=m.sender_pid) AS name FROM person_profile_versions v JOIN messages m ON m.msg_id=v.source_msg_id AND m.sender_pid=v.person_id AND m.chat_id=v.source_chat_id AND m.chat_type=v.source_chat_type WHERE v.id=?1 AND instr(m.text,v.evidence_quote)>0")
+    let sql="SELECT m.*,(SELECT display_name FROM persons WHERE person_id=m.sender_pid) AS name FROM person_profile_versions v JOIN messages m ON m.msg_id=v.source_msg_id AND m.sender_pid=v.person_id AND m.chat_id=v.source_chat_id AND m.chat_type=v.source_chat_type WHERE v.id=?1 AND instr(m.text,v.evidence_quote)>0";
+    let sql=match space {Some(space)=>yuantuan_core::memory::spaces::scoped_sql(space,sql).map_err(db_error)?,None=>sql.into()};
+    let source=sqlx::query(&sql)
         .bind(id).fetch_optional(&mut *conn).await.map_err(db_error)?;
     let Some(r) = source else {
         return Ok(Json(json!({"messages":[],"conversation":null})));

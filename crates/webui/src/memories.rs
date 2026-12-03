@@ -45,7 +45,7 @@ impl MemQuery {
             || self
                 .platform
                 .as_deref()
-                .is_some_and(|v| !["onebot", "qq_official"].contains(&v))
+                .is_some_and(|v| !yuantuan_core::memory::spaces::valid_id(v))
             || self
                 .search
                 .as_ref()
@@ -85,6 +85,12 @@ fn cte(summary: bool) -> String {
         LEFT JOIN persons p ON p.person_id=CASE WHEN r.owner_type='self' THEN 'self' ELSE COALESCE(d.directory_id,r.owner_id) END)")
 }
 
+fn cte_for(summary: bool, space: Option<&str>) -> String {
+    match space {
+        Some(space) => yuantuan_core::memory::spaces::scoped_sql(space, &cte(summary)).expect("validated space ID"),
+        None => cte(summary),
+    }
+}
 fn person_members(builder: &mut QueryBuilder<'static, Sqlite>, person: &str) {
     builder.push("(SELECT ").push_bind(person.to_owned())
         .push(" UNION ALL SELECT alias FROM memory_aliases WHERE person_id=")
@@ -95,7 +101,7 @@ fn filtered(summary: bool, q: &MemQuery, count: bool) -> QueryBuilder<'static, S
     let mut b = QueryBuilder::new(format!(
         "{} SELECT {} FROM enriched e WHERE trim(COALESCE(content,''))!=''
         AND lower(trim(content)) NOT IN ('null','undefined')",
-        cte(summary),
+        cte_for(summary,q.platform.as_deref()),
         if count { "COUNT(*)" } else { "*" }
     ));
     for (column, value) in [
@@ -115,13 +121,6 @@ fn filtered(summary: bool, q: &MemQuery, count: bool) -> QueryBuilder<'static, S
         b.push(") OR (owner_type='self' AND ")
             .push_bind(id.clone())
             .push("='self'))");
-    }
-    if let Some(platform) = q.platform.as_deref() {
-        if platform == yuantuan_core::platform::QQ_OFFICIAL_ID {
-            b.push(" AND (COALESCE(chat_id,'') LIKE 'qq-official_%' OR owner_id LIKE 'qq-official_%')");
-        } else if platform == yuantuan_core::platform::ONEBOT_ID {
-            b.push(" AND COALESCE(chat_id,'') NOT LIKE 'qq-official_%' AND owner_id NOT LIKE 'qq-official_%'");
-        }
     }
     if let Some(term) = q
         .search
@@ -238,76 +237,37 @@ pub async fn summaries(State(state): State<AppState>, Query(q): Query<MemQuery>)
 }
 
 pub async fn platforms(State(state): State<AppState>) -> ApiResult {
-    let mut conn = state.open_db().await.map_err(db_error)?;
-    let mut tx = sqlx::Connection::begin(&mut *conn)
-        .await
-        .map_err(db_error)?;
-    let mut items = Vec::with_capacity(2);
-    for id in [
-        yuantuan_core::platform::ONEBOT_ID,
-        yuantuan_core::platform::QQ_OFFICIAL_ID,
-    ] {
-        let q = MemQuery {
-            platform: Some(id.to_owned()),
-            ..MemQuery::default()
-        };
-        let people: i64 = people_filtered(&q, true)
-            .build_query_scalar()
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db_error)?;
-        let memories: i64 = filtered(false, &q, true)
-            .build_query_scalar()
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db_error)?;
-        let summaries: i64 = filtered(true, &q, true)
-            .build_query_scalar()
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db_error)?;
-        let official = id == yuantuan_core::platform::QQ_OFFICIAL_ID;
-        let nodes: i64 = sqlx::query_scalar(if official {
-            "SELECT COUNT(*) FROM persons WHERE person_id='self' OR instr(person_id,'qq-official_')=1"
-        } else {
-            "SELECT COUNT(*) FROM persons WHERE instr(person_id,'qq-official_')<>1"
-        })
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?;
-        let edges: i64 = sqlx::query_scalar(if official {
-            "SELECT COUNT(*) FROM relationship_edges WHERE from_pid<>to_pid AND (from_pid='self' OR instr(from_pid,'qq-official_')=1) AND (to_pid='self' OR instr(to_pid,'qq-official_')=1)"
-        } else {
-            "SELECT COUNT(*) FROM relationship_edges WHERE from_pid<>to_pid AND instr(from_pid,'qq-official_')<>1 AND instr(to_pid,'qq-official_')<>1"
-        })
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?;
-        items.push(json!({
-            "id": id,
-            "people": people,
-            "memories": memories,
-            "summaries": summaries,
-            "nodes": nodes,
-            "edges": edges,
-        }));
-    }
-    tx.commit().await.map_err(db_error)?;
-    Ok(Json(json!({ "platforms": items })))
+    let mut conn=state.open_db().await.map_err(db_error)?;
+    let items=yuantuan_core::memory::spaces::catalog(&mut conn).await.map_err(db_error)?;
+    Ok(Json(json!({"platforms":items})))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityBinding { source_pid:String, target_pid:String }
+
+/// Authenticated administrator confirmation. Never infer a pair from a nickname.
+pub async fn bind_identity(State(state):State<AppState>,Json(body):Json<IdentityBinding>)->ApiResult {
+    let mut conn=state.open_db().await.map_err(db_error)?;
+    let mut tx=sqlx::Connection::begin(&mut *conn).await.map_err(db_error)?;
+    let observed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_space_origins a JOIN memory_space_origins b ON a.space_id<>b.space_id WHERE a.person_id=?1 AND b.person_id=?2)")
+        .bind(&body.source_pid).bind(&body.target_pid).fetch_one(&mut *tx).await.map_err(db_error)?;
+    if !observed {return Err(error(StatusCode::CONFLICT,"两侧身份尚未同时出现，保留未绑定"))}
+    if !yuantuan_core::memory::spaces::bind_observed(&mut tx,&body.source_pid,&body.target_pid).await.map_err(db_error)? {return Err(error(StatusCode::CONFLICT,"两侧人物不存在"))}
+    sqlx::query("INSERT INTO memory_identity_links(source_pid,target_pid,platform) VALUES(?,?,'administrator-confirmed') ON CONFLICT(source_pid) DO UPDATE SET target_pid=excluded.target_pid,platform=excluded.platform")
+        .bind(&body.source_pid).bind(&body.target_pid).execute(&mut *tx).await.map_err(db_error)?;
+    sqlx::query("INSERT INTO events(kind,payload,ts) VALUES('MemoryIdentityConfirmed',?,unixepoch())").bind(json!({"source_pid":body.source_pid,"target_pid":body.target_pid,"actor":"webui","authorization_changed":false}).to_string()).execute(&mut *tx).await.map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(json!({"ok":true,"future_channel_updates_shared":false,"authorization_changed":false})))
+}
 fn people_filtered(q: &MemQuery, count: bool) -> QueryBuilder<'static, Sqlite> {
-    let mut b = QueryBuilder::<Sqlite>::new(
-        "WITH matched AS (SELECT d.directory_id,MAX(p.last_seen) AS last_seen FROM persons p
-         JOIN memory_directory d ON d.person_id=p.person_id WHERE 1=1",
-    );
-    if let Some(platform) = q.platform.as_deref() {
-        if platform == yuantuan_core::platform::QQ_OFFICIAL_ID {
-            b.push(" AND p.person_id LIKE 'qq-official_%'");
-        } else if platform == yuantuan_core::platform::ONEBOT_ID {
-            b.push(" AND p.person_id NOT LIKE 'qq-official_%'");
-        }
-    }
+    let sql = "WITH matched AS (SELECT d.directory_id,MAX(p.last_seen) AS last_seen FROM persons p
+         JOIN memory_directory d ON d.person_id=p.person_id WHERE 1=1";
+    let prefix=match q.platform.as_deref() {
+        Some(space)=>yuantuan_core::memory::spaces::scoped_sql(space,sql).expect("validated space ID"),
+        None=>sql.into(),
+    };
+    let mut b=QueryBuilder::<Sqlite>::new(prefix);
     if let Some(chat) = &q.chat_id {
         b.push(
             " AND EXISTS(SELECT 1 FROM messages m WHERE m.sender_pid=p.person_id AND m.chat_id=",
@@ -373,16 +333,19 @@ pub async fn people(State(state): State<AppState>, Query(q): Query<MemQuery>) ->
         .map(|r| r.try_get::<String, _>("person_id"))
         .collect::<sqlx::Result<Vec<_>>>()
         .map_err(db_error)?;
-    let mut portraits = yuantuan_core::memory::directory_profiles(&mut tx, &ids, i64::MAX)
-        .await
-        .map_err(db_error)?;
-    let previews=sqlx::query("WITH latest AS (SELECT i.*,d.directory_id,
+    let mut portraits = match q.platform.as_deref() {
+        Some(space)=>yuantuan_core::memory::space_profiles(&mut tx,space,&ids,i64::MAX).await,
+        None=>yuantuan_core::memory::directory_profiles(&mut tx,&ids,i64::MAX).await,
+    }.map_err(db_error)?;
+    let preview_sql="WITH latest AS (SELECT i.*,d.directory_id,
         ROW_NUMBER() OVER(PARTITION BY i.owner_id,item_key,source_chat_type,source_chat_id ORDER BY source_end_id DESC,id DESC) AS rn
         FROM memory_items i JOIN memory_directory d ON d.person_id=i.owner_id
         WHERE owner_type='person' AND d.directory_id IN (SELECT value FROM json_each(?1))),
         ranked AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY directory_id ORDER BY CASE WHEN item_key='summary' THEN 0 ELSE 1 END,source_end_id DESC,id DESC) AS person_rank
         FROM latest WHERE rn=1 AND status IN ('current','uncertain') AND (valid_until IS NULL OR valid_until>unixepoch()))
-        SELECT directory_id,substr(content,1,300) AS content,recorded_at FROM ranked WHERE person_rank=1")
+        SELECT directory_id,substr(content,1,300) AS content,recorded_at FROM ranked WHERE person_rank=1";
+    let preview_sql=match q.platform.as_deref() {Some(space)=>yuantuan_core::memory::spaces::scoped_sql(space,preview_sql).map_err(db_error)?,None=>preview_sql.into()};
+    let previews=sqlx::query(&preview_sql)
         .bind(serde_json::to_string(&ids).map_err(db_error)?).fetch_all(&mut *tx).await.map_err(db_error)?;
     let mut preview_by_person = std::collections::BTreeMap::new();
     for row in previews {
@@ -412,6 +375,7 @@ pub async fn people(State(state): State<AppState>, Query(q): Query<MemQuery>) ->
             );
             let aliases: String = r.try_get("aliases")?;
             person["aliases"] = serde_json::from_str(&aliases).map_err(|err| sqlx::Error::Decode(Box::new(err)))?;
+            person["space_id"]=json!(q.platform);
             let facts = portraits.remove(&id).unwrap_or_default();
             let preview = preview_by_person.remove(&id);
             person["portrait_preview"] = json!(preview.as_ref().map(|(text, _)| text));
@@ -425,6 +389,14 @@ pub async fn people(State(state): State<AppState>, Query(q): Query<MemQuery>) ->
         })
         .collect::<sqlx::Result<Vec<_>>>()
         .map_err(db_error)?;
+    let mut items=items;
+    if let Some(space)=q.platform.as_deref() {
+        for person in &mut items {
+            let native=yuantuan_core::memory::spaces::native_subject(&mut tx,space,person["id"].as_str().unwrap_or("")).await.map_err(db_error)?;
+            person["imported_only"]=json!(native.is_none() && person["id"]!="self");
+            person["can_refresh"]=json!(native.is_some());
+        }
+    }
     tx.commit().await.map_err(db_error)?;
     Ok(Json(
         json!({"people":items,"page":page,"total":total,"has_more":page*size<total}),
@@ -434,14 +406,9 @@ pub async fn people(State(state): State<AppState>, Query(q): Query<MemQuery>) ->
 pub async fn conversations(State(state): State<AppState>, Query(q): Query<MemQuery>) -> ApiResult {
     q.validate()?;
     let mut conn = state.open_db().await.map_err(db_error)?;
-    let mut b=QueryBuilder::<Sqlite>::new("SELECT chat_id,chat_type,MAX(ts) AS last_seen FROM messages WHERE chat_type IN ('group','private')");
-    if let Some(platform) = q.platform.as_deref() {
-        if platform == yuantuan_core::platform::QQ_OFFICIAL_ID {
-            b.push(" AND chat_id LIKE 'qq-official_%'");
-        } else if platform == yuantuan_core::platform::ONEBOT_ID {
-            b.push(" AND chat_id NOT LIKE 'qq-official_%'");
-        }
-    }
+    let sql="SELECT chat_id,chat_type,MAX(ts) AS last_seen FROM messages WHERE chat_type IN ('group','private')";
+    let sql=match q.platform.as_deref(){Some(space)=>yuantuan_core::memory::spaces::scoped_sql(space,sql).map_err(db_error)?,None=>sql.into()};
+    let mut b=QueryBuilder::<Sqlite>::new(sql);
     if let Some(person) = q.person_id {
         b.push(" AND sender_pid IN ");
         person_members(&mut b, &person);
@@ -461,14 +428,16 @@ pub async fn conversations(State(state): State<AppState>, Query(q): Query<MemQue
 #[derive(Deserialize)]
 pub struct SourceQuery {
     kind: Option<String>,
+    platform: Option<String>,
 }
 pub async fn source(
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Query(q): Query<SourceQuery>,
 ) -> ApiResult {
+    MemQuery{platform:q.platform.clone(),..Default::default()}.validate()?;
     if q.kind.as_deref() == Some("profile") {
-        return activity::profile_source(&state, id).await;
+        return activity::profile_source(&state, id,q.platform.as_deref()).await;
     }
     let summary = match q.kind.as_deref().unwrap_or("memory") {
         "memory" => false,
@@ -478,7 +447,7 @@ pub async fn source(
     let mut conn = state.open_db().await.map_err(db_error)?;
     let row = sqlx::query(&format!(
         "{} SELECT * FROM enriched WHERE id=?1",
-        cte(summary)
+        cte_for(summary,q.platform.as_deref())
     ))
     .bind(id)
     .fetch_optional(&mut *conn)
@@ -527,11 +496,18 @@ pub async fn source(
 pub async fn refresh_profile(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    Query(q): Query<MemQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let mut conn = state
         .open_db()
         .await
         .map_err(|_| db_error("数据库读取失败"))?;
+    q.validate()?;
+    let id=match q.platform.as_deref() {
+        Some(space)=>yuantuan_core::memory::spaces::native_subject(&mut conn,space,&id).await.map_err(db_error)?
+            .ok_or_else(||error(StatusCode::CONFLICT,"该人物为历史导入，尚未绑定当前渠道的已出现身份"))?,
+        None=>id,
+    };
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM persons WHERE person_id=?1 AND person_id<>'self')",
     )

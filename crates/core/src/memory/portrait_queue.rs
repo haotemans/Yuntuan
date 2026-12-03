@@ -1,5 +1,5 @@
 //! Exact portrait coverage and bounded recent/backfill selection; never skips an unseen gap.
-use super::processing::{self, Batch, Scope};
+use super::processing::{self, Batch};
 use crate::db::{params, SqliteExt};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -25,7 +25,7 @@ pub(super) struct Window {
 
 pub(super) async fn resolve_subject(conn: &mut sqlx::SqliteConnection, person: &str) -> Result<String> {
     Ok(sqlx::query_scalar(
-        "SELECT COALESCE((SELECT directory_id FROM memory_directory WHERE person_id=?1),?1)",
+        "SELECT COALESCE((SELECT directory_id FROM memory_processing_directory WHERE person_id=?1),?1)",
     )
     .bind(person)
     .fetch_one(&mut *conn)
@@ -37,7 +37,7 @@ pub(super) async fn load(conn: &mut sqlx::SqliteConnection, person: &str) -> Res
     let query = "SELECT m.msg_id,m.sender_pid,m.chat_id,m.chat_type,m.text,m.ts
       FROM messages m
       LEFT JOIN memory_progress p ON p.stage='portrait' AND p.owner_id=m.sender_pid AND p.chat_type=''
-      WHERE m.sender_pid IN (SELECT ?1 UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?1)
+      WHERE m.sender_pid IN (SELECT ?1 UNION ALL SELECT alias FROM memory_processing_aliases WHERE person_id=?1)
         AND m.chat_type IN ('group','private') AND m.msg_id>COALESCE(p.cursor,0)
         AND length(trim(COALESCE(m.text,'')))>=4
         AND NOT EXISTS(SELECT 1 FROM portrait_coverage c WHERE c.person_id=m.sender_pid AND c.msg_id=m.msg_id)";
