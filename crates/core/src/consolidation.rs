@@ -287,7 +287,7 @@ async fn process_chat(
             if let Some(batch)=processing::claim(&mut conn,mention_scope,previous,last.msg_id).await? {
                 let mut tx=conn.transaction().await?;
                 let stats=ChatConsolidationOutcome{chat_id:chat_id.into(),msg_start:mention_rows[0].msg_id,msg_end:last.msg_id,mention_pairs:0,facts_written:0,status:"ok".into()};
-                outcome.mention_pairs=apply_mention_stats(&mut tx,deps,chat_id,&mention_rows,&stats).await?;
+                outcome.mention_pairs=apply_mention_stats(&mut tx,deps,chat_id,chat_type,&mention_rows,&stats).await?;
                 processing::complete(&mut tx,&batch).await?;tx.commit().await?;
             }
         }
@@ -337,6 +337,7 @@ async fn apply_mention_stats(
     conn: &mut sqlx::SqliteConnection,
     deps: &ConsolidationDeps,
     chat_id: &str,
+    chat_type: &str,
     rows: &[MsgRow],
     outcome: &ChatConsolidationOutcome,
 ) -> Result<usize> {
@@ -383,7 +384,7 @@ async fn apply_mention_stats(
         let delta = (MENTION_DELTA_PER * *count as f64).min(MENTION_DELTA_CAP);
         conn.execute(
             "INSERT INTO relationship_events(from_pid, to_pid, kind, delta_familiar, delta_trust, evidence, created_at) VALUES (?1,?2,'mention',?3,0,?4,?5)",params![from,to,delta,evidence,now]).await?;
-        bump_edge(conn, from, to, delta, 0.0, now).await?;
+        bump_edge(conn, from, to, delta, 0.0, now,chat_id,chat_type).await?;
     }
     Ok(n)
 }
@@ -396,10 +397,13 @@ async fn bump_edge(
     d_familiar: f64,
     d_trust: f64,
     now: i64,
+    chat_id: &str,
+    chat_type: &str,
 ) -> Result<()> {
+    let read=crate::memory::spaces::chat_sql(conn,chat_id,chat_type,"SELECT trust,familiar FROM relationship_edges WHERE from_pid IN (SELECT ?1 UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?1) AND to_pid IN (SELECT ?2 UNION ALL SELECT alias FROM memory_aliases WHERE person_id=?2) ORDER BY updated_at DESC LIMIT 1").await?;
     let cur: Option<(f64, f64)> = conn
         .query_row(
-            "SELECT trust, familiar FROM relationship_edges WHERE from_pid = ?1 AND to_pid = ?2",
+            &read,
             params![from, to],
             |r| Ok((r.try_get(0)?, r.try_get(1)?)),
         )
@@ -666,7 +670,7 @@ async fn write_distilled(
         let delta = ev.delta_trust.clamp(-0.2, 0.2);
         let evidence = format!("{}（消息 {source_id}，本人原话：{quote}）", ev.evidence);
         tx.execute("INSERT INTO relationship_events(from_pid,to_pid,kind,delta_familiar,delta_trust,evidence,created_at) VALUES(?1,?2,?3,0,?4,?5,?6)",params![ev.from,ev.to,ev.kind,delta,evidence,now]).await?;
-        bump_edge(&mut tx, &ev.from, &ev.to, 0.0, delta, now).await?;
+        bump_edge(&mut tx, &ev.from, &ev.to, 0.0, delta, now,&batch.scope.owner_id,&batch.scope.chat_type).await?;
     }
     processing::complete(&mut tx, batch).await?;
     tx.commit().await?;

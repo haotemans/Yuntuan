@@ -61,7 +61,7 @@ async fn claim(path: &Path, options: &Options, at: i64) -> Result<Claim> {
                    MAX(COALESCE(json_extract(CASE WHEN json_valid(s.value) THEN s.value ELSE '{}' END,'$.attempt'),0)) AS last_attempt,
                    MAX(COALESCE(json_extract(CASE WHEN json_valid(s.value) THEN s.value ELSE '{}' END,'$.last_success_at'),json_extract(CASE WHEN json_valid(s.value) THEN s.value ELSE '{}' END,'$.completed_at'),0)) AS last_success
             FROM messages m
-            LEFT JOIN memory_directory d ON d.person_id=m.sender_pid
+            LEFT JOIN memory_processing_directory d ON d.person_id=m.sender_pid
             LEFT JOIN state_kv s ON s.key='profile_refresh:v1:'||COALESCE(d.directory_id,m.sender_pid)
             LEFT JOIN memory_progress progress ON progress.stage='portrait' AND progress.owner_id=m.sender_pid AND progress.chat_type=''
             WHERE m.sender_pid<>'self' AND COALESCE(d.directory_id,m.sender_pid)<>'self'
@@ -74,8 +74,8 @@ async fn claim(path: &Path, options: &Options, at: i64) -> Result<Claim> {
             HAVING last_attempt<=?2-300
          )
          SELECT subject FROM candidates
-         ORDER BY CASE WHEN ?3 THEN 0 ELSE CASE WHEN EXISTS(SELECT 1 FROM person_profile_versions v LEFT JOIN memory_progress vp ON vp.stage='portrait' AND vp.owner_id=v.person_id AND vp.chat_type='' WHERE v.person_id IN (SELECT candidates.subject UNION ALL SELECT alias FROM memory_aliases WHERE person_id=candidates.subject) AND v.source_msg_id>COALESCE(vp.cursor,0) AND NOT EXISTS(SELECT 1 FROM portrait_coverage c WHERE c.person_id=v.person_id AND c.msg_id=v.source_msg_id)) THEN 0 ELSE 1 END END,
-         CASE WHEN ?3 THEN 0 ELSE CASE WHEN EXISTS(SELECT 1 FROM memory_facts f LEFT JOIN memory_progress fp ON fp.stage='portrait' AND fp.owner_id=f.owner_id AND fp.chat_type='' WHERE f.owner_type='person' AND f.owner_id IN (SELECT candidates.subject UNION ALL SELECT alias FROM memory_aliases WHERE person_id=candidates.subject) AND f.source_msg_id>COALESCE(fp.cursor,0)) THEN 0 ELSE 1 END END,
+         ORDER BY CASE WHEN ?3 THEN 0 ELSE CASE WHEN EXISTS(SELECT 1 FROM person_profile_versions v LEFT JOIN memory_progress vp ON vp.stage='portrait' AND vp.owner_id=v.person_id AND vp.chat_type='' WHERE v.person_id IN (SELECT candidates.subject UNION ALL SELECT alias FROM memory_processing_aliases WHERE person_id=candidates.subject) AND v.source_msg_id>COALESCE(vp.cursor,0) AND NOT EXISTS(SELECT 1 FROM portrait_coverage c WHERE c.person_id=v.person_id AND c.msg_id=v.source_msg_id)) THEN 0 ELSE 1 END END,
+         CASE WHEN ?3 THEN 0 ELSE CASE WHEN EXISTS(SELECT 1 FROM memory_facts f LEFT JOIN memory_progress fp ON fp.stage='portrait' AND fp.owner_id=f.owner_id AND fp.chat_type='' WHERE f.owner_type='person' AND f.owner_id IN (SELECT candidates.subject UNION ALL SELECT alias FROM memory_processing_aliases WHERE person_id=candidates.subject) AND f.source_msg_id>COALESCE(fp.cursor,0)) THEN 0 ELSE 1 END END,
          CASE WHEN ?3 THEN 0 ELSE CASE WHEN latest_ts>=?2-86400 THEN 0 ELSE 1 END END,
          last_success,latest_ts DESC,subject LIMIT 1")
         .bind(prefix.clone()).bind(at).bind(rotation).fetch_optional(&mut *tx).await?;

@@ -149,7 +149,7 @@ watch(() => sel.value?.id, async (id, previous, onCleanup) => {
   onCleanup(() => controller.abort())
   detailLoading.value = true
   try {
-    const response = await api.get(`/relations/person/${encodeURIComponent(id)}`, { signal: controller.signal })
+    const response = await api.get(`/relations/person/${encodeURIComponent(id)}?platform=${encodeURIComponent(activePlatform.value || 'onebot')}`, { signal: controller.signal })
     if (!disposed && !controller.signal.aborted && sel.value?.id === id) detail.value = response.data
   } catch (error) {
     if (!disposed && !controller.signal.aborted) detailError.value = '人物资料读取失败，请重新选择节点重试'

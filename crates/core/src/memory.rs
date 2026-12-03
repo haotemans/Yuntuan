@@ -13,6 +13,7 @@ mod portrait_queue;
 pub mod processing;
 pub mod refresh;
 pub mod semantic;
+pub mod spaces;
 
 pub const PROFILE_FIELDS: usize = 5;
 
@@ -129,11 +130,21 @@ pub async fn directory_profiles(
     profiles_for(conn, people, cutoff, true).await
 }
 
+pub async fn space_profiles(conn: &mut sqlx::SqliteConnection, space: &str, people: &[String], cutoff: i64) -> Result<BTreeMap<String,Vec<ProfileFact>>> {
+    profiles_for_space(conn,people,cutoff,true,Some(space)).await
+}
+
 async fn profiles_for(
     conn: &mut sqlx::SqliteConnection,
     people: &[String],
     cutoff: i64,
     directory: bool,
+) -> Result<BTreeMap<String, Vec<ProfileFact>>> {
+    profiles_for_space(conn,people,cutoff,directory,None).await
+}
+
+async fn profiles_for_space(
+    conn: &mut sqlx::SqliteConnection, people: &[String], cutoff: i64, directory: bool, space: Option<&str>,
 ) -> Result<BTreeMap<String, Vec<ProfileFact>>> {
     ensure!(people.len() <= 96, "每次最多读取96个人物画像");
     let mut result: BTreeMap<String, Vec<ProfileFact>> = BTreeMap::new();
@@ -145,12 +156,14 @@ async fn profiles_for(
     } else {
         ("p.person_id", "")
     };
-    let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(format!(
+    let prefix = format!(
         "WITH history AS (SELECT p.*, {directory_id} AS subject,
          ROW_NUMBER() OVER(PARTITION BY {directory_id},p.field ORDER BY p.source_msg_id DESC,p.id DESC) AS rank
          FROM person_profile_versions p JOIN messages m ON m.msg_id=p.source_msg_id {directory_join}
          WHERE m.sender_pid=p.person_id AND instr(m.text,p.evidence_quote)>0 AND p.source_msg_id<="
-    ));
+    );
+    let prefix=match space {Some(space)=>spaces::scoped_sql(space,&prefix)?,None=>prefix};
+    let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(prefix);
     query.push_bind(cutoff).push(format!(" AND {directory_id} IN ("));
     let mut ids = query.separated(",");
     for id in people {
@@ -289,6 +302,7 @@ pub async fn recall_scoped(
         scope.chat_type.clone().into(),
     ];
     binds.extend(terms.iter().cloned().map(Into::into));
+    let sql = spaces::chat_sql(conn,chat,&scope.chat_type,&sql).await?;
     let mut st = conn.prepare(&sql).await?;
     let rows = st
         .query_map(crate::db::params_from_iter(binds), |r| {
@@ -384,11 +398,14 @@ pub async fn sync_platform_identity_links(
     links: &[(String, String)],
 ) -> Result<()> {
     let mut tx = conn.begin_immediate().await?;
+    sqlx::query("UPDATE memory_space_people SET directory_id=person_id WHERE person_id IN (SELECT source_pid FROM memory_identity_links WHERE platform=?1)")
+        .bind(platform).execute(&mut *tx).await?;
     let removed = sqlx::query("DELETE FROM memory_identity_links WHERE platform=?1")
         .bind(platform)
         .execute(&mut *tx)
         .await?;
     for (source_pid, target_pid) in links {
+        if !spaces::bind_observed(&mut tx,source_pid,target_pid).await? {continue;}
         sqlx::query(
             "INSERT OR REPLACE INTO memory_identity_links(source_pid,target_pid,platform) VALUES(?1,?2,?3)",
         )

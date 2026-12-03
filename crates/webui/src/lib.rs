@@ -88,6 +88,8 @@ pub async fn serve_on(
         .route("/api/meme-file/{id}", get(memes::file))
         .route("/api/memories", get(memories::memories))
         .route("/api/memories/platforms", get(memories::platforms))
+        .route("/api/memory-spaces", get(memories::platforms))
+        .route("/api/memory-spaces/identities/bind", post(memories::bind_identity))
         .route("/api/memories/people", get(memories::people))
         .route(
             "/api/memories/people/{id}/refresh",

@@ -41,7 +41,8 @@
         <div v-if="selectedPerson" class="selected-person">
           <span class="memory-avatar large"><img v-if="avatar(selectedPerson)" :src="avatar(selectedPerson)" alt="" referrerpolicy="no-referrer" @error="badAvatars.add(selectedPerson.id)" /><span v-else>{{ initial(selectedPerson) }}</span></span>
           <div class="identity-text"><span class="selected-name">{{ selectedPerson.name }}</span><span class="identity-id mono">{{ selectedPerson.qq ? `QQ ${selectedPerson.qq}` : selectedPerson.id }}</span></div>
-          <n-button v-if="selectedPerson.id !== 'self'" size="small" secondary class="relations-link" :loading="refreshingProfile" :disabled="refreshingProfile" @click="refreshProfile">整理画像</n-button>
+          <n-tag v-if="selectedPerson.imported_only" size="small" :bordered="false">历史导入 · 未绑定当前渠道</n-tag>
+          <n-button v-if="selectedPerson.id !== 'self'" size="small" secondary class="relations-link" :loading="refreshingProfile" :disabled="refreshingProfile || selectedPerson.can_refresh === false" @click="refreshProfile">整理画像</n-button>
           <n-button v-if="selectedPerson.id !== 'self'" size="small" secondary @click="openHistory">画像变更</n-button>
           <n-button size="small" secondary @click="router.push({ name: 'relations-platform', params: { platform: activePlatform || 'onebot' }, query: { person: selectedPerson.id } })">关系图谱</n-button>
         </div>
@@ -187,7 +188,7 @@ import EmptyState from '../components/EmptyState.vue'
 import YtIcon from '../components/YtIcon.vue'
 import mascot from '../assets/mascot.png'
 
-type Person = { id: string; name: string; qq?: string | null; avatar_url?: string | null; kind?: string; profile?: Profile[]; profile_updated_at?: number | null; portrait_preview?: string | null }
+type Person = { id: string; name: string; qq?: string | null; avatar_url?: string | null; kind?: string; profile?: Profile[]; profile_updated_at?: number | null; portrait_preview?: string | null; imported_only?: boolean; can_refresh?: boolean }
 type Conversation = { id: string; chat_type: string | null; label: string }
 type Memory = { id: number; owner_type: string; owner_id: string; owner: Person; content: string; source: string; updated_at: number; date?: string; source_msg_id?: number; source_end_msg_id?: number; conversation?: Conversation; group_card?: string }
 type Profile = { field: string; content: string; evidence_quote: string; updated_at: number }
@@ -280,7 +281,7 @@ async function loadActivity() {
   const request = activityController = new AbortController()
   activityError.value = ''
   try {
-    const { data } = await api.get(`/memories/people/${encodeURIComponent(id)}/activity?utc_offset_minutes=${timezone()}`, { signal: request.signal })
+    const { data } = await api.get(`/memories/people/${encodeURIComponent(id)}/activity?utc_offset_minutes=${timezone()}&platform=${encodeURIComponent(activePlatform.value || 'onebot')}`, { signal: request.signal })
     if (!disposed && !request.signal.aborted && selectedPerson.value?.id === id) activity.value = data
   } catch (e) { if (!disposed && !request.signal.aborted) activityError.value = errorText(e) }
 }
@@ -295,7 +296,7 @@ async function loadHistory() {
   const request = historyController = new AbortController()
   historyLoading.value = true; historyError.value = ''; versions.value = []
   try {
-    const { data } = await api.get(`/memories/people/${encodeURIComponent(id)}/profile-history?page=${historyPage.value}&page_size=24`, { signal: request.signal })
+    const { data } = await api.get(`/memories/people/${encodeURIComponent(id)}/profile-history?page=${historyPage.value}&page_size=24&platform=${encodeURIComponent(activePlatform.value || 'onebot')}`, { signal: request.signal })
     if (!disposed && !request.signal.aborted && selectedPerson.value?.id === id) { versions.value = data.versions || []; historyTotal.value = data.total || 0; historyPage.value = data.page || 1 }
   } catch (e) { if (!disposed && !request.signal.aborted) historyError.value = errorText(e) }
   finally { if (historyController === request) historyLoading.value = false }
@@ -343,7 +344,7 @@ async function loadCurrent() {
   try {
     if (tab.value === 'profile') {
       if (selectedPerson.value) {
-        const { data } = await api.get(`/relations/person/${encodeURIComponent(selectedPerson.value.id)}`, { signal: request.signal })
+        const { data } = await api.get(`/relations/person/${encodeURIComponent(selectedPerson.value.id)}?platform=${encodeURIComponent(activePlatform.value || 'onebot')}`, { signal: request.signal })
         if (!request.signal.aborted && !disposed) { profile.value = data.profile || [];portrait.value = data.portrait || [] }
       }
     } else if (tab.value === 'messages' && selectedPerson.value) {
@@ -368,7 +369,7 @@ async function refreshProfile() {
   const request = refreshController = new AbortController()
   refreshingProfile.value = true; profileNotice.value = ''; profileRefreshFailed.value = false
   try {
-    const { data } = await api.post(`/memories/people/${encodeURIComponent(id)}/refresh`, {}, { signal: request.signal, timeout: 120000 })
+    const { data } = await api.post(`/memories/people/${encodeURIComponent(id)}/refresh?platform=${encodeURIComponent(activePlatform.value || 'onebot')}`, {}, { signal: request.signal, timeout: 120000 })
     if (disposed || request.signal.aborted || selectedPerson.value?.id !== id) return
     profileNotice.value = data.status === 'updated' ? '画像已更新' : data.status === 'unchanged' ? '近期已整理，请稍后重试' : '未找到可确认的新资料'
     void loadPeople()
@@ -410,7 +411,7 @@ async function loadSource() {
   const request = sourceController = new AbortController()
   sourceLoading.value = true; sourceError.value = ''; sourceData.value = null
   try {
-    const { data } = await api.get(`/memories/${sourceRecord.id}/source?kind=${sourceRecord.kind}`, { signal: request.signal })
+    const { data } = await api.get(`/memories/${sourceRecord.id}/source?kind=${sourceRecord.kind}&platform=${encodeURIComponent(activePlatform.value || 'onebot')}`, { signal: request.signal })
     if (!request.signal.aborted && !disposed) sourceData.value = data
   } catch (e) { if (!request.signal.aborted && !disposed) sourceError.value = errorText(e) }
   finally { if (sourceController === request) sourceLoading.value = false }

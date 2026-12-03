@@ -446,6 +446,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ),
     ("V0.23 每日 Agent 任务与触发记录", include_str!("db/scheduled_agents_v23.sql")),
     ("V0.24 平台无关记忆身份关联", include_str!("db/memory_identity_v24.sql")),
+    ("V0.25 独立渠道记忆与关系空间", include_str!("db/memory_spaces_v25.sql")),
 ];
 
 pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {
@@ -546,6 +547,9 @@ pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {
         tx.execute_batch(sql)
             .await
             .with_context(|| format!("执行迁移 v{version} 失败"))?;
+        if version == 25 {
+            crate::memory::spaces::migrate_legacy(&mut tx).await?;
+        }
         tx.execute_batch(&format!("PRAGMA user_version = {}", version))
             .await
             .context("推进 user_version 失败")?;

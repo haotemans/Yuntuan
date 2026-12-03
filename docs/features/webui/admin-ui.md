@@ -8,6 +8,8 @@
 
 ## 实际行为
 
+新增管理员认证下的 `GET /api/memory-spaces` 与 `POST /api/memory-spaces/identities/bind`，用于[独立记忆空间](../core/memory-spaces.md)目录和两侧已出现身份的明确确认。绑定不授予聊天管理权限，读取及迁移不自动执行模型整理。
+
 侧栏新增 `/logs` [运行控制台](../runtime/console.md)，运行日志与进程接口沿用管理员 Bearer 鉴权。配置提交时同步登记用于日志脱敏的新凭据。
 
 - Rust Axum 后端提供受保护的 `/api/*`、`/ws` 和嵌入式静态前端；登录与状态接口例外处理。
