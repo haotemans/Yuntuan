@@ -1,0 +1,14 @@
+[package]
+name = "yuantuan-adapter-webchat"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+yuantuan-core = { path = "../core" }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx.workspace = true
+anyhow = "1"
+tracing = "0.1"
+rand = "0.9"

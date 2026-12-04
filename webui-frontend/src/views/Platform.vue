@@ -41,11 +41,6 @@
               :input-props="{'aria-label':platform.secretLabel,autocomplete:'new-password'}"
               :placeholder="forms[platform.id].hasSecret ? '已设置，留空保留原值' : '尚未设置'" />
           </n-form-item>
-          <n-form-item v-if="platform.memoryLinks" label="跨通道记忆关联">
-            <n-input v-model:value="forms[platform.id].memoryLinks" type="textarea"
-              :rows="3" :input-props="{ 'aria-label': '跨通道记忆关联' }"
-              placeholder="每行填写已核实的 OpenID = OneBot QQ 号" />
-          </n-form-item>
         </n-form>
         <a v-if="platform.help" :href="platform.help.url" target="_blank" rel="noopener noreferrer">{{ platform.help.label }} ↗</a>
         <div class="form-actions">
@@ -75,7 +70,6 @@ const platforms = [
     configKey:'qq_official', addressKey:'app_id', secretKey:'app_secret',
     defaultEnabled:false, defaultAddress:'',
     addressLabel:'AppID', addressPlaceholder:'开放平台的机器人 AppID', secretLabel:'AppSecret',
-    memoryLinks:true,
     help:{url:'https://q.qq.com/',label:'QQ 开放平台'},
   },
 ]
@@ -84,7 +78,7 @@ const labels = {online:'已连接', offline:'未连接', disabled:'未启用', c
 const statuses = ref([])
 const status = id => statuses.value.find(item => item.id === id)
 const forms = ref(Object.fromEntries(platforms.map(platform => [platform.id,{
-  enabled:platform.defaultEnabled,address:platform.defaultAddress,secret:'',hasSecret:false,memoryLinks:'',
+  enabled:platform.defaultEnabled,address:platform.defaultAddress,secret:'',hasSecret:false,
 }])))
 const feedback = ref({})
 const savedAddresses = ref(Object.fromEntries(platforms.map(platform => [platform.id,platform.defaultAddress])))
@@ -115,7 +109,6 @@ function readSection(config, id) {
     address: section[platform.addressKey] ?? platform.defaultAddress,
     secret: '',
     hasSecret: !!section[platform.secretKey],
-    memoryLinks: Object.entries(section.memory_links || {}).map(([openid, qq]) => `${openid} = ${qq}`).join('\n'),
   }
   savedAddresses.value[id] = forms.value[id].address
 }
@@ -137,20 +130,6 @@ async function load() {
   }
 }
 
-function parseMemoryLinks(input) {
-  const links = new Map()
-  for (const rawLine of input.split('\n')) {
-    const line = rawLine.trim()
-    if (!line) continue
-    const match = /^([\w-]{1,128})\s*=\s*([1-9]\d{0,19})$/.exec(line)
-    if (!match) throw new Error('每行填写一组 OpenID = OneBot QQ 号')
-    const [, openid, qq] = match
-    if (links.has(openid)) throw new Error('同一个 OpenID 只能关联一次')
-    links.set(openid, qq)
-  }
-  return Object.fromEntries(links)
-}
-
 async function save(id, restart) {
   if (busy.value || !configReady.value) return
   saving.value = id
@@ -158,12 +137,11 @@ async function save(id, restart) {
   const {configKey:key,addressKey,secretKey} = byId[id]
   const form = forms.value[id]
   try {
-    const links = byId[id].memoryLinks ? parseMemoryLinks(form.memoryLinks) : null
     const response = await api.get('/config')
     const config = response.data.config || {}
     const section = {...config[key], enabled:form.enabled, [addressKey]:form.address.trim()}
+    delete section.memory_links
     if (form.secret) section[secretKey] = form.secret.trim()
-    if (links && (Object.keys(links).length || section.memory_links)) section.memory_links = links
     const {data} = await api.post('/config', {config:{...config,[key]:section}})
     if (form.secret) section[secretKey] = '***'
     readSection({[key]:section}, id)

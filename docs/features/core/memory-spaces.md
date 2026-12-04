@@ -12,7 +12,7 @@
 
 ## V25 迁移与后续写入
 
-首次升级在同一迁移事务中，把旧库人物、身份、群名片、长期记忆、摘要、当前画像、画像版本、结构化记忆/事实/日记、关系边与关系事件，完整复制为 `onebot`、`qq_official` 两份初始快照。旧消息、图片证据、数据库原表、任务、凭据、配置和整理进度原样保留。历史渠道识别仅存在于这次兼容迁移；保留原始作者、会话、消息编号、时间与依据，不伪造官方 OpenID 或虚构出处。
+首次升级在同一迁移事务中，把旧库人物、身份、群名片、长期记忆、摘要、当前画像、画像版本、结构化记忆/事实/日记、关系边与关系事件，完整复制为 `onebot`、`qq_official` 两份初始快照。旧消息、图片证据、数据库原表、任务、凭据、配置和整理进度原样保留。历史渠道识别仅存在于这次兼容迁移；保留原始作者、会话、消息编号、时间与依据，不伪造官方 OpenID 或虚构出处。V27 随后按渠道裁掉这些跨渠道副本，详见下文「渠道原生化（V27）」。
 
 `memory_space_records` 保存每个空间自己的完整行快照，`memory_space_people` 保存空间内人物目录，`memory_space_routes/origins` 保存真实渠道来源。`memory_space_migrations` 逐空间、逐集合记录原始数量与复制数量。重放迁移不会重新拷贝已经独立的数据；不是在每次启动时重新同步两份库。
 
@@ -22,23 +22,20 @@
 
 夜间画像工作队列按实际原始渠道身份独立领取，已匹配身份也不把两侧后续发言合为一批；私聊仍保持原会话隔离。历史导入可以由管理员浏览，不代表同一资料已获准在任意群聊公开，Bot 召回继续校验原作者、引文、群/私聊和会话范围。
 
-## 身份绑定
+## 渠道原生化（V27）
 
-### 关系不再跨渠道迁入使用
+记忆库与关系网不再强行兼容旧的 OneBot QQ 数据：任何渠道只保留自己渠道的记录，不存在跨渠道身份绑定。
 
-当前策略取消跨渠道关系复用：`scoped_sql` / `chat_sql` 的关系边和关系事件只返回 `origin_space` 等于所选空间、且两端均属于该空间的记录（`self` 除外）。这同时约束 Web 图谱、人物互动依据、Bot 上下文和归纳读取；不能仅隐藏页面却让回复继续引用未匹配关系。图谱只列本渠道真实人物与 `self`，目录的节点/关系计数采用相同范围。其他渠道已导入的长期记忆和画像仍可浏览。
+- V27 迁移 [`native_channels_v27.sql`](../../../crates/core/src/db/native_channels_v27.sql) 删除 `qq_memory_links`、`memory_identity_links` 及其触发器与 `qq_memory_*` 视图；`memory_directory` / `memory_aliases` / `memory_processing_directory` / `memory_processing_aliases` 重建为渠道原生视图（一个人物一张卡，别名集合为空）。
+- V25 迁移曾把每条旧记录复制进每个空间；V27 删除 `imported=1` 且 `space_id<>origin_space` 的副本，无法归属的 `legacy` 行只保留在 OneBot 空间。`memory_space_people` 同步删除跨空间人物行，并把 `directory_id` 归一为 `person_id`。
+- 旧原表、消息证据与 `memory_space_migrations` 台账原样保留，便于审计与回滚；本次删除的是跨渠道副本与绑定关系，不是原始历史。
+- 核心层移除 `bind_observed`、`memory::sync_platform_identity_links`；`POST /api/memory-spaces/identities/bind` 与 `[qq_official.memory_links]` 配置不再生效（配置字段仅保留解析兼容，值被忽略并告警）。
 
-V25 已产生的跨渠道关系快照不删除、不改写迁移台账，仅停止参与查询；原表和各渠道自身的历史关系保留，便于审计和回滚。本次不创建 QQ号/OpenID 绑定，也不通过昵称或头像匹配人物。
-
-QQ 号和 OpenID 仅是渠道外部标识，核心使用适配器传入的稳定人物 ID。只有管理员明确给出的对应关系且两边人物均已出现时才绑定；不按昵称、头像、相似原话或“两个 ID 都存在”自动猜测配对。未出现的一方不创建占位 OpenID，不新建伪人物，不共享权限。
-
-`POST /api/memory-spaces/identities/bind {source_pid,target_pid}` 沿用管理员 Bearer 认证，核对两侧真实来源、保存确认记录和审计。绑定将各空间的现有资料归并到一张人物目录卡，不开启后续跨空间同步，也不修改聊天管理员授权。旧配置的 `memory_links` 同样只激活两侧已出现的明确配对。
-
-本轮按用户要求**不新增生产身份绑定**。历史导入但没有当前渠道身份的卡片显示“历史导入 · 未绑定当前渠道”，可查资料及来源，不能从这里触发另一渠道的画像维护；管理员整理入口遇到此情况返回409。已绑定者选择当前空间真实出现的身份整理。
+`scoped_sql` / `chat_sql` 的关系边与关系事件继续只返回 `origin_space` 等于所选空间、且两端均属于该空间的记录（`self` 除外）。QQ 号和 OpenID 只是渠道外部标识，核心使用适配器传入的稳定人物 ID；不按昵称、头像、相似原话或“两个 ID 都存在”猜测配对，也不共享权限。
 
 ## 接口与界面
 
-- Rust：`register_space`、`register_source`、`for_chat`、`chat_sql`、`scoped_sql`、`space_profiles`、`native_subject`、`bind_observed`、`catalog`。
+- Rust：`register_space`、`register_source`、`for_chat`、`chat_sql`、`scoped_sql`、`space_profiles`、`native_subject`、`catalog`。
 - 管理员目录：`GET /api/memory-spaces`；原 `GET /api/memories/platforms` 为同一目录的兼容入口。
 - 原记忆、人物、画像历史、出处、关系 API 使用 `platform=<space_id>` 选择空间，仍受管理员认证保护。不同空间可有相同目录 ID，但不能因此取另一空间的新数据。
 
@@ -46,4 +43,4 @@ QQ 号和 OpenID 仅是渠道外部标识，核心使用适配器传入的稳定
 
 本次“整理”是保留历史的结构迁移、空间内目录归并、有效资料展示和来源核验，不批量调用模型重写220个人物，不删除失败记录，也不把 `request_failed/storage_failed` 改成成功。空内容、null/undefined、重复主题与有效原话筛选沿用现有查询规则；模型提炼质量仍需另行验证。
 
-核心回归见 [spaces/tests.rs](../../../crates/core/src/memory/spaces/tests.rs)：V24升级、逐集合数量、完整快照、重放幂等、修改/删除隔离、明确配对与未出现身份拒绝、第三个无QQ前缀的渠道，以及来源和画像保留。管理员 API 回归见 [memories_api.rs](../../../crates/webui/tests/memories_api.rs)，浏览器见 [memories-flow.spec.js](../../../webui-frontend/tests/memories-flow.spec.js) 与 [relations-flow.spec.js](../../../webui-frontend/tests/relations-flow.spec.js)。这些模拟测试不替代生产副本迁移核对、真实模型调用或客户端回聊。
+核心回归见 [spaces/tests.rs](../../../crates/core/src/memory/spaces/tests.rs)：V24 升级、渠道原生裁剪、重放幂等、修改/删除隔离、跨渠道身份不再合并、第三个无 QQ 前缀的渠道，以及来源和画像保留。管理员 API 回归见 [memories_api.rs](../../../crates/webui/tests/memories_api.rs)，浏览器见 [memories-flow.spec.js](../../../webui-frontend/tests/memories-flow.spec.js) 与 [relations-flow.spec.js](../../../webui-frontend/tests/relations-flow.spec.js)。这些模拟测试不替代生产副本迁移核对、真实模型调用或客户端回聊。

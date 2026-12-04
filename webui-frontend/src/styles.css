@@ -142,9 +142,41 @@ pre,
   font-variant-numeric: tabular-nums;
 }
 
-/* ===== 顶栏与侧边栏 ===== */
+/* ===== 应用外壳：主导航 rail + 顶栏 + 内容区 ===== */
+.yt-shell {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--yt-bg);
+}
+
+.yt-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.yt-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 28px;
+}
+
+.yt-content.is-compact {
+  padding: 20px 16px;
+}
+
+/* 聊天视图自带三栏布局，不需要外层留白 */
+.yt-content.is-chat {
+  padding: 0;
+  overflow: hidden;
+}
+
 .yt-header {
   height: 56px;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -231,26 +263,6 @@ pre,
 .yt-mood-val {
   color: var(--yt-ink-1);
   font-weight: 600;
-}
-
-.yt-sider {
-  background: var(--yt-surface);
-}
-
-.yt-nav-menu {
-  padding: 8px 10px;
-}
-
-.yt-sider .n-menu .n-menu-item-group-title {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--yt-ink-3);
-  padding-left: 14px !important;
-  margin-top: 8px;
-  height: 28px;
-  line-height: 28px;
 }
 
 /* ===== 统一页面骨架 ===== */
@@ -896,19 +908,6 @@ pre,
   .login-hero-side {
     padding: 32px 24px;
   }
-}
-
-/* 侧栏折叠态：隐藏所有分组标题并居中图标，防止窄栏文字折行重叠 */
-.yt-sider.is-collapsed .n-menu-item-group-title,
-.n-menu--collapsed .n-menu-item-group-title {
-  display: none !important;
-  height: 0 !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  overflow: hidden !important;
-}
-.yt-sider.is-collapsed .yt-nav-menu {
-  padding: 8px 6px;
 }
 
 @media (max-width: 600px) {

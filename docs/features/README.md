@@ -7,6 +7,7 @@
 | 模块 | 负责范围 | 功能文档 |
 | --- | --- | ---: |
 | [QQ 协议适配](adapter-qq/README.md) | OneBot/NapCat 连接、消息接入和发送边界。与核心对话管线解耦。 | 1 |
+| [Web 聊天渠道](adapter-webchat/README.md) | 面板登录用户直接对话的第三个渠道：会话、消息落库、事件发布与回复出口。 | 1 |
 | [核心对话与数据](core/README.md) | 消息处理、参与判断、分泡发送、记忆/人格、任务、表情、运行自检与 SQLite。 | 10 |
 | [扩展能力](extensions/README.md) | Tool、Skill、Plugin 宿主与 MCP 接入的契约；具体编译期插件在子目录独立维护。 | 9 |
 | [管理界面与 API](webui/README.md) | Vue 管理页面与 Axum API 的联动、模型配置与观测，区分界面占位与实际后端闭环。 | 4 |

@@ -12,7 +12,7 @@
 
 宿主启动时注册内置 `diagnostics.recent` Tool 及同名自检 Skill，共享现有工具和技能注册表，并向自检提供本进程加载的 Bash 启用状态。自检使用的数据源及访问范围见[运行自检](../core/diagnostics.md)。
 
-启动装配完成 SQLite 迁移后同步 QQ 跨通道记忆关联，再按配置分别启动 OneBot 和 QQ 官方网关。发送入口按原通道分派，停机时终止官方网关任务。配置与接入边界见 [QQ 接入](../adapter-qq/qq.md)。
+启动装配完成 SQLite 迁移后按配置分别启动 OneBot 和 QQ 官方网关，并始终装配 Web 聊天渠道；发送入口按 `platform_reply.platform` 分派到对应渠道（`onebot` / `qq_official` / `web_chat`），停机时终止官方网关任务。V27 起不再同步跨渠道记忆关联，旧 `qq_official.memory_links` 只告警忽略。配置与接入边界见 [QQ 接入](../adapter-qq/qq.md) 与 [Web 聊天接入](../adapter-webchat/web-chat.md)。
 
 - `yuantuan` 包仍是运行时二进制名称；攸宁是项目名称。入口依次加载配置、数据迁移、插件、QQ、任务、定时归纳和 WebUI。
 - `Supervisor` 管理长期后台任务的异常与重启；数据库与外部服务的关闭顺序有明确边界。

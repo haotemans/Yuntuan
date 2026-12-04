@@ -403,7 +403,7 @@ async fn recent_character_budget_reserves_backfill_and_migration_preserves_old_m
             .fetch_one(&mut *conn)
             .await
             .unwrap(),
-        26
+        27
     );
     assert_eq!(
         sqlx::query_scalar::<_, String>("SELECT content FROM long_memories")
@@ -691,7 +691,7 @@ async fn portrait_write_failures_roll_back_versions_and_progress_but_invalid_ite
 }
 
 #[tokio::test]
-async fn linked_cross_channel_person_uses_single_nightly_slot_and_deduplicates_utterances() {
+async fn channels_use_independent_nightly_slots_without_cross_channel_merging() {
     let r = Rig::new(
         json!({"updates":[
             {"field":"technical_preferences","value":"长期使用 Rust","evidence_msg_id":2,"evidence_quote":"我长期使用 Rust"},
@@ -705,7 +705,6 @@ async fn linked_cross_channel_person_uses_single_nightly_slot_and_deduplicates_u
     conn.execute_batch(&format!(
         "INSERT INTO persons(person_id,display_name,first_seen,last_seen) VALUES
           ('p_101','冰猪',1,{now}),('qq-official_user_open1','冰猪官方',1,{now});
-         INSERT INTO qq_memory_links(official_pid,onebot_pid) VALUES('qq-official_user_open1','p_101');
          INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts) VALUES
           (1,'10','group','p_101','我长期使用 Rust',{t1}),
           (2,'qq-official_g1','group','qq-official_user_open1','我长期使用 Rust',{t2}),
@@ -719,37 +718,34 @@ async fn linked_cross_channel_person_uses_single_nightly_slot_and_deduplicates_u
     let options = night_options("2026-11-27", 10);
     nightly::run(&r.path, &r.slot, &options).await.unwrap();
     nightly::run(&r.path, &r.slot, &options).await.unwrap();
-    assert_eq!(r.calls.lock().unwrap().len(), 1);
-    let input: Value = serde_json::from_str(
-        r.calls.lock().unwrap()[0]["messages"][1]["content"]
-            .as_str()
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(input["messages"].as_array().unwrap().len(), 2);
+    let calls = r.calls.lock().unwrap();
+    assert!(!calls.is_empty());
+    for call in calls.iter() {
+        let input: Value =
+            serde_json::from_str(call["messages"][1]["content"].as_str().unwrap()).unwrap();
+        let subject = input["person_id"].as_str().unwrap().to_owned();
+        assert!(subject == "p_101" || subject == "qq-official_user_open1");
+        // 一个整理批次不会带入另一渠道人物的发言。
+        let other = if subject == "p_101" {
+            "qq-official_user_open1"
+        } else {
+            "p_101"
+        };
+        if let Some(messages) = input["messages"].as_array() {
+            assert!(messages
+                .iter()
+                .all(|m| m["sender_pid"].as_str() != Some(other)));
+        }
+    }
     let state: String =
         sqlx::query_scalar("SELECT value FROM state_kv WHERE key='profile_nightly:v1:2026-11-27'")
             .fetch_one(&mut *conn)
             .await
             .unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&state).unwrap()["used"], 1);
-    assert_eq!(
-        memory::processing::cursor(&mut conn, &memory::processing::Scope::portrait("p_101"))
-            .await
-            .unwrap(),
-        1
+    assert!(
+        serde_json::from_str::<Value>(&state).unwrap()["used"]
+            .as_u64()
+            .unwrap()
+            >= calls.len() as u64
     );
-    assert_eq!(
-        memory::processing::cursor(
-            &mut conn,
-            &memory::processing::Scope::portrait("qq-official_user_open1")
-        )
-        .await
-        .unwrap(),
-        3
-    );
-    let unified = memory::directory_profiles(&mut conn, &["p_101".to_owned()], i64::MAX)
-        .await
-        .unwrap();
-    assert_eq!(unified["p_101"].len(), 2);
 }

@@ -316,6 +316,135 @@ async fn official_common_author_id_keeps_existing_identity_and_rejects_invalid_s
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[tokio::test]
+async fn rejected_replies_are_retried_once_but_uncertain_delivery_is_not() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let root = std::env::temp_dir().join(format!("yt-official-retry-{}", rand_suffix()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("test.db");
+    let mut c = db::connect(&path).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    let timestamp: String =
+        sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+    let bus = EventBus::default();
+    let mut adapter = OfficialQq::new(
+        OfficialQqConfig {
+            enabled: true,
+            app_id: "123".into(),
+            app_secret: "fixture-secret".into(),
+            ..Default::default()
+        },
+        path.clone(),
+        bus,
+    )
+    .unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let tokens = Arc::new(AtomicUsize::new(0));
+    let mode = Arc::new(AtomicUsize::new(0));
+    let send_calls = calls.clone();
+    let send_mode = mode.clone();
+    let token_calls = tokens.clone();
+    let router = Router::new()
+        .route(
+            "/token",
+            post(move || {
+                let token_calls = token_calls.clone();
+                async move {
+                    let issued = token_calls.fetch_add(1, Ordering::SeqCst) + 1;
+                    Json(json!({"access_token":format!("token-{issued}"),"expires_in":7200}))
+                }
+            }),
+        )
+        .route(
+            "/v2/{kind}/{recipient}/messages",
+            post(move |Json(body): Json<Value>| {
+                let calls = send_calls.clone();
+                let mode = send_mode.clone();
+                async move {
+                    let attempt = calls.fetch_add(1, Ordering::SeqCst);
+                    assert_eq!(body["content"], "回复");
+                    match (mode.load(Ordering::SeqCst), attempt) {
+                        (0, 0) => (
+                            axum::http::StatusCode::TOO_MANY_REQUESTS,
+                            [(axum::http::header::RETRY_AFTER, "0")],
+                            Json(json!({"code":22009})),
+                        ),
+                        (1, 0) => (
+                            axum::http::StatusCode::UNAUTHORIZED,
+                            [(axum::http::header::RETRY_AFTER, "0")],
+                            Json(json!({"code":11244})),
+                        ),
+                        (2, _) => (
+                            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                            [(axum::http::header::RETRY_AFTER, "0")],
+                            Json(json!({})),
+                        ),
+                        _ => (
+                            axum::http::StatusCode::OK,
+                            [(axum::http::header::RETRY_AFTER, "0")],
+                            Json(json!({"id":format!("receipt-{attempt}")})),
+                        ),
+                    }
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let inner = Arc::get_mut(&mut adapter.0).unwrap();
+    inner.token_url = format!("http://{address}/token");
+    inner.api_root = format!("http://{address}");
+    ingest::accept(
+        &adapter,
+        "C2C_MESSAGE_CREATE",
+        &json!({"id":"retry-message","timestamp":timestamp,"author":{"user_openid":"member"},"content":"在吗"}),
+    )
+    .await
+    .unwrap();
+    let (anchor, chat): (i64, String) =
+        sqlx::query_as("SELECT msg_id,chat_id FROM messages ORDER BY msg_id DESC LIMIT 1")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+    let request = SendRequest {
+        chat_type: ChatType::Private,
+        target: 0,
+        operation: SendOperation::Message,
+        platform_reply: Some(PlatformReply {
+            platform: QQ_OFFICIAL_ID,
+            chat_id: chat,
+            anchor_msg_id: anchor,
+        }),
+        segments: json!([{"type":"text","data":{"text":"回复"}}]),
+    };
+    // 限流：明确被拒绝，重试一次后成功。
+    let receipt = adapter.send(request.clone()).await.unwrap();
+    assert_eq!(receipt["platform_message_id"], "receipt-1");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    // 令牌失效：清缓存换新令牌后重试一次。
+    mode.store(1, Ordering::SeqCst);
+    calls.store(0, Ordering::SeqCst);
+    let before = tokens.load(Ordering::SeqCst);
+    let receipt = adapter.send(request.clone()).await.unwrap();
+    assert_eq!(receipt["platform_message_id"], "receipt-1");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert!(tokens.load(Ordering::SeqCst) > before);
+    // 送达状态不明：绝不重发。
+    mode.store(2, Ordering::SeqCst);
+    calls.store(0, Ordering::SeqCst);
+    let error = adapter.send(request).await.unwrap_err();
+    assert!(error.downcast_ref::<DeliveryUnconfirmed>().is_some());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    server.abort();
+    let database = c.database();
+    drop(c);
+    database.close().await;
+    let _ = std::fs::remove_dir_all(root);
+}
+
 fn rand_suffix()->String{format!("{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())}
 
 #[tokio::test]

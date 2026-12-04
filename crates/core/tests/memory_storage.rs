@@ -22,7 +22,7 @@ fn temp() -> PathBuf {
 }
 
 #[tokio::test]
-async fn linked_qq_identities_share_evidenced_group_memory_in_both_directions() {
+async fn channels_never_share_evidenced_group_memory() {
     let mut conn = db::connect(&temp()).await.unwrap();
     db::migrate(&mut conn).await.unwrap();
     conn.execute_batch(
@@ -46,31 +46,30 @@ async fn linked_qq_identities_share_evidenced_group_memory_in_both_directions() 
     ).await.unwrap();
     let person = "qq-official_user_123_member";
     assert!(memory::semantic::current(&mut conn,"person",person,"official-room","group",4,4).await.unwrap().iter().all(|m| m["content"] != "Rust"));
-    let cfg = OfficialQqConfig {
+    // 废弃的跨渠道关联字段仍可解析，但不再产生任何绑定。
+    OfficialQqConfig {
         app_id: "123".into(),
         memory_links: [("member".into(), "42".into())].into(),
         ..Default::default()
-    };
-    cfg.validate().unwrap();
-    cfg.sync_memory_links(&mut conn).await.unwrap();
+    }
+    .validate()
+    .unwrap();
     let other_scope = processing::Scope::conversation("official-room", "group");
     let batch = processing::claim(&mut conn, other_scope.clone(), 0, 4).await.unwrap().unwrap();
     assert!(processing::fact(&mut conn,&batch,"person",person,"使用 Python",2,"我用 Python").await.unwrap());
     let onebot_scope = processing::Scope::conversation("onebot-room", "group");
     let recalled = memory::recall_scoped(&mut conn,"p_42",&onebot_scope,4,"Python",5).await.unwrap();
-    assert_eq!(recalled[0].source_chat_id.as_deref(), Some("official-room"));
-    for (owner, chat, expected) in [(person, "official-room", "Rust"), ("p_42", "onebot-room", "Python")] {
+    assert!(recalled
+        .iter()
+        .all(|item| item.source_chat_id.as_deref() != Some("official-room")));
+    for (owner, chat, expected) in [(person, "official-room", "Python"), ("p_42", "onebot-room", "Rust")] {
         let items = memory::semantic::current(&mut conn,"person",owner,chat,"group",4,4).await.unwrap();
         assert!(items.iter().any(|item| item["content"] == expected));
         assert!(items.iter().all(|item| item["content"] != "秘密" && item["content"] != "Java"));
-        if owner == "p_42" {
-            assert!(items.iter().all(|item| item["content"] != "群事件"));
-        }
         let profile = memory::semantic::scoped_profile(&mut conn,owner,chat,"group",4).await.unwrap();
         assert!(profile.iter().any(|fact| fact.content == expected));
         assert!(profile.iter().all(|fact| fact.content != "秘密"));
     }
-    OfficialQqConfig::default().sync_memory_links(&mut conn).await.unwrap();
     assert!(memory::semantic::scoped_profile(&mut conn,"p_42","onebot-room","group",4).await.unwrap().iter().all(|fact| fact.content != "Python"));
     assert_eq!(sqlx::query_scalar::<_, String>("SELECT sender_pid FROM messages WHERE msg_id=2").fetch_one(&mut *conn).await.unwrap(), person);
 }

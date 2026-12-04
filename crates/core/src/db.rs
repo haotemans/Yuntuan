@@ -452,6 +452,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         avatar_url TEXT NOT NULL,
         source_ts INTEGER NOT NULL
     );"),
+    ("V0.27 渠道原生记忆与 Web 聊天会话", include_str!("db/native_channels_v27.sql")),
 ];
 
 pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {

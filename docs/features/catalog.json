@@ -67,6 +67,23 @@
       "module": "adapter-qq"
     },
     {
+      "id": "web-chat",
+      "title": "Web 聊天接入与消息采集",
+      "status": "新增渠道代码入口（真实模型回聊需在目标环境验收）",
+      "doc": "docs/features/adapter-webchat/web-chat.md",
+      "source": [
+        "crates/adapter-webchat/src/lib.rs",
+        "crates/webui/src/chat_api.rs",
+        "webui-frontend/src/views/Chat.vue"
+      ],
+      "tests": [
+        "crates/adapter-webchat/src/lib.rs",
+        "crates/webui/tests/chat_api.rs",
+        "webui-frontend/tests/chat-flow.spec.js"
+      ],
+      "module": "adapter-webchat"
+    },
+    {
       "id": "conversation",
       "title": "会话调度与消息过滤",
       "status": "已实现（代码入口）",
@@ -573,6 +590,12 @@
       "id": "adapter-qq",
       "title": "QQ 协议适配",
       "index": "docs/features/adapter-qq/README.md",
+      "parent": null
+    },
+    {
+      "id": "adapter-webchat",
+      "title": "Web 聊天渠道",
+      "index": "docs/features/adapter-webchat/README.md",
       "parent": null
     },
     {

@@ -175,7 +175,7 @@ test('leaving while a request is pending does not initialize a detached canvas',
   const errors = await openGraph(page, options)
   await expect(page.getByRole('status')).toContainText('正在加载关系图谱')
   await page.evaluate(() => { document.querySelector('.yt-brand').click() })
-  await expect(page).toHaveURL('/')
+  await expect(page).toHaveURL('/chat')
   options.releaseRelations()
   // The request completes after navigation; the old component must stay disposed.
   await page.waitForTimeout(700)

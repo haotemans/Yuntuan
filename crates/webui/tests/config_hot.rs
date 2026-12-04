@@ -162,6 +162,7 @@ async fn official_platform_config_is_validated_masked_and_requires_restart() {
     config["qq_official"] = json!({"enabled":true,"app_id":"123"});
     assert_eq!(rig.post_config(config.clone()).await.0, 400);
     config["qq_official"]["app_secret"] = json!("fixture-secret");
+    // 废弃字段：仍可解析（避免旧 config.toml 启动失败），但不再参与记忆关联。
     config["qq_official"]["memory_links"] = json!({"member": 42});
     assert_eq!(rig.post_config(config.clone()).await.0, 400);
     config["qq_official"]["memory_links"] = json!({"member": "42"});
@@ -173,9 +174,8 @@ async fn official_platform_config_is_validated_masked_and_requires_restart() {
     assert_eq!(readback["config"]["qq_official"]["app_secret"], "***");
     assert!(!readback.to_string().contains("fixture-secret"));
     let mut config = readback["config"].clone();
-    assert_eq!(config["qq_official"]["memory_links"], json!({"member": "42"}));
     config["qq_official"]["app_id"] = json!("456");
-    assert_eq!(rig.post_config(config.clone()).await.0, 400);
+    assert_eq!(rig.post_config(config.clone()).await.0, 200);
     config["qq_official"]["app_id"] = json!("123");
     config["qq_official"]["enabled"] = json!(false);
     assert_eq!(rig.post_config(config).await.0, 200);

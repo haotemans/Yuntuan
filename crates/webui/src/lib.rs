@@ -3,6 +3,7 @@
 
 mod auth;
 mod backup_api;
+mod chat_api;
 mod config_api;
 mod connector_auth;
 mod dashboard;
@@ -89,7 +90,10 @@ pub async fn serve_on(
         .route("/api/memories", get(memories::memories))
         .route("/api/memories/platforms", get(memories::platforms))
         .route("/api/memory-spaces", get(memories::platforms))
-        .route("/api/memory-spaces/identities/bind", post(memories::bind_identity))
+        .route("/api/chat/sessions", get(chat_api::sessions).post(chat_api::create_session))
+        .route("/api/chat/messages", get(chat_api::messages))
+        .route("/api/chat/send", post(chat_api::send))
+        .route("/api/chat/status", get(chat_api::status))
         .route("/api/memories/people", get(memories::people))
         .route(
             "/api/memories/people/{id}/refresh",

@@ -2910,6 +2910,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "yuantuan-adapter-qq",
+ "yuantuan-adapter-webchat",
  "yuantuan-core",
  "yuantuan-plugin-anysearch",
  "yuantuan-plugin-api",
@@ -2942,6 +2943,20 @@ dependencies = [
  "yuantuan-core",
  "yuantuan-plugin-api",
  "yuantuan-webui",
+]
+
+[[package]]
+name = "yuantuan-adapter-webchat"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "yuantuan-core",
 ]
 
 [[package]]
@@ -3096,6 +3111,7 @@ dependencies = [
  "toml",
  "tower-http",
  "tracing",
+ "yuantuan-adapter-webchat",
  "yuantuan-core",
  "yuantuan-mcp-http",
  "yuantuan-plugin-qq",

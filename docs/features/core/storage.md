@@ -10,7 +10,9 @@
 
 V25 增加[独立记忆与关系空间](memory-spaces.md)的快照、来源登记、人物目录及迁移台账。升级在事务内完整保留旧原表和消息证据，分别建立两份初始资料，后续触发器仅更新来源空间；重放不会刷新另一空间的快照。当前关系读取已停止使用跨渠道副本，详见空间契约。
 
-数据库当前版本为26。V26仅追加 `person_avatars(person_id,avatar_url,source_ts)`，保存渠道事件给出的真实头像及事件时间；不更改人物主键、QQ/OpenID 关联、记忆或关系快照。头像缺失不清空旧值，迟到事件不能覆盖较新的地址；头像地址不是身份证据。该表允许旧版应用忽略，保留原数据供回退。
+数据库当前版本为27。V26仅追加 `person_avatars(person_id,avatar_url,source_ts)`，保存渠道事件给出的真实头像及事件时间；不更改人物主键、QQ/OpenID 关联、记忆或关系快照。头像缺失不清空旧值，迟到事件不能覆盖较新的地址；头像地址不是身份证据。该表允许旧版应用忽略，保留原数据供回退。
+
+V27（[native_channels_v27.sql](../../../crates/core/src/db/native_channels_v27.sql)）把记忆与关系改为渠道原生：删除 `qq_memory_links`、`memory_identity_links` 及其触发器与 `qq_memory_*` 视图，把 `memory_directory` / `memory_aliases` / `memory_processing_*` 重建为原生视图，删除 V25 复制出的跨渠道 `memory_space_records` / `memory_space_people` 副本并把 `directory_id` 归一为 `person_id`，同时新增 `web_chat_sessions(chat_id,title,created_at,updated_at)` 供 [Web 聊天渠道](../adapter-webchat/web-chat.md) 使用。旧原表、消息证据与迁移台账保留。
 
 `RuntimeFailure` 在现有 `events` 表保存会话类型、会话 ID、原消息编号、阶段及固定错误码，供[运行自检](diagnostics.md)关联调用者自己的请求，沿用 Tracer 观测和轮转规则。
 
@@ -46,7 +48,7 @@ V11仅追加增量游标/批次、事实、会话日记、画像版本和相关�
 
 V21 增加 `platform_messages`，按平台、账号与外部消息 ID 唯一关联消息表内的锚点。回复序号随锚点持久化；现有 OneBot 消息继续使用旧字段。平台收发规则见 [QQ 接入](../adapter-qq/qq.md)。
 
-V22 追加 `qq_memory_links`、只读 `qq_memory_aliases` 及 `qq_memory_directory` 视图。应用启动时从明确配置的 OpenID、QQ 号原子更新关联，并使记忆缓存失效。目录只归并读取时的卡片键，原消息、归纳证据、人物和通道回执原样保留。
+V22 追加 `qq_memory_links`、只读 `qq_memory_aliases` 及 `qq_memory_directory` 视图。应用启动时从明确配置的 OpenID、QQ 号原子更新关联，并使记忆缓存失效。目录只归并读取时的卡片键，原消息、归纳证据、人物和通道回执原样保留。V27 已删除该跨渠道关联机制，详见[独立记忆空间](memory-spaces.md)。
 
 V11迁移可幂等重放，已有处理游标和画像版本不被重置或重复插入；数据库版本断言与当前V11保持一致。
 
@@ -81,4 +83,4 @@ V20 新增 SQLite 表 \`scheduled_tools\` 与待执行索引，记录工具、�
 
 [迁移 SQL](../../../crates/core/src/db/scheduled_agents_v23.sql) 追加计划与运行关联表，当前数据库版本23。原 scheduled_tools、任务、人物/消息/记忆及插件配置不改写。删除计划仅使历史的 schedule_id 置空，任务和工具回执保留。创建任务与触发收据/下一次时间使用同一写事务，失败整体回滚。规则见[定时任务](scheduler.md)。
 
-[V0.24 迁移 SQL](../../../crates/core/src/db/memory_identity_v24.sql) 新增平台无关的 `memory_identity_links`、`memory_aliases` 与 `memory_directory`，自动回填既有 `qq_memory_links` 并通过触发器保持向后兼容，当前数据库版本24。
+[V0.24 迁移 SQL](../../../crates/core/src/db/memory_identity_v24.sql) 新增平台无关的 `memory_identity_links`、`memory_aliases` 与 `memory_directory`，自动回填既有 `qq_memory_links` 并通过触发器保持向后兼容，当时数据库版本24。V27 已删除跨渠道关联表并把两个视图重建为渠道原生。

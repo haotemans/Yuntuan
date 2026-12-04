@@ -59,6 +59,8 @@ pub struct Extras {
     pub self_ids: yuantuan_core::prefilter::SelfMsgIds,
     pub config_path: PathBuf,
     pub providers_path: PathBuf,
+    /// Web 聊天渠道适配器（None 时 /api/chat/* 返回未接入）
+    pub web_chat: Option<yuantuan_adapter_webchat::WebChat>,
 }
 
 impl Extras {
@@ -95,6 +97,7 @@ impl Extras {
             self_ids: yuantuan_core::prefilter::SelfMsgIds::default(),
             config_path,
             providers_path,
+            web_chat: None,
         }
     }
 }

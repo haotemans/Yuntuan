@@ -440,7 +440,7 @@ async fn people_unify_multiple_groups_and_private_chats_with_exact_paging_and_id
 }
 
 #[tokio::test]
-async fn linked_platform_accounts_share_one_directory_card_and_keep_original_sources() {
+async fn channels_keep_their_own_cards_and_never_merge_identities() {
     let r = Rig::start().await;
     let official = "qq-official_user_123_OPEN_1";
     let mut c = db::connect(&r.dir.join("db.sqlite")).await.unwrap();
@@ -448,8 +448,6 @@ async fn linked_platform_accounts_share_one_directory_card_and_keep_original_sou
     yuantuan_core::memory::spaces::register_source(&mut c,"qq_official","official_private","private","qq-official_user_123_OPEN_2").await.unwrap();
     c.execute_batch("INSERT INTO persons(person_id,display_name,first_seen,last_seen) VALUES
         ('qq-official_user_123_OPEN_1','官方群名片',1,99),('qq-official_user_123_OPEN_2','官方私聊昵称',1,98);
-      INSERT INTO qq_memory_links(official_pid,onebot_pid) VALUES
-        ('qq-official_user_123_OPEN_1','p_101'),('qq-official_user_123_OPEN_2','p_101');
       INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts) VALUES
         (51,'official_group','group','qq-official_user_123_OPEN_1','我现在用 Python',51),
         (52,'official_private','private','qq-official_user_123_OPEN_2','私聊原文',52);
@@ -458,38 +456,24 @@ async fn linked_platform_accounts_share_one_directory_card_and_keep_original_sou
       INSERT INTO long_memories(owner_type,owner_id,content,source,created_at,updated_at,source_chat_id,source_msg_id) VALUES
         ('person','qq-official_user_123_OPEN_1','官方群记忆','explicit',51,51,'official_group',51);").await.unwrap();
 
-    let page = r.get("/api/memories/people?page_size=1").await;
-    assert_eq!(page["total"], 2);
-    assert_eq!(page["people"][0]["id"], "p_101");
-    assert_eq!(page["people"][0]["aliases"].as_array().unwrap().len(), 2);
-    assert_eq!(page["people"][0]["profile"].as_array().unwrap().len(), 1);
-    assert_eq!(page["people"][0]["profile"][0]["content"], "现在用 Python");
+    // Every channel keeps its own directory card; no cross-channel alias survives.
+    let page = r.get("/api/memories/people?page_size=10").await;
+    assert_eq!(page["total"], 4);
+    for person in page["people"].as_array().unwrap() {
+        assert!(person["aliases"].as_array().is_none_or(|aliases| aliases.is_empty()));
+    }
     let search = r.get("/api/memories/people?search=OPEN_1&chat_id=official_group&chat_type=group").await;
     assert_eq!(search["total"], 1);
-    assert_eq!(search["people"][0]["id"], "p_101");
-    let detail = r.get("/api/relations/person/p_101").await;
-    assert_eq!(detail["profile"][0]["source_msg_id"], 51);
-    let history = r.get("/api/memories/people/p_101/profile-history").await;
-    assert_eq!(history["total"], 2);
-    assert_eq!(history["versions"][0]["current"], true);
-    assert_eq!(history["versions"][1]["current"], false);
+    assert_eq!(search["people"][0]["id"], official);
     let messages = r.get("/api/memories/people/p_101/messages?page_size=1").await;
-    assert_eq!(messages["total"], 5);
-    assert_eq!(messages["messages"][0]["msg_id"], 52);
+    assert_eq!(messages["total"], 3);
     let conversations = r.get("/api/memories/conversations?person_id=p_101").await;
-    assert_eq!(conversations["conversations"].as_array().unwrap().len(), 5);
-    let activity = r.get("/api/memories/people/p_101/activity").await;
-    assert_eq!(activity["total"], 5);
-    let memories = r.get("/api/memories?person_id=p_101&chat_id=official_group").await;
-    assert_eq!(memories["total"], 1);
-    let row = &memories["memories"][0];
-    assert_eq!(row["owner_id"], official);
-    assert_eq!(row["owner"]["id"], "p_101");
-    let source = r.get(&format!("/api/memories/{}/source", row["id"])).await;
-    assert_eq!(source["messages"][0]["person_id"], official);
-
-    c.execute_batch("DELETE FROM qq_memory_links;").await.unwrap();
-    assert_eq!(r.get("/api/memories/people").await["total"], 4);
+    assert_eq!(conversations["conversations"].as_array().unwrap().len(), 3);
+    let own = r.get("/api/memories?person_id=qq-official_user_123_OPEN_1&chat_id=official_group").await;
+    assert_eq!(own["total"], 1);
+    assert_eq!(own["memories"][0]["owner_id"], official);
+    let leaked = r.get("/api/memories?person_id=p_101&chat_id=official_group").await;
+    assert_eq!(leaked["total"], 0);
     assert_eq!(r.get("/api/memories/people?platform=qq_official").await["total"], 2);
     assert_eq!(r.get("/api/memories/people?platform=onebot").await["total"], 2);
     let platform_stats = r.get("/api/memories/platforms").await;
@@ -500,6 +484,11 @@ async fn linked_platform_accounts_share_one_directory_card_and_keep_original_sou
     assert_eq!(stats[1]["id"], "qq_official");
     assert_eq!(stats[1]["people"], 2);
     assert_eq!(stats[1]["memories"], 1);
+    // The cross-channel binding endpoint no longer exists: the request falls through to
+    // the SPA fallback instead of returning a binding result.
+    let gone = r.http.post(format!("{}/api/memory-spaces/identities/bind",r.base)).bearer_auth(&r.token).json(&json!({"source_pid":official,"target_pid":"p_101"})).send().await.unwrap();
+    assert_ne!(gone.status(),StatusCode::CONFLICT);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('memory_identity_links','qq_memory_links')").fetch_one(&mut *c).await.unwrap(),0);
 }
 
 #[tokio::test]
@@ -703,7 +692,7 @@ async fn semantic_portrait_is_visible_in_directory_without_legacy_fields() {
 }
 
 #[tokio::test]
-async fn spaces_keep_real_profiles_separate_and_reject_binding_an_unseen_identity() {
+async fn spaces_keep_real_profiles_separate_without_cross_channel_binding() {
     let r=Rig::start().await;
     let catalog=r.get("/api/memory-spaces").await;
     assert_eq!(catalog["platforms"].as_array().unwrap().len(),2);
@@ -715,11 +704,9 @@ async fn spaces_keep_real_profiles_separate_and_reject_binding_an_unseen_identit
         INSERT INTO person_profile_facts(person_id,field,content,source_msg_id,evidence_quote,updated_at) VALUES('qq-official_user_123_A','technical_preferences','Julia',51,'我现在用 Julia',51);
         INSERT INTO relationship_edges(from_pid,to_pid,trust,familiar,updated_at) VALUES('self','qq-official_user_123_A',0.8,0.2,51);").await.unwrap();
     c.execute_batch("INSERT INTO person_avatars VALUES('qq-official_user_123_A','https://thirdqq.qlogo.cn/avatar/actual',51);
-        INSERT INTO relationship_edges(from_pid,to_pid,trust,familiar,updated_at) VALUES('self','p_101',0.9,0.3,51);
-        INSERT INTO memory_space_records(space_id,collection,record_key,record_id,payload,origin_space,imported,updated_at)
-        SELECT 'qq_official',collection,record_key,record_id,payload,origin_space,1,updated_at FROM memory_space_records WHERE space_id='onebot';
-        INSERT INTO memory_space_people SELECT 'qq_official',person_id,directory_id,origin_space FROM memory_space_people WHERE space_id='onebot';").await.unwrap();
+        INSERT INTO relationship_edges(from_pid,to_pid,trust,familiar,updated_at) VALUES('self','p_101',0.9,0.3,51);").await.unwrap();
     let directory=r.get("/api/memories/people?platform=qq_official").await;
+    assert_eq!(directory["total"],1);
     let official=directory["people"].as_array().unwrap().iter().find(|p|p["id"]=="qq-official_user_123_A").unwrap();
     assert_eq!(official["avatar_url"],"https://thirdqq.qlogo.cn/avatar/actual");
     let graph=r.get("/api/relations?platform=qq_official").await;
@@ -731,7 +718,6 @@ async fn spaces_keep_real_profiles_separate_and_reject_binding_an_unseen_identit
     let official_catalog=catalog["platforms"].as_array().unwrap().iter().find(|p|p["id"]=="qq_official").unwrap();
     assert_eq!(official_catalog["edges"],1);
     assert_eq!(official_catalog["nodes"],2);
-    assert_eq!(directory["total"],3); // Historical memory remains browseable.
     let own=r.get("/api/relations/person/qq-official_user_123_A?platform=qq_official").await;
     assert_eq!(own["profile"][0]["content"],"Julia");
     let onebot=r.get("/api/memories/people?platform=onebot").await;
@@ -739,8 +725,9 @@ async fn spaces_keep_real_profiles_separate_and_reject_binding_an_unseen_identit
     assert!(onebot["people"].as_array().unwrap().iter().all(|p|p["id"]!="qq-official_user_123_A"));
     let onebot_graph=r.get("/api/relations?platform=onebot").await;
     assert!(onebot_graph["edges"].as_array().unwrap().iter().all(|e|e["to"]!="qq-official_user_123_A"));
-    let denied=r.http.post(format!("{}/api/memory-spaces/identities/bind",r.base)).bearer_auth(&r.token).json(&json!({"source_pid":"qq-official_user_123_missing","target_pid":"p_101"})).send().await.unwrap();
-    assert_eq!(denied.status(),StatusCode::CONFLICT);
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM memory_identity_links").fetch_one(&mut *c).await.unwrap(),0);
-    assert_eq!(r.http.post(format!("{}/api/memory-spaces/identities/bind",r.base)).json(&json!({"source_pid":"qq-official_user_123_A","target_pid":"p_101"})).send().await.unwrap().status(),StatusCode::UNAUTHORIZED);
+    // Cross-channel identity binding is gone: the endpoint and its table no longer exist.
+    let gone=r.http.post(format!("{}/api/memory-spaces/identities/bind",r.base)).bearer_auth(&r.token).json(&json!({"source_pid":"qq-official_user_123_A","target_pid":"p_101"})).send().await.unwrap();
+    assert_ne!(gone.status(),StatusCode::CONFLICT);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('memory_identity_links','qq_memory_links')").fetch_one(&mut *c).await.unwrap(),0);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM memory_space_people WHERE directory_id<>person_id").fetch_one(&mut *c).await.unwrap(),0);
 }
