@@ -82,8 +82,8 @@ fn official_avatar_accepts_only_https_tencent_media_hosts() {
     assert_eq!(avatar_url(&json!({"avatar":"//thirdqq.qlogo.cn/a"})).as_deref(), Some("https://thirdqq.qlogo.cn/a"));
 }
 
-/// 群管理员在机器人资料页开启/关闭「接收所有消息」通知：只更新渠道状态说明，不入库消息。
-fn group_receive_toggle(adapter: &OfficialQq, event: &str, data: &Value) -> Result<()> {
+/// 群维度的官方通知（接收开关、机器人加入/移出）：只更新渠道状态说明并记录日志，不入库消息。
+fn group_notice(adapter: &OfficialQq, event: &str, data: &Value) -> Result<()> {
     let Some(group) = data["group_openid"]
         .as_str()
         .filter(|id| valid_openid(id))
@@ -91,20 +91,24 @@ fn group_receive_toggle(adapter: &OfficialQq, event: &str, data: &Value) -> Resu
         ignored(event, "invalid_group_openid");
         return Ok(());
     };
-    let enabled = event == "GROUP_MSG_RECEIVE";
-    tracing::info!(event, group_openid = group, enabled, "QQ 官方群消息接收开关变更");
-    adapter.set_detail(Some(if enabled {
-        format!("群 {group} 已开启全量消息接收")
-    } else {
-        format!("群 {group} 已关闭全量消息接收")
-    }));
+    let operator = data["op_member_openid"]
+        .as_str()
+        .filter(|id| valid_openid(id));
+    let detail = match event {
+        "GROUP_MSG_RECEIVE" => format!("群 {group} 已开启全量消息接收"),
+        "GROUP_MSG_REJECT" => format!("群 {group} 已关闭全量消息接收"),
+        "GROUP_ADD_ROBOT" => format!("机器人已加入群 {group}"),
+        _ => format!("机器人已移出群 {group}"),
+    };
+    tracing::info!(event, group_openid = group, operator, "QQ 官方群通知");
+    adapter.set_detail(Some(detail));
     Ok(())
 }
 
 pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> Result<()> {
     let (kind, sender, recipient) = match event {
-        "GROUP_MSG_RECEIVE" | "GROUP_MSG_REJECT" => {
-            return group_receive_toggle(adapter, event, data);
+        "GROUP_MSG_RECEIVE" | "GROUP_MSG_REJECT" | "GROUP_ADD_ROBOT" | "GROUP_DEL_ROBOT" => {
+            return group_notice(adapter, event, data);
         }
         "GROUP_AT_MESSAGE_CREATE" | "GROUP_MESSAGE_CREATE" => (
             "group",
