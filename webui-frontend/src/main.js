@@ -4,9 +4,9 @@ import {
   create, NAlert, NButton, NCard, NCheckbox, NCollapse, NCollapseItem,
   NCollapseTransition, NConfigProvider, NDataTable, NDrawer, NDrawerContent,
   NDropdown, NForm, NFormItem, NGi, NGrid, NImage, NInput, NInputNumber,
-  NLayout, NLayoutContent, NLayoutHeader, NLayoutSider, NMenu, NMessageProvider,
-  NModal, NPagination, NPopconfirm, NSelect, NSkeleton, NSpace, NSpin, NSwitch,
-  NTab, NTabPane, NTabs, NTag, NTimePicker, NTimeline, NTimelineItem,
+  NMessageProvider, NModal, NPagination, NPopconfirm, NSelect, NSkeleton, NSpace,
+  NSpin, NSwitch, NTab, NTabPane, NTabs, NTag, NTimePicker, NTimeline,
+  NTimelineItem,
 } from 'naive-ui'
 import App from './App.vue'
 import router from './router'
@@ -16,9 +16,8 @@ import './styles.css'
 const ui = create({ components: [
   NAlert, NButton, NCard, NCheckbox, NCollapse, NCollapseItem, NCollapseTransition,
   NConfigProvider, NDataTable, NDrawer, NDrawerContent, NDropdown, NForm, NFormItem,
-  NGi, NGrid, NImage, NInput, NInputNumber, NLayout, NLayoutContent, NLayoutHeader,
-  NLayoutSider, NMenu, NMessageProvider, NModal, NPagination, NPopconfirm, NSelect,
-  NSkeleton, NSpace, NSpin, NSwitch, NTab, NTabPane, NTabs, NTag, NTimePicker,
-  NTimeline, NTimelineItem,
+  NGi, NGrid, NImage, NInput, NInputNumber, NMessageProvider, NModal, NPagination,
+  NPopconfirm, NSelect, NSkeleton, NSpace, NSpin, NSwitch, NTab, NTabPane, NTabs,
+  NTag, NTimePicker, NTimeline, NTimelineItem,
 ] })
 createApp(App).use(createPinia()).use(router).use(ui).mount('#app')

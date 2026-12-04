@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/plugin-api",
     "crates/adapter-qq",
+    "crates/adapter-webchat",
     "crates/webui",
     "crates/yuantuan",
     "plugins/anysearch",

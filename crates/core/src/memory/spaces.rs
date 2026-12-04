@@ -392,39 +392,12 @@ pub(crate) async fn migrate_legacy(c: &mut SqliteConnection) -> Result<()> {
             DELETE FROM memory_space_records WHERE space_id={source} AND collection='{table}' AND record_key={};
             UPDATE memory_material_epoch SET epoch=epoch+1 WHERE id=1; END;",record_key(table,"OLD"))).await?;
     }
-    // Future work queues are channel-local even when an administrator has matched
-    // identities for the initial import. The legacy views stay for rollback.
-    c.execute_batch("CREATE VIEW memory_processing_directory AS SELECT d.person_id,CASE WHEN o.person_id IS NOT NULL THEN d.person_id ELSE d.directory_id END AS directory_id FROM memory_directory d LEFT JOIN memory_space_origins o USING(person_id);
-        CREATE VIEW memory_processing_aliases AS SELECT a.* FROM memory_aliases a WHERE NOT EXISTS(SELECT 1 FROM memory_space_origins o WHERE o.person_id=a.person_id);")
-        .await?;
-    let pairs = sqlx::query("SELECT source_pid,target_pid FROM memory_identity_links")
-        .fetch_all(&mut *c)
-        .await?;
-    for pair in pairs {
-        bind_observed(
-            c,
-            &pair.try_get::<String, _>("source_pid")?,
-            &pair.try_get::<String, _>("target_pid")?,
-        )
-        .await?;
-    }
+    // Future work queues are channel-local; V27 installs the native directory views.
     Ok(())
 }
 
 /// Only explicit confirmed pairs AND two observed persons can be bound. Nothing
 /// here grants permissions, creates OpenIDs or copies subsequent channel writes.
-pub async fn bind_observed(c: &mut SqliteConnection, a: &str, b: &str) -> Result<bool> {
-    let exists:bool=sqlx::query_scalar("SELECT ?1<>?2 AND ?1<>'self' AND ?2<>'self' AND EXISTS(SELECT 1 FROM persons WHERE person_id=?1) AND EXISTS(SELECT 1 FROM persons WHERE person_id=?2)").bind(a).bind(b).fetch_one(&mut *c).await?;
-    if !exists {
-        return Ok(false);
-    }
-    sqlx::query("UPDATE memory_space_people SET directory_id=?2 WHERE person_id=?1 AND EXISTS(SELECT 1 FROM memory_space_people peer WHERE peer.space_id=memory_space_people.space_id AND peer.person_id=?2)").bind(a).bind(b).execute(&mut *c).await?;
-    sqlx::query("UPDATE memory_material_epoch SET epoch=epoch+1 WHERE id=1")
-        .execute(c)
-        .await?;
-    Ok(true)
-}
-
 pub async fn catalog(c: &mut SqliteConnection) -> Result<Vec<Value>> {
     let rows=sqlx::query("SELECT s.id,s.title,(SELECT COUNT(DISTINCT directory_id) FROM memory_space_people p WHERE p.space_id=s.id) AS people,(SELECT COUNT(*) FROM memory_space_records r WHERE r.space_id=s.id AND r.collection='long_memories') AS memories,(SELECT COUNT(*) FROM memory_space_records r WHERE r.space_id=s.id AND r.collection IN ('summaries','memory_diary_entries')) AS summaries,(SELECT COUNT(*) FROM memory_space_migrations m WHERE m.space_id=s.id AND source_count<>copied_count) AS migration_errors FROM memory_spaces s ORDER BY s.created_at,s.id").fetch_all(&mut *c).await?;
     let mut items = Vec::new();

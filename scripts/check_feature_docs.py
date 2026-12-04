@@ -22,6 +22,7 @@ def managed_sources() -> set[str]:
     candidates = [
         *ROOT.glob("crates/core/src/**/*.rs"),
         *ROOT.glob("crates/adapter-qq/src/**/*.rs"),
+        *ROOT.glob("crates/adapter-webchat/src/**/*.rs"),
         *ROOT.glob("crates/webui/src/**/*.rs"),
         *ROOT.glob("crates/yuantuan/src/**/*.rs"),
         *ROOT.glob("crates/plugin-api/src/**/*.rs"),

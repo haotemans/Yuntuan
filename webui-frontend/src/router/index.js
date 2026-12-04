@@ -4,7 +4,9 @@ import { isLoggedIn } from '../api'
 /** @type {import('vue-router').RouteRecordRaw[]} */
 const routes = [
   { path: '/login', name: 'login', component: () => import('../views/Login.vue') },
-  { path: '/', name: 'dashboard', component: () => import('../views/Dashboard.vue') },
+  { path: '/', redirect: '/chat' },
+  { path: '/chat', name: 'chat', component: () => import('../views/Chat.vue') },
+  { path: '/dashboard', name: 'dashboard', component: () => import('../views/Dashboard.vue') },
   { path: '/trace', name: 'trace', component: () => import('../views/Trace.vue') },
   { path: '/logs', name: 'logs', component: () => import('../views/Logs.vue') },
   { path: '/tasks', name: 'tasks', component: () => import('../views/Tasks.vue') },
@@ -24,14 +26,14 @@ const routes = [
   { path: '/plugins/:name', name: 'plugin-settings', meta: { menu: 'plugins' }, component: () => import('../views/PluginSettings.vue') },
   { path: '/mcp', name: 'mcp', component: () => import('../views/Mcp.vue') },
   { path: '/backup', name: 'backup', component: () => import('../views/Backup.vue') },
-  { path: '/:pathMatch(.*)*', redirect: '/' },
+  { path: '/:pathMatch(.*)*', redirect: '/chat' },
 ]
 
 const router = createRouter({ history: createWebHistory(), routes })
 
 router.beforeEach((to) => {
   if (to.name !== 'login' && !isLoggedIn()) return { name: 'login' }
-  if (to.name === 'login' && isLoggedIn()) return { name: 'dashboard' }
+  if (to.name === 'login' && isLoggedIn()) return { name: 'chat' }
 })
 
 export default router

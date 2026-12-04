@@ -19,7 +19,7 @@ test('authoritative hours survive a failed refresh and show the official connect
     }
     return route.fulfill({json:url.pathname==='/api/events'?{events:[]}:{}})
   })
-  await page.goto('/')
+  await page.goto('/dashboard')
   const count=page.locator('.stat-card').filter({hasText:'今日接收消息'}).locator('.stat-num')
   await expect(count).toHaveText('1400')
   expect(state.offsetSeen).toBe(true)
@@ -58,7 +58,7 @@ test('a slow metrics request does not block events and first-load failures are n
     if(pathname==='/api/events')return route.fulfill({json:{events:[stored(received(77,'独立加载的事件'))]}})
     return route.fulfill({json:{}})
   })
-  await page.goto('/')
+  await page.goto('/dashboard')
   await expect(page.locator('.mini-text').filter({hasText:'独立加载的事件'})).toBeVisible()
   await expect(page.locator('.stat-num')).toHaveText(['—','—','—','—'])
   release()
@@ -72,7 +72,7 @@ test('failed metrics and events show unavailable placeholders rather than fabric
   await page.addInitScript(()=>localStorage.setItem('yt_token','test-only'))
   await page.routeWebSocket('**/ws**',()=>{})
   await page.route('**/api/**',route=>route.fulfill({status:500,json:{error:'unavailable'}}))
-  await page.goto('/')
+  await page.goto('/dashboard')
   await expect(page.getByText('消息统计暂不可用',{exact:true})).toBeVisible()
   await expect(page.getByText('事件流暂不可用',{exact:true})).toBeVisible()
   await expect(page.getByText('今日暂无消息记录',{exact:true})).toHaveCount(0)
@@ -111,7 +111,7 @@ async function eventFixture(page, waitForSnapshot = null) {
 
 test('HTTP and live copies appear once while separate identical messages remain visible', async ({ page }) => {
   const { state, first } = await eventFixture(page)
-  await page.goto('/')
+  await page.goto('/dashboard')
   const messages = page.locator('.mini-event').filter({ hasText: '收到消息' })
   await expect(messages).toHaveCount(1)
   state.socket.send(JSON.stringify(first))
@@ -135,7 +135,7 @@ test('live messages survive an in-flight snapshot without duplicate rows or coun
   let release
   const gate = new Promise(resolve => { release = resolve })
   const { state, first } = await eventFixture(page, gate)
-  await page.goto('/')
+  await page.goto('/dashboard')
   await expect.poll(() => state.eventsRequested && Boolean(state.socket)).toBe(true)
   const before = state.reads
   state.socket.send(JSON.stringify(first))
@@ -167,7 +167,7 @@ test('today and cumulative model consumption remain distinct on desktop and mobi
     } : pathname === '/api/events' ? { events: [] } : {} })
   })
   await page.setViewportSize({ width: 1440, height: 1100 })
-  await page.goto('/')
+  await page.goto('/dashboard')
   const today = page.locator('.resource-block').filter({ hasText: '今日 Token 总量' })
   const total = page.locator('.resource-block').filter({ hasText: '累计 Token 总量' })
   await expect(today.locator('.resource-value')).toHaveText('300')

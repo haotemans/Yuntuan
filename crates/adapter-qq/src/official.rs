@@ -200,16 +200,32 @@ impl OfficialQq {
             payload["msg_type"]=json!(7);
             payload["media"]=json!({"file_info":file_info});
         }
-        let response = self
-            .request(
-                reqwest::Method::POST,
-                &format!("/v2/{scope}/{recipient}/messages"),
-                &token,
-            )
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|_| DeliveryUnconfirmed("QQ 官方回复未收到确认".into()))?;
+        // 明确被拒绝（限流或令牌失效）时重试一次；送达状态不明的响应绝不重发。
+        let mut token = token;
+        let mut retried = false;
+        let response = loop {
+            let response = self
+                .request(
+                    reqwest::Method::POST,
+                    &format!("/v2/{scope}/{recipient}/messages"),
+                    &token,
+                )
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|_| DeliveryUnconfirmed("QQ 官方回复未收到确认".into()))?;
+            let status = response.status().as_u16();
+            if retried || !matches!(status, 401 | 429) {
+                break response;
+            }
+            retried = true;
+            if status == 401 {
+                self.0.token.lock().await.take();
+                token = self.token().await?;
+            } else {
+                tokio::time::sleep(retry_after(response.headers())).await;
+            }
+        };
         if response.status().as_u16() == 401 {
             self.0.token.lock().await.take();
         }
@@ -295,8 +311,18 @@ impl yuantuan_plugin_api::ProtocolGateway for OfficialGateway {
     }
 }
 
-async fn response_json(mut response: Response, action: &str) -> Result<Value> {
-    let status = response.status();
+/// 限流重试等待：遵循 Retry-After 秒数，最多 3 秒，缺失时按 1 秒。
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Duration {
+    let seconds = headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(1)
+        .min(3);
+    Duration::from_secs(seconds)
+}
+
+async fn response_json(mut response: Response, action: &str) -> Result<Value> {    let status = response.status();
     let mut body = Vec::new();
     while let Some(chunk) = response
         .chunk()

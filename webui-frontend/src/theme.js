@@ -17,10 +17,6 @@ const base = {
     titleFontWeight: '600',
     paddingSmall: '16px 20px',
   },
-  Menu: {
-    borderRadius: '8px',
-    itemHeight: '36px',
-  },
   Tag: {
     borderRadius: '6px',
     fontWeightStrong: '500',
@@ -50,7 +46,6 @@ function palette(dark) {
   const surface = dark ? '#111827' : '#ffffff'
   const elevated = dark ? '#1e293b' : '#f1f5f9'
   const border = dark ? '#1e293b' : '#e2e8f0'
-  const active = dark ? 'rgba(96, 165, 250, 0.14)' : '#eff6ff'
 
   const colors = {
     primary,
@@ -109,14 +104,6 @@ function palette(dark) {
       thColor: elevated,
       thTextColor: text2,
       borderColor: border,
-    },
-    Menu: {
-      ...base.Menu,
-      itemColorActive: active,
-      itemColorActiveHover: active,
-      itemTextColorActive: primary,
-      itemIconColorActive: primary,
-      groupTextColor: muted,
     },
   }
 }

@@ -12,7 +12,7 @@ use anyhow::Result;
 use std::sync::{Arc, RwLock};
 use tracing::{info, warn};
 use yuantuan_core::{
-    platform::{PlatformStatus, ONEBOT_ID, QQ_OFFICIAL_ID},
+    platform::{PlatformStatus, ONEBOT_ID, QQ_OFFICIAL_ID, WEB_CHAT_ID},
     reply_engine::SendFn,
 };
 
@@ -67,7 +67,9 @@ async fn main() -> Result<()> {
     let database = conn.database();
     info!(db = %data_root.join("yuantuan.db").display(), "SQLite 已打开（WAL）");
     yuantuan_core::db::migrate(&mut conn).await?;
-    cfg.qq_official.sync_memory_links(&mut conn).await?;
+    if !cfg.qq_official.memory_links.is_empty() {
+        warn!("config.toml 的 qq_official.memory_links 已废弃：跨渠道记忆关联不再支持，该配置被忽略");
+    }
     if yuantuan_core::context_builder::ensure_default_persona(&mut conn).await? {
         info!("已初始化默认人格，可在面板中编辑");
     }
@@ -175,10 +177,13 @@ async fn main() -> Result<()> {
         warn!(%error, "QQ 官方机器人配置不可用");
     }
     let official = official.ok();
+    // Web 聊天渠道：面板登录用户直接对话，与 OneBot / QQ 官方并列。
+    let web_chat = yuantuan_adapter_webchat::WebChat::new(db_path.clone(), bus.clone());
     let mut transports = std::collections::HashMap::<&str, SendFn>::new();
     if let Some(handle) = &adapter {
         transports.insert(ONEBOT_ID, yuantuan_adapter_qq::send_fn(handle.clone()));
     }
+    transports.insert(WEB_CHAT_ID, web_chat.send_fn());
     if let Some(handle) = &official {
         let handle = handle.clone();
         transports.insert(
@@ -517,6 +522,7 @@ async fn main() -> Result<()> {
         platform_status: {
             let onebot = adapter.clone();
             let official = official.clone();
+            let web_chat = web_chat.clone();
             Arc::new(move || {
                 let onebot_state = match &onebot {
                     Some(handle) if handle.is_connected() => "online",
@@ -543,6 +549,7 @@ async fn main() -> Result<()> {
                             account: None,
                             detail: official_error.clone(),
                         }),
+                    web_chat.status(),
                 ]
             })
         },
@@ -560,6 +567,7 @@ async fn main() -> Result<()> {
         self_ids: self_ids.clone(),
         config_path: std::path::PathBuf::from("config.toml"),
         providers_path: std::path::PathBuf::from("providers.toml"),
+        web_chat: Some(web_chat.clone()),
     };
     let webui_serve =
         yuantuan_webui::serve(db_path.clone(), &cfg.webui.host, cfg.webui.port, extras);

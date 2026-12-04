@@ -5,15 +5,39 @@ use std::collections::BTreeMap;
 pub const ONEBOT_ID: &str = "onebot";
 pub const QQ_OFFICIAL_ID: &str = "qq_official";
 pub const QQ_OFFICIAL_PREFIX: &str = "qq-official_";
+pub const WEB_CHAT_ID: &str = "web_chat";
+pub const WEB_CHAT_PREFIX: &str = "web-chat_";
+/// Web 聊天渠道的会话 ID 前缀：`web-chat_private_<session>`。
+pub const WEB_CHAT_CHAT_PREFIX: &str = "web-chat_private_";
 
+/// 渠道归属只由 chat_id 前缀决定；无前缀即 OneBot。
 pub fn chat_platform(id: &str) -> Option<&'static str> {
-    id.starts_with(QQ_OFFICIAL_PREFIX).then_some(QQ_OFFICIAL_ID)
+    if id.starts_with(QQ_OFFICIAL_PREFIX) {
+        Some(QQ_OFFICIAL_ID)
+    } else if id.starts_with(WEB_CHAT_PREFIX) {
+        Some(WEB_CHAT_ID)
+    } else {
+        None
+    }
 }
 
-/// Resolve the protocol/platform identifier for any chat ID, defaulting to `ONEBOT_ID`
-/// when no explicit platform prefix is present.
-pub fn resolved_chat_platform(id: &str) -> &'static str {
-    chat_platform(id).unwrap_or(ONEBOT_ID)
+pub fn web_chat_chat_id(session: &str) -> String {
+    format!("{WEB_CHAT_CHAT_PREFIX}{session}")
+}
+
+pub fn web_chat_session(chat_id: &str) -> Option<&str> {
+    chat_id
+        .strip_prefix(WEB_CHAT_CHAT_PREFIX)
+        .filter(|session| valid_session_id(session))
+}
+
+/// 会话标识：小写十六进制或短横线，1..=32 字节。
+pub fn valid_session_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 pub fn valid_openid(id: &str) -> bool {
@@ -34,7 +58,7 @@ pub struct OfficialQqConfig {
     pub enabled: bool,
     pub app_id: String,
     pub app_secret: String,
-    /// Explicit operator-confirmed OpenID to OneBot QQ number mapping for memory reads only.
+    /// 已废弃：跨渠道记忆关联不再支持。仅为兼容既有 config.toml 解析，值被忽略。
     pub memory_links: BTreeMap<String, String>,
 }
 
@@ -62,28 +86,7 @@ impl OfficialQqConfig {
                 && self.app_secret != "***",
             "请填写有效的 QQ 官方机器人 AppSecret"
         );
-        ensure!(
-            self.memory_links.len() <= 256
-                && (self.memory_links.is_empty() || !self.app_id.is_empty())
-                && self.memory_links.iter().all(|(openid, qq)| {
-                    valid_openid(openid)
-                        && qq.parse::<u64>().is_ok_and(|n| n > 0 && n.to_string() == *qq)
-                }),
-            "QQ 记忆关联需要 AppID，最多 256 项，格式为 OpenID 对应 QQ 号字符串"
-        );
         Ok(())
-    }
-
-    pub async fn sync_memory_links(&self, conn: &mut sqlx::SqliteConnection) -> Result<()> {
-        let links: Vec<(String, String)> = if self.validate().is_ok() {
-            self.memory_links
-                .iter()
-                .map(|(openid, qq)| (official_person_id(&self.app_id, openid), format!("p_{qq}")))
-                .collect()
-        } else {
-            vec![]
-        };
-        crate::memory::sync_platform_identity_links(conn, "qq", &links).await
     }
 }
 

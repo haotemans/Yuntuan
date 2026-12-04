@@ -244,24 +244,6 @@ pub async fn platforms(State(state): State<AppState>) -> ApiResult {
     Ok(Json(json!({"platforms":items})))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct IdentityBinding { source_pid:String, target_pid:String }
-
-/// Authenticated administrator confirmation. Never infer a pair from a nickname.
-pub async fn bind_identity(State(state):State<AppState>,Json(body):Json<IdentityBinding>)->ApiResult {
-    let mut conn=state.open_db().await.map_err(db_error)?;
-    let mut tx=sqlx::Connection::begin(&mut *conn).await.map_err(db_error)?;
-    let observed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_space_origins a JOIN memory_space_origins b ON a.space_id<>b.space_id WHERE a.person_id=?1 AND b.person_id=?2)")
-        .bind(&body.source_pid).bind(&body.target_pid).fetch_one(&mut *tx).await.map_err(db_error)?;
-    if !observed {return Err(error(StatusCode::CONFLICT,"两侧身份尚未同时出现，保留未绑定"))}
-    if !yuantuan_core::memory::spaces::bind_observed(&mut tx,&body.source_pid,&body.target_pid).await.map_err(db_error)? {return Err(error(StatusCode::CONFLICT,"两侧人物不存在"))}
-    sqlx::query("INSERT INTO memory_identity_links(source_pid,target_pid,platform) VALUES(?,?,'administrator-confirmed') ON CONFLICT(source_pid) DO UPDATE SET target_pid=excluded.target_pid,platform=excluded.platform")
-        .bind(&body.source_pid).bind(&body.target_pid).execute(&mut *tx).await.map_err(db_error)?;
-    sqlx::query("INSERT INTO events(kind,payload,ts) VALUES('MemoryIdentityConfirmed',?,unixepoch())").bind(json!({"source_pid":body.source_pid,"target_pid":body.target_pid,"actor":"webui","authorization_changed":false}).to_string()).execute(&mut *tx).await.map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
-    Ok(Json(json!({"ok":true,"future_channel_updates_shared":false,"authorization_changed":false})))
-}
 fn people_filtered(q: &MemQuery, count: bool) -> QueryBuilder<'static, Sqlite> {
     let sql = "WITH matched AS (SELECT d.directory_id,MAX(p.last_seen) AS last_seen FROM persons p
          JOIN memory_directory d ON d.person_id=p.person_id WHERE 1=1";

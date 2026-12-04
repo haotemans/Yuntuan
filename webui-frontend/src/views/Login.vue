@@ -68,7 +68,7 @@ async function doLogin() {
     const { data } = await axios.post('/api/auth/login', { password: pw.value })
     localStorage.setItem(TOKEN_KEY, data.token)
     reconnectWs(); ensureWs()
-    router.push({ name: 'dashboard' })
+    router.push({ name: 'chat' })
   } catch (e) {
     msg.value = e.response?.data?.error || '登录失败'
   } finally {

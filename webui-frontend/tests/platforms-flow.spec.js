@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 
-test('shows separate running platforms and saves QQ official credentials without changing OneBot', async ({page}) => {
+test('shows separate running platforms and saves QQ official credentials without cross-channel memory links', async ({page}) => {
   const napcat = {enabled:true,listen_addr:'127.0.0.1:6199',token:'***'}
-  let config = {napcat,qq_official:{enabled:false,app_id:'',app_secret:''}}
+  let config = {napcat,qq_official:{enabled:false,app_id:'',app_secret:'',memory_links:{member:'12345'}}}
   const writes = []
   await page.addInitScript(() => localStorage.setItem('yt_token','fixture'))
   await page.routeWebSocket('**/ws**', () => {})
@@ -39,15 +39,7 @@ test('shows separate running platforms and saves QQ official credentials without
   expect(writes).toEqual([{napcat,qq_official:{enabled:true,app_id:'123456',app_secret:'fixture-secret'}}])
   await expect(secret).toHaveValue('')
   await expect(secret).toHaveAttribute('placeholder','已设置，留空保留原值')
-  const links = official.getByRole('textbox',{name:'跨通道记忆关联'})
-  await links.fill('member = 12345\nmember = 67890')
-  await official.getByRole('button',{name:'保存配置',exact:true}).click()
-  await expect(official.getByRole('status')).toHaveText('同一个 OpenID 只能关联一次')
-  expect(writes).toHaveLength(1)
-  await links.fill('member = 12345')
-  await official.getByRole('button',{name:'保存配置',exact:true}).click()
-  await expect(official.getByRole('status')).toHaveText('已保存，重启云团后生效。')
-  expect(writes[1]).toEqual({napcat,qq_official:{enabled:true,app_id:'123456',app_secret:'***',memory_links:{member:'12345'}}})
+  await expect(official.getByRole('textbox',{name:'跨通道记忆关联'})).toHaveCount(0)
   await expect(official.getByText('未启用',{exact:true})).toBeVisible()
   expect(await page.locator('.platform-grid').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
 })

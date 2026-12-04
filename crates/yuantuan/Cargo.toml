@@ -12,6 +12,7 @@ yuantuan-plugin-nai-image = { path = "../../plugins/nai-image", optional = true 
 yuantuan-plugin-api = { path = "../plugin-api" }
 yuantuan-core = { path = "../core" }
 yuantuan-adapter-qq = { path = "../adapter-qq" }
+yuantuan-adapter-webchat = { path = "../adapter-webchat" }
 yuantuan-webui = { path = "../webui" }
 yuantuan-plugin-social-media = { path = "../../plugins/social-media", optional = true }
 tokio = { version = "1", features = ["full"] }

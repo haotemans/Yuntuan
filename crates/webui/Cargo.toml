@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 yuantuan-core = { path = "../core" }
+yuantuan-adapter-webchat = { path = "../adapter-webchat" }
 yuantuan-plugin-quark-drive = { path = "../../plugins/quark-drive" }
 yuantuan-mcp-http = { path = "../mcp-http" }
 axum = { version = "0.8", features = ["ws"] }
