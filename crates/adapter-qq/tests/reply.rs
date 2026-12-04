@@ -456,7 +456,7 @@ async fn poke_replies_in_group_and_private_without_creating_incoming_messages() 
         ]
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM events WHERE kind = 'QqPoked'")
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM events WHERE kind = 'Poked'")
             .fetch_one(&mut *conn)
             .await
             .unwrap(),

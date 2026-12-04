@@ -9,8 +9,8 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use yuantuan_adapter_webchat::{WebChat, MAX_TEXT_CHARS};
-use yuantuan_core::{llm::Role, platform};
+use yuantuan_adapter_webchat::{web_chat_session, WebChat, MAX_TEXT_CHARS, WEB_CHAT_ID};
+use yuantuan_core::llm::Role;
 
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 
@@ -31,7 +31,7 @@ fn server_error(e: impl std::fmt::Display) -> (StatusCode, Json<Value>) {
 }
 
 fn valid_chat_id(chat_id: &str) -> Result<(), (StatusCode, Json<Value>)> {
-    if platform::web_chat_session(chat_id).is_some() {
+    if web_chat_session(chat_id).is_some() {
         Ok(())
     } else {
         Err(error(StatusCode::BAD_REQUEST, "会话标识无效"))
@@ -122,7 +122,7 @@ pub async fn send(State(state): State<AppState>, Json(body): Json<SendBody>) -> 
 pub async fn status(State(state): State<AppState>) -> ApiResult {
     let Some(chat) = state.extras.web_chat.as_ref() else {
         return Ok(Json(json!({
-            "platform": platform::WEB_CHAT_ID,
+            "platform": WEB_CHAT_ID,
             "state": "disabled",
             "model_ready": false,
             "detail": "Web 聊天渠道未接入",

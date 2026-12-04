@@ -266,7 +266,8 @@ mod tests {
     #[tokio::test]
     async fn resume_dispatches_backlog_before_resumed_and_keeps_fresh_identify_gated() {
         use axum::extract::ws::Message;
-        use yuantuan_core::{db, event::{Event, EventBus}, platform::OfficialQqConfig};
+        use yuantuan_core::{db, event::{Event, EventBus}};
+        use crate::platform::OfficialQqConfig;
         let root = std::env::temp_dir().join(format!("qq-resume-replay-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("test.db");
@@ -383,7 +384,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let adapter = OfficialQq::new(
-            yuantuan_core::platform::OfficialQqConfig {
+            crate::platform::OfficialQqConfig {
                 enabled: true,
                 app_id: "123".into(),
                 app_secret: "secret".into(),

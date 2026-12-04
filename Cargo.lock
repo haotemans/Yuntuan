@@ -3111,6 +3111,7 @@ dependencies = [
  "toml",
  "tower-http",
  "tracing",
+ "yuantuan-adapter-qq",
  "yuantuan-adapter-webchat",
  "yuantuan-core",
  "yuantuan-mcp-http",

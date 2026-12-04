@@ -8,10 +8,12 @@ async fn task_outbox_delivers_once_and_cancelled_revision_never_sends() {
 
 #[tokio::test]
 async fn official_task_outbox_uses_original_platform_and_opaque_receipt() {
+    // 渠道前缀由适配器登记；核心只按注册表判定归属。
+    crate::platform::register("qq-official_", "qq_official");
     verify_task_outbox(
         "qq-official_group_123_room",
         "qq-official_user_123_member",
-        Some(crate::platform::QQ_OFFICIAL_ID),
+        Some("qq_official"),
     )
     .await;
 }
@@ -147,6 +149,7 @@ async fn schema_validator_rejects_invalid_arguments_before_external_call() {
 
 #[tokio::test]
 async fn official_generated_image_uses_opaque_receipt_for_retention_and_never_forwards(){
+    crate::platform::register("qq-official_", "qq_official");
     for confirmed in [true,false] {
         let root=std::env::temp_dir().join(format!("yt-official-image-{}",rand::random::<u64>()));std::fs::create_dir_all(root.join("plugins/nai-image/artifacts")).unwrap();
         let db=root.join("test.db");let mut c=crate::db::connect(&db).await.unwrap();crate::db::migrate(&mut c).await.unwrap();
@@ -155,7 +158,7 @@ async fn official_generated_image_uses_opaque_receipt_for_retention_and_never_fo
         let bus=EventBus::default();let mut rx=bus.subscribe();
         let send:SendFn=Arc::new(move|request|{
             calls.fetch_add(1,Ordering::SeqCst);assert_eq!(request.operation,SendOperation::Message);
-            assert_eq!(request.platform_reply.as_ref().unwrap().platform,crate::platform::QQ_OFFICIAL_ID);
+            assert_eq!(request.platform_reply.as_ref().unwrap().platform,"qq_official");
             assert_eq!(request.segments[0]["type"],"image");assert_eq!(request.segments[1]["data"]["text"],"生图结果");
             Box::pin(async move{Ok(if confirmed{json!({"platform_message_id":"opaque-image!"})}else{json!({})})})
         });

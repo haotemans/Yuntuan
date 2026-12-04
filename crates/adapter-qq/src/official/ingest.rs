@@ -1,10 +1,10 @@
 use super::OfficialQq;
+use crate::platform::{official_person_id, valid_openid, QQ_OFFICIAL_ID, QQ_OFFICIAL_PREFIX};
 use anyhow::Result;
 use serde_json::{json, Value};
 use yuantuan_core::{
     db::{self, SqliteExt},
     event::{Event, MessageReceivedPayload},
-    platform::{official_person_id, valid_openid, QQ_OFFICIAL_ID, QQ_OFFICIAL_PREFIX},
 };
 
 fn image_url(attachment: &Value) -> Option<String> {
@@ -82,8 +82,30 @@ fn official_avatar_accepts_only_https_tencent_media_hosts() {
     assert_eq!(avatar_url(&json!({"avatar":"//thirdqq.qlogo.cn/a"})).as_deref(), Some("https://thirdqq.qlogo.cn/a"));
 }
 
+/// 群管理员在机器人资料页开启/关闭「接收所有消息」通知：只更新渠道状态说明，不入库消息。
+fn group_receive_toggle(adapter: &OfficialQq, event: &str, data: &Value) -> Result<()> {
+    let Some(group) = data["group_openid"]
+        .as_str()
+        .filter(|id| valid_openid(id))
+    else {
+        ignored(event, "invalid_group_openid");
+        return Ok(());
+    };
+    let enabled = event == "GROUP_MSG_RECEIVE";
+    tracing::info!(event, group_openid = group, enabled, "QQ 官方群消息接收开关变更");
+    adapter.set_detail(Some(if enabled {
+        format!("群 {group} 已开启全量消息接收")
+    } else {
+        format!("群 {group} 已关闭全量消息接收")
+    }));
+    Ok(())
+}
+
 pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> Result<()> {
     let (kind, sender, recipient) = match event {
+        "GROUP_MSG_RECEIVE" | "GROUP_MSG_REJECT" => {
+            return group_receive_toggle(adapter, event, data);
+        }
         "GROUP_AT_MESSAGE_CREATE" | "GROUP_MESSAGE_CREATE" => (
             "group",
             author_openid(&data["author"], "member_openid"),

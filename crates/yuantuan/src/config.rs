@@ -9,7 +9,7 @@ use std::path::Path;
 pub struct Config {
     pub data: DataConfig,
     pub napcat: NapcatConfig,
-    pub qq_official: yuantuan_core::platform::OfficialQqConfig,
+    pub qq_official: yuantuan_adapter_qq::OfficialQqConfig,
     pub webui: WebuiConfig,
     pub prefilter: PrefilterSection,
     pub consolidation: ConsolidationSection,

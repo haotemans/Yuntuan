@@ -12,7 +12,6 @@ use yuantuan_core::{
     event::EventBus,
     llm::LlmGateway,
     memory::{self, processing},
-    platform::OfficialQqConfig,
 };
 
 fn temp() -> PathBuf {
@@ -46,14 +45,6 @@ async fn channels_never_share_evidenced_group_memory() {
     ).await.unwrap();
     let person = "qq-official_user_123_member";
     assert!(memory::semantic::current(&mut conn,"person",person,"official-room","group",4,4).await.unwrap().iter().all(|m| m["content"] != "Rust"));
-    // 废弃的跨渠道关联字段仍可解析，但不再产生任何绑定。
-    OfficialQqConfig {
-        app_id: "123".into(),
-        memory_links: [("member".into(), "42".into())].into(),
-        ..Default::default()
-    }
-    .validate()
-    .unwrap();
     let other_scope = processing::Scope::conversation("official-room", "group");
     let batch = processing::claim(&mut conn, other_scope.clone(), 0, 4).await.unwrap().unwrap();
     assert!(processing::fact(&mut conn,&batch,"person",person,"使用 Python",2,"我用 Python").await.unwrap());

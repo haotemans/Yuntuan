@@ -307,9 +307,13 @@ fn poke_event(v: &Value, self_qq: u64) -> Option<Event> {
     {
         return None;
     }
-    Some(Event::QqPoked {
-        sender_qq,
-        group_id,
+    Some(Event::Poked {
+        chat_id: match group_id {
+            Some(id) => id.to_string(),
+            None => format!("dm_{sender_qq}"),
+        },
+        chat_type: if group_id.is_some() { "group" } else { "private" }.into(),
+        sender_pid: format!("p_{sender_qq}"),
     })
 }
 
@@ -469,7 +473,7 @@ struct OneBotGateway {
 #[async_trait::async_trait]
 impl yuantuan_plugin_api::ProtocolGateway for OneBotGateway {
     fn protocol_id(&self) -> &'static str {
-        yuantuan_core::platform::ONEBOT_ID
+        crate::platform::ONEBOT_ID
     }
 
     fn account_id(&self) -> Option<String> {

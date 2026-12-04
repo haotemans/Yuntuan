@@ -1,93 +1,39 @@
-use anyhow::{ensure, Result};
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+//! 渠道注册表：核心层不包含任何具体渠道的名字、配置或标识。
+//! 适配器在构造时登记「chat_id 前缀 → 渠道标识」，核心只按前缀判定会话归属。
 
-pub const ONEBOT_ID: &str = "onebot";
-pub const QQ_OFFICIAL_ID: &str = "qq_official";
-pub const QQ_OFFICIAL_PREFIX: &str = "qq-official_";
-pub const WEB_CHAT_ID: &str = "web_chat";
-pub const WEB_CHAT_PREFIX: &str = "web-chat_";
-/// Web 聊天渠道的会话 ID 前缀：`web-chat_private_<session>`。
-pub const WEB_CHAT_CHAT_PREFIX: &str = "web-chat_private_";
+use serde::Serialize;
+use std::sync::Mutex;
 
-/// 渠道归属只由 chat_id 前缀决定；无前缀即 OneBot。
+static PREFIXES: Mutex<Vec<(&'static str, &'static str)>> = Mutex::new(Vec::new());
+
+/// 登记一个渠道前缀。同一前缀重复登记以最后一次为准；前缀须非空。
+pub fn register(prefix: &'static str, platform: &'static str) {
+    if prefix.is_empty() || platform.is_empty() {
+        return;
+    }
+    let mut guard = PREFIXES.lock().unwrap_or_else(|e| e.into_inner());
+    guard.retain(|(known, _)| *known != prefix);
+    guard.push((prefix, platform));
+}
+
+/// 会话所属渠道：按最长已登记前缀匹配；未命中即「无前缀会话」，由默认路由处理。
 pub fn chat_platform(id: &str) -> Option<&'static str> {
-    if id.starts_with(QQ_OFFICIAL_PREFIX) {
-        Some(QQ_OFFICIAL_ID)
-    } else if id.starts_with(WEB_CHAT_PREFIX) {
-        Some(WEB_CHAT_ID)
-    } else {
-        None
-    }
+    let guard = PREFIXES.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .iter()
+        .filter(|(prefix, _)| id.starts_with(prefix))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map(|(_, platform)| *platform)
 }
 
-pub fn web_chat_chat_id(session: &str) -> String {
-    format!("{WEB_CHAT_CHAT_PREFIX}{session}")
-}
-
-pub fn web_chat_session(chat_id: &str) -> Option<&str> {
-    chat_id
-        .strip_prefix(WEB_CHAT_CHAT_PREFIX)
-        .filter(|session| valid_session_id(session))
-}
-
-/// 会话标识：小写十六进制或短横线，1..=32 字节。
-pub fn valid_session_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 32
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
-pub fn valid_openid(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-}
-
-pub fn official_person_id(app_id: &str, openid: &str) -> String {
-    format!("{QQ_OFFICIAL_PREFIX}user_{app_id}_{openid}")
-}
-
-#[derive(Clone, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct OfficialQqConfig {
-    pub enabled: bool,
-    pub app_id: String,
-    pub app_secret: String,
-    /// 已废弃：跨渠道记忆关联不再支持。仅为兼容既有 config.toml 解析，值被忽略。
-    pub memory_links: BTreeMap<String, String>,
-}
-
-impl std::fmt::Debug for OfficialQqConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("OfficialQqConfig")
-            .field("enabled", &self.enabled)
-            .field("app_id", &self.app_id)
-            .finish_non_exhaustive()
-    }
-}
-
-impl OfficialQqConfig {
-    pub fn validate(&self) -> Result<()> {
-        ensure!(
-            (!self.enabled || !self.app_id.is_empty())
-                && self.app_id.len() <= 32
-                && self.app_id.bytes().all(|b| b.is_ascii_digit()),
-            "QQ 官方机器人 AppID 应为数字"
-        );
-        ensure!(
-            (!self.enabled || !self.app_secret.is_empty())
-                && self.app_secret.len() <= 256
-                && self.app_secret.bytes().all(|b| b.is_ascii_graphic())
-                && self.app_secret != "***",
-            "请填写有效的 QQ 官方机器人 AppSecret"
-        );
-        Ok(())
-    }
+/// 当前已登记的渠道前缀（诊断与测试用）。
+pub fn registered() -> Vec<(&'static str, &'static str)> {
+    PREFIXES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .copied()
+        .collect()
 }
 
 #[derive(Clone, Serialize)]
@@ -96,4 +42,24 @@ pub struct PlatformStatus {
     pub state: &'static str,
     pub account: Option<String>,
     pub detail: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefixes_resolve_by_longest_match_and_ignore_unknown_chats() {
+        register("unit-a_", "unit_a");
+        register("unit-a_deep_", "unit_a_deep");
+        assert_eq!(chat_platform("unit-a_room"), Some("unit_a"));
+        assert_eq!(chat_platform("unit-a_deep_room"), Some("unit_a_deep"));
+        assert_eq!(chat_platform("plain-room"), None);
+        // 重新登记同一前缀以最后一次为准。
+        register("unit-a_", "unit_a_v2");
+        assert_eq!(chat_platform("unit-a_room"), Some("unit_a_v2"));
+        assert!(registered().iter().any(|(prefix, _)| *prefix == "unit-a_"));
+        register("", "ignored");
+        assert_eq!(chat_platform(""), None);
+    }
 }

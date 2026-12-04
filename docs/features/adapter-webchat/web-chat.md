@@ -4,7 +4,7 @@
 
 ## 当前契约
 
-`yuantuan-adapter-webchat` 是与 OneBot、QQ 官方机器人并列的第三个渠道适配器，核心层只看到 `web-chat_private_<session>` 这种带前缀的 `chat_id` 与 `web-chat_user_admin` 人物标识，不含任何 QQ 标识。渠道不实现判断、记忆或分泡逻辑：用户发言落 `messages` 并发布 `MessageReceived`，机器人回复仍由[回复引擎](../core/replies.md)分泡后经本渠道的发送出口返回。
+`yuantuan-adapter-webchat` 是与 OneBot、QQ 官方机器人并列的第三个渠道适配器，核心层只看到 `web-chat_private_<session>` 这种带前缀的 `chat_id` 与 `web-chat_user_admin` 人物标识，不含任何 QQ 标识。渠道标识 `web_chat`、前缀 `web-chat_` 与会话 ID 工具都由本适配器持有，`WebChat::new` 向核心渠道注册表登记前缀；核心层不内置任何渠道常量。渠道不实现判断、记忆或分泡逻辑：用户发言落 `messages` 并发布 `MessageReceived`，机器人回复仍由[回复引擎](../core/replies.md)分泡后经本渠道的发送出口返回。
 
 - 会话：`web_chat_sessions(chat_id,title,created_at,updated_at)` 登记标题与时间；会话 ID 为 16 位小写十六进制，标题为空时用首条用户消息前 40 字补齐。
 - 记忆与关系：每条会话在消息事务内调用 `memory::spaces::register_source(&mut tx, "web_chat", chat_id, "private", "web-chat_user_admin")`，因此记忆、画像、关系网都落在独立的 `web_chat` 空间，与 OneBot / QQ 官方互不可见。
