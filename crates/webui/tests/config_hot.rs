@@ -87,7 +87,22 @@ async fn start() -> Rig {
     .unwrap();
 
     // 句柄注册表空（启动时 enabled=false），POST 后应被填上
-    let extras = Extras::for_test(cfg_path, dir.join("providers.toml"));
+    let mut extras = Extras::for_test(cfg_path, dir.join("providers.toml"));
+    // 与装配层一致：QQ 渠道的校验与重启提示由适配器注入。
+    extras.config_validators.push(std::sync::Arc::new(
+        |new: &Value, old: &Value, restart: &mut Vec<String>| {
+            if let Some(section) = new.get("qq_official") {
+                let config: yuantuan_adapter_qq::OfficialQqConfig =
+                    serde_json::from_value(section.clone())
+                        .map_err(|_| "QQ 官方机器人配置格式错误".to_string())?;
+                config.validate().map_err(|error| error.to_string())?;
+            }
+            if new.get("qq_official") != old.get("qq_official") {
+                restart.push("qq_official（重启云团后生效）".into());
+            }
+            Ok(())
+        },
+    ));
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

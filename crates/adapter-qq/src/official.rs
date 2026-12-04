@@ -15,9 +15,11 @@ use tokio::sync::Mutex;
 use yuantuan_core::{
     db,
     event::EventBus,
-    platform::{valid_openid, OfficialQqConfig, PlatformStatus, QQ_OFFICIAL_ID},
+    platform::PlatformStatus,
     reply_engine::{ChatType, DeliveryUnconfirmed, SendOperation, SendRequest},
 };
+
+use crate::platform::{valid_openid, OfficialQqConfig, QQ_OFFICIAL_ID, QQ_OFFICIAL_PREFIX};
 
 const TOKEN_URL: &str = "https://api.bot.qq.com/app/getAppAccessToken";
 const API_ROOT: &str = "https://api.bot.qq.com";
@@ -45,6 +47,8 @@ struct Token {
 impl OfficialQq {
     pub fn new(cfg: OfficialQqConfig, db_path: PathBuf, bus: EventBus) -> Result<Self> {
         cfg.validate()?;
+        // 渠道归属由适配器登记，核心层不再内置任何渠道前缀。
+        yuantuan_core::platform::register(QQ_OFFICIAL_PREFIX, QQ_OFFICIAL_ID);
         let http = Client::builder()
             .timeout(Duration::from_secs(12))
             .redirect(reqwest::redirect::Policy::none())
@@ -73,6 +77,11 @@ impl OfficialQq {
 
     pub fn status(&self) -> PlatformStatus {
         self.0.status.read().unwrap().clone()
+    }
+
+    /// 仅更新状态说明（如群消息接收开关），不改变连接状态。
+    pub fn set_detail(&self, detail: Option<String>) {
+        self.0.status.write().unwrap().detail = detail;
     }
 
     fn set_status(&self, state: &'static str, detail: Option<String>) {

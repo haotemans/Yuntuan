@@ -11,6 +11,14 @@ pub const SESSION_TTL: Duration = Duration::from_secs(24 * 3600);
 pub type ConfigHotApplyHook =
     Arc<dyn Fn(&toml::Value, &mut Vec<String>, &mut Vec<String>) + Send + Sync>;
 
+/// 渠道相关的配置校验与重启提示：由装配层注入，WebUI 不依赖任何具体渠道类型。
+/// 参数为（待写回配置、原磁盘配置、需重启提示列表），返回错误信息即拒绝写入。
+pub type ConfigValidator = Arc<
+    dyn Fn(&serde_json::Value, &serde_json::Value, &mut Vec<String>) -> Result<(), String>
+        + Send
+        + Sync,
+>;
+
 /// 装配层注入（main 组装；测试自行构造）
 #[derive(Clone)]
 pub struct Extras {
@@ -42,6 +50,8 @@ pub struct Extras {
     pub avatar_resolver: Option<yuantuan_core::memory::AvatarResolver>,
     /// 平台或外围适配器注册的配置热应用钩子
     pub config_hooks: Vec<ConfigHotApplyHook>,
+    /// 平台或外围适配器注册的配置校验器（含需重启提示）
+    pub config_validators: Vec<ConfigValidator>,
     /// 备份配置共享槽（面板写回后热应用，每日调度器每轮循环 read）
     pub backup_cfg: yuantuan_core::backup::SharedBackupCfg,
     /// 工具注册表（Plugins 面板列出哪些插件被实际加载）
@@ -87,6 +97,7 @@ impl Extras {
             platform_status: Arc::new(Vec::new),
             avatar_resolver: None,
             config_hooks: Vec::new(),
+            config_validators: Vec::new(),
             backup_cfg: yuantuan_core::backup::shared_backup_cfg(),
             tools_registry: yuantuan_core::tools::Registry::new(),
             skill_registry: yuantuan_core::skills::SkillRegistry::new(),

@@ -99,9 +99,11 @@ pub struct TaskLifecyclePayload {
 #[serde(tag = "kind")]
 pub enum Event {
     MembershipRequestReceived { request_id: i64, chat_id: String },
-    QqPoked {
-        sender_qq: u64,
-        group_id: Option<u64>,
+    /// 渠道无关的「被戳/被拍」通知：路由与人物标识由适配器给出。
+    Poked {
+        chat_id: String,
+        chat_type: String,
+        sender_pid: String,
     },
     MessageReceived(MessageReceivedPayload),
     MessageSent,
@@ -132,7 +134,7 @@ impl Event {
     pub fn kind(&self) -> &'static str {
         match self {
             Event::MembershipRequestReceived { .. } => "MembershipRequestReceived",
-            Event::QqPoked { .. } => "QqPoked",
+            Event::Poked { .. } => "Poked",
             Event::MessageReceived(_) => "MessageReceived",
             Event::MessageSent => "MessageSent",
             Event::BubbleSent(_) => "BubbleSent",

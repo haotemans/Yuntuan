@@ -105,6 +105,6 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 
 `Extras` 新增可选 `avatar_resolver` 槽位，由平台适配器注入头像 URL 解析器供记忆库接口使用，避免 WebUI 状态与具体平台硬绑定。
 
-受管理员认证保护的 `GET /api/memories/platforms` 返回各接入平台（`onebot`、`qq_official`、`web_chat`）的人物、记忆、摘要与图谱节点/关系计数；`/memories` 与 `/relations` 入口路由通过共享 `PlatformHub.vue` 先展示按平台隔离的概览卡片，再进入对应的 `:platform` 详情页。[`state.rs`](../../../crates/webui/src/state.rs) 以通用 `config_hooks` 替代原 `napcat_token_slot`，并新增可选 `web_chat` 渠道槽位；[`events_api.rs`](../../../crates/webui/src/events_api.rs) 同步按 `memory_aliases` 排除 `self` 别名消息（V27 起该视图为渠道原生、无跨渠道别名），[`ws.rs`](../../../crates/webui/src/ws.rs) 在完成 WebSocket 升级握手前订阅 `EventBus`，消除握手刚结束时丢失紧随配置/状态事件的竞态。
+受管理员认证保护的 `GET /api/memories/platforms` 返回各接入平台（`onebot`、`qq_official`、`web_chat`）的人物、记忆、摘要与图谱节点/关系计数；`/memories` 与 `/relations` 入口路由通过共享 `PlatformHub.vue` 先展示按平台隔离的概览卡片，再进入对应的 `:platform` 详情页。[`state.rs`](../../../crates/webui/src/state.rs) 以通用 `config_hooks` 替代原 `napcat_token_slot`，新增可选 `web_chat` 渠道槽位与注入式 `config_validators`（渠道配置校验与重启提示由装配层提供，WebUI 不依赖任何渠道类型）；[`events_api.rs`](../../../crates/webui/src/events_api.rs) 同步按 `memory_aliases` 排除 `self` 别名消息（V27 起该视图为渠道原生、无跨渠道别名），[`ws.rs`](../../../crates/webui/src/ws.rs) 在完成 WebSocket 升级握手前订阅 `EventBus`，消除握手刚结束时丢失紧随配置/状态事件的竞态。
 
 前端外壳统一了聊天与管理页面：默认路由 `/` 进入聊天界面 `/chat`，原仪表盘保留在 `/dashboard`；左侧主导航按「对话 / 数据 / 接入 / 系统」分组，聊天视图额外包含会话列表与可折叠上下文面板，管理视图复用同一套设计 token 与组件。

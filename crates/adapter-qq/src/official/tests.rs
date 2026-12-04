@@ -445,6 +445,80 @@ async fn rejected_replies_are_retried_once_but_uncertain_delivery_is_not() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[tokio::test]
+async fn group_receive_toggle_updates_status_detail_without_ingesting_messages() {
+    let root = std::env::temp_dir().join(format!("yt-official-toggle-{}", rand_suffix()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("test.db");
+    let mut c = db::connect(&path).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    let adapter = OfficialQq::new(
+        OfficialQqConfig {
+            enabled: true,
+            app_id: "123".into(),
+            app_secret: "fixture-secret".into(),
+            ..Default::default()
+        },
+        path.clone(),
+        EventBus::default(),
+    )
+    .unwrap();
+    ingest::accept(
+        &adapter,
+        "GROUP_MSG_RECEIVE",
+        &json!({"timestamp":1,"group_openid":"room"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(adapter.status().state, "connecting");
+    assert!(adapter.status().detail.unwrap().contains("已开启"));
+    ingest::accept(
+        &adapter,
+        "GROUP_MSG_REJECT",
+        &json!({"timestamp":2,"group_openid":"room"}),
+    )
+    .await
+    .unwrap();
+    assert!(adapter.status().detail.unwrap().contains("已关闭"));
+    // 机器人加入/移出群聊同样只更新状态说明。
+    ingest::accept(
+        &adapter,
+        "GROUP_ADD_ROBOT",
+        &json!({"timestamp":4,"group_openid":"room","op_member_openid":"admin"}),
+    )
+    .await
+    .unwrap();
+    assert!(adapter.status().detail.unwrap().contains("已加入群"));
+    ingest::accept(
+        &adapter,
+        "GROUP_DEL_ROBOT",
+        &json!({"timestamp":5,"group_openid":"room"}),
+    )
+    .await
+    .unwrap();
+    assert!(adapter.status().detail.unwrap().contains("已移出群"));
+    // 无效群标识不改变状态，也不入库消息。
+    ingest::accept(
+        &adapter,
+        "GROUP_MSG_RECEIVE",
+        &json!({"timestamp":3,"group_openid":"bad id"}),
+    )
+    .await
+    .unwrap();
+    assert!(adapter.status().detail.unwrap().contains("已移出群"));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM messages")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap(),
+        0
+    );
+    let database = c.database();
+    drop(c);
+    database.close().await;
+    let _ = std::fs::remove_dir_all(root);
+}
+
 fn rand_suffix()->String{format!("{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())}
 
 #[tokio::test]

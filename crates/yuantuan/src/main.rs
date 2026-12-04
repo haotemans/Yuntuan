@@ -11,10 +11,7 @@ include!(concat!(env!("OUT_DIR"), "/plugins.rs"));
 use anyhow::Result;
 use std::sync::{Arc, RwLock};
 use tracing::{info, warn};
-use yuantuan_core::{
-    platform::{PlatformStatus, ONEBOT_ID, QQ_OFFICIAL_ID, WEB_CHAT_ID},
-    reply_engine::SendFn,
-};
+use yuantuan_core::{platform::PlatformStatus, reply_engine::SendFn};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -181,13 +178,19 @@ async fn main() -> Result<()> {
     let web_chat = yuantuan_adapter_webchat::WebChat::new(db_path.clone(), bus.clone());
     let mut transports = std::collections::HashMap::<&str, SendFn>::new();
     if let Some(handle) = &adapter {
-        transports.insert(ONEBOT_ID, yuantuan_adapter_qq::send_fn(handle.clone()));
+        transports.insert(
+            yuantuan_adapter_qq::ONEBOT_ID,
+            yuantuan_adapter_qq::send_fn(handle.clone()),
+        );
     }
-    transports.insert(WEB_CHAT_ID, web_chat.send_fn());
+    transports.insert(
+        yuantuan_adapter_webchat::WEB_CHAT_ID,
+        web_chat.send_fn(),
+    );
     if let Some(handle) = &official {
         let handle = handle.clone();
         transports.insert(
-            QQ_OFFICIAL_ID,
+            yuantuan_adapter_qq::QQ_OFFICIAL_ID,
             Arc::new(move |request| {
                 let handle = handle.clone();
                 Box::pin(async move { handle.send(request).await })
@@ -198,7 +201,7 @@ async fn main() -> Result<()> {
         let id = request
             .platform_reply
             .as_ref()
-            .map_or(ONEBOT_ID, |route| route.platform);
+            .map_or(yuantuan_adapter_qq::ONEBOT_ID, |route| route.platform);
         let transport = transports.get(id).cloned();
         Box::pin(async move {
             transport.ok_or_else(|| anyhow::anyhow!("消息平台 {id} 未接入"))?(request).await
@@ -531,7 +534,7 @@ async fn main() -> Result<()> {
                 };
                 vec![
                     PlatformStatus {
-                        id: ONEBOT_ID,
+                        id: yuantuan_adapter_qq::ONEBOT_ID,
                         state: onebot_state,
                         account: onebot
                             .as_ref()
@@ -544,7 +547,7 @@ async fn main() -> Result<()> {
                         .as_ref()
                         .map(|h| h.status())
                         .unwrap_or_else(|| PlatformStatus {
-                            id: QQ_OFFICIAL_ID,
+                            id: yuantuan_adapter_qq::QQ_OFFICIAL_ID,
                             state: "error",
                             account: None,
                             detail: official_error.clone(),
@@ -555,6 +558,22 @@ async fn main() -> Result<()> {
         },
         backup_cfg: backup_cfg_slot.clone(),
         avatar_resolver: Some(yuantuan_adapter_qq::avatar_resolver()),
+        config_validators: vec![Arc::new(
+            |new: &serde_json::Value,
+             old: &serde_json::Value,
+             restart: &mut Vec<String>| {
+                if let Some(section) = new.get("qq_official") {
+                    let config: yuantuan_adapter_qq::OfficialQqConfig =
+                        serde_json::from_value(section.clone())
+                            .map_err(|_| "QQ 官方机器人配置格式错误".to_string())?;
+                    config.validate().map_err(|error| error.to_string())?;
+                }
+                if new.get("qq_official") != old.get("qq_official") {
+                    restart.push("qq_official（重启云团后生效）".into());
+                }
+                Ok(())
+            },
+        )],
         sandbox: cfg.sandbox.clone(),
         account_owner: cfg.security.super_admin_qq,
         management:Some(management),

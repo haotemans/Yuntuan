@@ -6,10 +6,12 @@ mod client;
 mod ingest;
 mod moderation;
 pub mod official;
+mod platform;
 mod qzone;
 mod server;
 pub use moderation::moderation_service;
 pub use official::official_gateway;
+pub use platform::{official_person_id, valid_openid, OfficialQqConfig, ONEBOT_ID, QQ_OFFICIAL_ID};
 pub use qzone::qzone_service;
 
 pub use client::{

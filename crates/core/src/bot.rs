@@ -173,8 +173,8 @@ fn spawn_pipeline_with_period(deps: PipelineDeps, period: std::time::Duration) -
                         // Ordinary messages were persisted by ingest. No timer
                         // reset, model request, or processed flag on arrival.
                     }
-                    Ok(Event::QqPoked { sender_qq, group_id }) => {
-                        enqueue_poke_reply(&deps, &mut recent_pokes, sender_qq, group_id);
+                    Ok(Event::Poked { chat_id, chat_type, sender_pid }) => {
+                        enqueue_poke_reply(&deps, &mut recent_pokes, chat_id, chat_type, sender_pid);
                     }
                     Ok(_) => {},
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => warn!(skipped=n,"消息事件滞后，将由 SQLite 增量补读"),
@@ -228,18 +228,17 @@ fn spawn_pipeline_with_period(deps: PipelineDeps, period: std::time::Duration) -
 fn enqueue_poke_reply(
     deps: &PipelineDeps,
     recent_pokes: &mut HashMap<String, Instant>,
-    sender_qq: u64,
-    group_id: Option<u64>,
+    chat_id: String,
+    chat_type: String,
+    sender_pid: String,
 ) {
     const COOLDOWN: Duration = Duration::from_secs(10);
     let Some(engine) = &deps.reply else { return };
-    let (chat_type, chat_id, target) = match group_id {
-        Some(id) => (reply_engine::ChatType::Group, id.to_string(), id),
-        None => (
-            reply_engine::ChatType::Private,
-            format!("dm_{sender_qq}"),
-            sender_qq,
-        ),
+    // 路由完全由适配器给出的会话与人物标识决定，核心不构造任何渠道特有的 ID。
+    let Ok((kind, target, mention_qq)) =
+        reply_engine::route_conversation(&chat_type, &chat_id, &sender_pid)
+    else {
+        return;
     };
     let now = Instant::now();
     recent_pokes.retain(|_, last| now.duration_since(*last) < COOLDOWN);
@@ -251,11 +250,11 @@ fn enqueue_poke_reply(
     engine.enqueue(reply_engine::ReplyJob {
         freshness: None,
         chat_id,
-        chat_type,
+        chat_type: kind,
         target,
         anchor_msg_id: 0,
-        mention: group_id.is_some(),
-        mention_qq: group_id.map(|_| sender_qq),
+        mention: chat_type == "group",
+        mention_qq,
         kind: reply_engine::JobKind::Bubbles(vec![reply_engine::Bubble {
             text: "在呢。".into(),
             at: false,

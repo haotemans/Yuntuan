@@ -14,9 +14,35 @@ use yuantuan_core::{
     db::{self, params, SqliteExt},
     event::{Event, EventBus, MessageReceivedPayload},
     memory::spaces,
-    platform::{self, PlatformStatus, WEB_CHAT_ID},
+    platform::PlatformStatus,
     reply_engine::{SendFn, SendOperation, SendRequest},
 };
+
+/// 本渠道标识（由本适配器登记到核心渠道注册表）。
+pub const WEB_CHAT_ID: &str = "web_chat";
+/// 本渠道会话/人物标识前缀。
+pub const WEB_CHAT_PREFIX: &str = "web-chat_";
+/// 会话 chat_id 前缀：`web-chat_private_<session>`。
+pub const WEB_CHAT_CHAT_PREFIX: &str = "web-chat_private_";
+
+pub fn web_chat_chat_id(session: &str) -> String {
+    format!("{WEB_CHAT_CHAT_PREFIX}{session}")
+}
+
+pub fn web_chat_session(chat_id: &str) -> Option<&str> {
+    chat_id
+        .strip_prefix(WEB_CHAT_CHAT_PREFIX)
+        .filter(|session| valid_session_id(session))
+}
+
+/// 会话标识：小写十六进制或短横线，1..=32 字节。
+pub fn valid_session_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
 
 /// 单条用户输入上限（字符）。
 pub const MAX_TEXT_CHARS: usize = 4000;
@@ -59,6 +85,8 @@ fn normalize_title(title: Option<&str>) -> Result<String> {
 
 impl WebChat {
     pub fn new(db_path: PathBuf, bus: EventBus) -> Self {
+        // 渠道归属由适配器登记，核心层不再内置任何渠道前缀。
+        yuantuan_core::platform::register(WEB_CHAT_PREFIX, WEB_CHAT_ID);
         Self(Arc::new(Inner {
             db_path,
             bus,
@@ -83,7 +111,7 @@ impl WebChat {
     pub async fn create_session(&self, title: Option<&str>) -> Result<Value> {
         let title = normalize_title(title)?;
         let session: String = format!("{:016x}", rand::random::<u64>());
-        let chat_id = platform::web_chat_chat_id(&session);
+        let chat_id = web_chat_chat_id(&session);
         let ts = now_secs();
         let mut conn = db::connect(&self.0.db_path).await?;
         conn.execute(
@@ -96,7 +124,7 @@ impl WebChat {
 
     /// 会话是否已登记（用于 HTTP 层区分 404 与 500）。
     pub async fn session_exists(&self, chat_id: &str) -> Result<bool> {
-        if platform::web_chat_session(chat_id).is_none() {
+        if web_chat_session(chat_id).is_none() {
             return Ok(false);
         }
         let mut conn = db::connect(&self.0.db_path).await?;
@@ -137,10 +165,7 @@ impl WebChat {
 
     /// 增量读取会话消息（`after_id` 之后），机器人回复由回复引擎落库为 sender_pid='self'。
     pub async fn messages(&self, chat_id: &str, after_id: i64, limit: i64) -> Result<Vec<Value>> {
-        ensure!(
-            platform::web_chat_session(chat_id).is_some(),
-            "会话标识无效"
-        );
+        ensure!(web_chat_session(chat_id).is_some(), "会话标识无效");
         let limit = limit.clamp(1, 200);
         let mut conn = db::connect(&self.0.db_path).await?;
         let rows = sqlx::query(
@@ -177,7 +202,7 @@ impl WebChat {
     /// 用户发言：登记原生记忆空间路由 → 落 messages → 发布 MessageReceived。
     pub async fn send_user_message(&self, chat_id: &str, text: &str) -> Result<i64> {
         ensure!(
-            platform::web_chat_session(chat_id).is_some(),
+            web_chat_session(chat_id).is_some(),
             "会话标识无效"
         );
         let text = normalize_text(text)?;
@@ -246,7 +271,7 @@ impl WebChat {
             "Web 聊天仅支持普通消息"
         );
         ensure!(
-            platform::web_chat_session(&route.chat_id).is_some(),
+            web_chat_session(&route.chat_id).is_some(),
             "会话标识无效"
         );
         let mut text = String::new();
@@ -282,7 +307,6 @@ impl WebChat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use yuantuan_core::platform::QQ_OFFICIAL_ID;
     use yuantuan_core::reply_engine::{ChatType, PlatformReply};
 
     async fn fixture() -> (WebChat, EventBus, std::path::PathBuf) {
@@ -308,7 +332,7 @@ mod tests {
         let mut rx = bus.subscribe();
         let session = chat.create_session(None).await.unwrap();
         let chat_id = session["chat_id"].as_str().unwrap().to_owned();
-        assert!(platform::web_chat_session(&chat_id).is_some());
+        assert!(web_chat_session(&chat_id).is_some());
         let msg_id = chat.send_user_message(&chat_id, "  你好云团  ").await.unwrap();
         let event = rx.recv().await.unwrap();
         let Event::MessageReceived(payload) = event else {
@@ -425,7 +449,7 @@ mod tests {
         assert_eq!(receipt["delivered"], true);
         assert_eq!(receipt["chat_id"], chat_id);
         assert!(chat
-            .send(request(QQ_OFFICIAL_ID, SendOperation::Message))
+            .send(request("qq_official", SendOperation::Message))
             .await
             .is_err());
         assert!(chat
