@@ -67,6 +67,10 @@
             <img v-if="message.sender === 'bot'" :src="mascot" class="chat-avatar" alt="" />
             <div class="chat-bubble">
               <div class="chat-text">{{ message.text }}</div>
+              <div v-if="(message.images || []).length" class="chat-images">
+                <img v-for="url in message.images" :key="url" :src="mediaSrc(url)"
+                     class="chat-image" alt="聊天图片" loading="lazy" />
+              </div>
               <div class="chat-meta">
                 <span v-if="message.has_image && !(message.images || []).length" class="chat-chip">图片</span>
                 <span class="mono">{{ fmtClock(message.ts) }}</span>
@@ -156,7 +160,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { api } from '../api'
+import { api, TOKEN_KEY } from '../api'
 import { subscribeWs } from '../ws'
 import { actionColor, fmtAgo } from '../fmt'
 import YtIcon from '../components/YtIcon.vue'
@@ -209,6 +213,12 @@ function fmtClock(ts) {
 }
 
 const STATE_LABELS = { pending: '思考中', deciding: '思考中', executing: '思考中', failed: '发送失败', uncertain: '结果待核实' }
+
+// 媒体接口同时接受 Bearer 头与 token 查询参数；<img> 只能走查询参数。
+function mediaSrc(url) {
+  const token = localStorage.getItem(TOKEN_KEY) || ''
+  return token ? `${url}?token=${encodeURIComponent(token)}` : url
+}
 function stateLabel(message) {
   if (message.sender !== 'user') return ''
   return STATE_LABELS[message.state] || ''
@@ -600,6 +610,22 @@ onUnmounted(() => {
   color: var(--yt-ink-1);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.chat-images {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chat-image {
+  max-width: min(260px, 100%);
+  max-height: 320px;
+  border-radius: 12px;
+  border: 1px solid var(--yt-card-border);
+  background: var(--yt-soft-bg);
+  object-fit: contain;
 }
 
 .chat-meta {

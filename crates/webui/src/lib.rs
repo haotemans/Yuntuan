@@ -187,6 +187,7 @@ pub async fn serve_on(
     let api = Router::new()
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/status", get(auth::status))
+        .route("/api/chat/media/{id}", get(chat_api::media))
         .merge(protected);
 
     let app = Router::new()

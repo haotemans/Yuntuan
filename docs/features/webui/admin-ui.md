@@ -12,7 +12,7 @@
 
 运行指标和事件流独立并行加载，取消离开页面后的请求。请求失败保留各自上次成功数据并提供具体重试提示，首次失败显示“暂不可用”，不伪装为“今日暂无消息”。有权威小时统计时，实时事件仅合并到事件列表并触发计数刷新，不另加一遍图表数量；旧后端没有该字段时保留事件聚合兼容。回归覆盖慢指标不阻塞事件、失败/恢复、异常响应、官方在线而 OneBot 离线，以及跨日/半小时时区边界和超过500条原始消息。
 
-新增管理员认证下的 `GET /api/memory-spaces`，用于[独立记忆空间](../core/memory-spaces.md)目录；原跨渠道身份绑定接口 `POST /api/memory-spaces/identities/bind` 已在 V27 移除，读取及迁移不自动执行模型整理。新增 Web 聊天渠道接口 `/api/chat/sessions`、`/api/chat/messages`、`/api/chat/send`、`/api/chat/status`，规则见 [Web 聊天接入](../adapter-webchat/web-chat.md)。
+新增管理员认证下的 `GET /api/memory-spaces`，用于[独立记忆空间](../core/memory-spaces.md)目录；原跨渠道身份绑定接口 `POST /api/memory-spaces/identities/bind` 已在 V27 移除，读取及迁移不自动执行模型整理。新增 Web 聊天渠道接口 `/api/chat/sessions`、`/api/chat/messages`、`/api/chat/send`、`/api/chat/status`，以及读取聊天媒体附件的 `/api/chat/media/{id}`（接受 Bearer 头或 `token` 查询参数），规则见 [Web 聊天接入](../adapter-webchat/web-chat.md)。
 
 记忆人物列表、画像卡片及选中人物默认以昵称和“QQ 官方用户”标识官方身份，已知QQ号仍显示 `QQ <号码>`；不再把包含AppID/OpenID的内部主键排成多行。完整主键仅在选中人物的“身份标识”折叠项中供管理员查看，后台请求仍使用原ID。人物API优先返回事件已保存的真实头像，再使用注入的渠道头像解析器；未提供或加载失败时显示昵称首字。浏览器回归覆盖官方头像显示、失败回退、折叠标识及窄屏。
 

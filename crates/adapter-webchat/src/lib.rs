@@ -3,6 +3,7 @@
 //! 不借用任何 QQ 标识。core 只看到 `web-chat_private_<session>` 这种带前缀的 chat_id。
 
 use anyhow::{bail, ensure, Context, Result};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
 use sqlx::Row;
 use std::{
@@ -10,6 +11,7 @@ use std::{
     sync::{Arc, RwLock},
     time::{SystemTime, UNIX_EPOCH},
 };
+use tokio::io::AsyncReadExt;
 use yuantuan_core::{
     db::{self, params, SqliteExt},
     event::{Event, EventBus, MessageReceivedPayload},
@@ -46,6 +48,12 @@ pub fn valid_session_id(value: &str) -> bool {
 
 /// 单条用户输入上限（字符）。
 pub const MAX_TEXT_CHARS: usize = 4000;
+/// 单个媒体附件上限（字节）。
+pub const MAX_MEDIA_BYTES: usize = 16 * 1024 * 1024;
+/// 媒体附件保留时长（秒）：新建会话时清理过期文件。
+pub const MEDIA_RETENTION_SECS: i64 = 30 * 24 * 3600;
+/// 合成平台消息编号基数：远离 OneBot 的 message_id 取值范围，避免与 R4 判定冲突。
+const PLATFORM_MESSAGE_ID_BASE: i64 = 1_000_000_000_000;
 /// 面板操作者在本渠道的人物标识（与 QQ 标识无关）。
 pub const OPERATOR_PID: &str = "web-chat_user_admin";
 pub const OPERATOR_NAME: &str = "管理员";
@@ -83,6 +91,70 @@ fn normalize_title(title: Option<&str>) -> Result<String> {
     Ok(title.to_owned())
 }
 
+fn media_dir(db_path: &Path) -> PathBuf {
+    db_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("chat-media")
+}
+
+/// 只接受宿主数据目录内的普通文件或内联 base64，不读取任意远端地址。
+async fn read_source(db_path: &Path, source: &str) -> Result<Vec<u8>> {
+    if let Some(encoded) = source.strip_prefix("base64://") {
+        ensure!(
+            encoded.len() <= MAX_MEDIA_BYTES.div_ceil(3) * 4,
+            "媒体超过 16MiB"
+        );
+        return BASE64.decode(encoded).context("媒体编码无效");
+    }
+    let url = url::Url::parse(source).context("媒体须为宿主文件或 base64")?;
+    ensure!(
+        url.scheme() == "file",
+        "媒体须为宿主文件或 base64，不读取任意远端地址"
+    );
+    let file = url
+        .to_file_path()
+        .map_err(|_| anyhow::anyhow!("媒体文件路径无效"))?;
+    let root = tokio::fs::canonicalize(db_path.parent().context("媒体数据目录缺失")?).await?;
+    let file = tokio::fs::canonicalize(file)
+        .await
+        .context("媒体文件不存在")?;
+    ensure!(file.starts_with(&root), "媒体必须位于云团数据目录内");
+    let opened = tokio::fs::File::open(file).await?;
+    ensure!(opened.metadata().await?.is_file(), "媒体不是普通文件");
+    let mut bytes = Vec::new();
+    opened
+        .take(MAX_MEDIA_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    Ok(bytes)
+}
+
+fn sniff_mime(kind: &str, bytes: &[u8]) -> Result<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Ok("image/png");
+    }
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        return Ok("image/jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Ok("image/gif");
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        return Ok("image/webp");
+    }
+    if kind == "video" {
+        if bytes.get(4..8) == Some(b"ftyp") {
+            return Ok("video/mp4");
+        }
+        if bytes.starts_with(b"\x1A\x45\xDF\xA3") {
+            return Ok("video/webm");
+        }
+        bail!("视频须为 MP4 或 WebM");
+    }
+    bail!("图片须为 PNG、JPEG、GIF 或 WebP");
+}
+
 impl WebChat {
     pub fn new(db_path: PathBuf, bus: EventBus) -> Self {
         // 渠道归属由适配器登记，核心层不再内置任何渠道前缀。
@@ -110,6 +182,10 @@ impl WebChat {
     /// 新建会话：仅登记标题与时间，首条消息到达时才注册记忆空间路由。
     pub async fn create_session(&self, title: Option<&str>) -> Result<Value> {
         let title = normalize_title(title)?;
+        // 会话创建频率低，顺带清理过期媒体附件。
+        if let Err(error) = self.prune_media().await {
+            tracing::warn!(%error, "聊天媒体清理失败");
+        }
         let session: String = format!("{:016x}", rand::random::<u64>());
         let chat_id = web_chat_chat_id(&session);
         let ts = now_secs();
@@ -136,7 +212,8 @@ impl WebChat {
         .await?)
     }
 
-    pub async fn sessions(&self) -> Result<Vec<Value>> {        let mut conn = db::connect(&self.0.db_path).await?;
+    pub async fn sessions(&self) -> Result<Vec<Value>> {
+        let mut conn = db::connect(&self.0.db_path).await?;
         let rows = sqlx::query(
             "SELECT s.chat_id,s.title,s.created_at,s.updated_at,
                 (SELECT COUNT(*) FROM messages m WHERE m.chat_id=s.chat_id) AS message_count,
@@ -171,7 +248,9 @@ impl WebChat {
         let rows = sqlx::query(
             "SELECT m.msg_id,m.sender_pid,COALESCE(NULLIF(m.nickname,''),'云团') AS nickname,
                 COALESCE(m.text,'') AS text,m.ts,m.has_image,m.decision_state,m.reply_anchor_id,
-                (SELECT COALESCE(json_group_array(mi.url),'[]') FROM message_images mi WHERE mi.msg_id=m.msg_id) AS images
+                (SELECT COALESCE(json_group_array(mi.url),'[]') FROM message_images mi WHERE mi.msg_id=m.msg_id) AS images,
+                (SELECT COALESCE(json_group_array('/api/chat/media/'||wm.id),'[]') FROM web_chat_media wm
+                 WHERE wm.chat_id=m.chat_id AND wm.platform_message_id=m.external_msg_id) AS media
              FROM messages m WHERE m.chat_id=?1 AND m.msg_id>?2 ORDER BY m.msg_id LIMIT ?3",
         )
         .bind(chat_id)
@@ -183,6 +262,14 @@ impl WebChat {
             .map(|row| {
                 let sender_pid: String = row.try_get("sender_pid")?;
                 let images: String = row.try_get("images")?;
+                let media: String = row.try_get("media")?;
+                let mut urls: Vec<Value> = serde_json::from_str::<Value>(&images)
+                    .ok()
+                    .and_then(|v| v.as_array().cloned())
+                    .unwrap_or_default();
+                if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&media) {
+                    urls.extend(items);
+                }
                 Ok(json!({
                     "msg_id": row.try_get::<i64, _>("msg_id")?,
                     "sender": if sender_pid == "self" { "bot" } else { "user" },
@@ -191,7 +278,7 @@ impl WebChat {
                     "text": row.try_get::<String, _>("text")?,
                     "ts": row.try_get::<i64, _>("ts")?,
                     "has_image": row.try_get::<i64, _>("has_image")? != 0,
-                    "images": serde_json::from_str::<Value>(&images).unwrap_or_else(|_| json!([])),
+                    "images": urls,
                     "state": row.try_get::<String, _>("decision_state")?,
                     "reply_anchor_id": row.try_get::<Option<i64>, _>("reply_anchor_id")?,
                 }))
@@ -270,29 +357,122 @@ impl WebChat {
             req.operation == SendOperation::Message,
             "Web 聊天仅支持普通消息"
         );
-        ensure!(
-            web_chat_session(&route.chat_id).is_some(),
-            "会话标识无效"
-        );
+        ensure!(web_chat_session(&route.chat_id).is_some(), "会话标识无效");
         let mut text = String::new();
-        let mut media = 0;
+        let mut sources: Vec<(&'static str, String)> = Vec::new();
         for segment in req.segments.as_array().into_iter().flatten() {
             match segment["type"].as_str() {
                 Some("text") => text.push_str(segment["data"]["text"].as_str().unwrap_or_default()),
                 Some("at") => {}
-                Some("image" | "video") => media += 1,
+                Some("image") => sources.push((
+                    "image",
+                    segment["data"]["file"]
+                        .as_str()
+                        .context("图片来源缺失")?
+                        .to_owned(),
+                )),
+                Some("video") => sources.push((
+                    "video",
+                    segment["data"]["file"]
+                        .as_str()
+                        .context("视频来源缺失")?
+                        .to_owned(),
+                )),
                 _ => {}
             }
         }
-        if text.trim().is_empty() && media == 0 {
+        if text.trim().is_empty() && sources.is_empty() {
             bail!("回复内容为空");
         }
-        Ok(json!({
+        let mut receipt = json!({
             "platform": WEB_CHAT_ID,
             "chat_id": route.chat_id,
             "delivered": true,
-            "media": media,
-        }))
+            "media": sources.len(),
+        });
+        if !sources.is_empty() {
+            // 媒体送达面板即视为已送达：返回合成消息编号，回复引擎据此落库并确认。
+            let id = self.store_media(&route.chat_id, &sources).await?;
+            receipt["message_id"] = json!(id);
+            receipt["platform_message_id"] = json!(id.to_string());
+        }
+        Ok(receipt)
+    }
+
+    async fn store_media(&self, chat_id: &str, sources: &[(&'static str, String)]) -> Result<i64> {
+        let dir = media_dir(&self.0.db_path);
+        tokio::fs::create_dir_all(&dir).await?;
+        let mut stored = Vec::new();
+        for (kind, source) in sources {
+            let bytes = read_source(&self.0.db_path, source).await?;
+            ensure!(
+                !bytes.is_empty() && bytes.len() <= MAX_MEDIA_BYTES,
+                "媒体为空或超过 16MiB"
+            );
+            let mime = sniff_mime(kind, &bytes)?;
+            let path = dir.join(format!("{:016x}.bin", rand::random::<u64>()));
+            tokio::fs::write(&path, &bytes).await?;
+            stored.push((path, mime, bytes.len() as i64));
+        }
+        let ts = now_secs();
+        let mut conn = db::connect(&self.0.db_path).await?;
+        let mut tx = conn.begin_immediate().await?;
+        let mut ids = Vec::new();
+        for (path, mime, bytes) in &stored {
+            tx.execute(
+                "INSERT INTO web_chat_media(chat_id,platform_message_id,path,mime,bytes,created_at) VALUES(?1,0,?2,?3,?4,?5)",
+                params![chat_id, path.to_string_lossy().to_string(), mime, bytes, ts],
+            )
+            .await?;
+            ids.push(tx.last_insert_rowid().await?);
+        }
+        let platform_message_id = -(PLATFORM_MESSAGE_ID_BASE + ids[0]);
+        for id in &ids {
+            tx.execute(
+                "UPDATE web_chat_media SET platform_message_id=?2 WHERE id=?1",
+                params![id, platform_message_id],
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(platform_message_id)
+    }
+
+    /// 读取已保存的媒体附件（路径必须位于聊天媒体目录内）。
+    pub async fn media(&self, id: i64) -> Result<Option<(PathBuf, String)>> {
+        let mut conn = db::connect(&self.0.db_path).await?;
+        let row: Option<(String, String)> =
+            sqlx::query_as("SELECT path,mime FROM web_chat_media WHERE id=?1")
+                .bind(id)
+                .fetch_optional(&mut *conn)
+                .await?;
+        let Some((path, mime)) = row else {
+            return Ok(None);
+        };
+        let dir = tokio::fs::canonicalize(media_dir(&self.0.db_path)).await?;
+        let file = tokio::fs::canonicalize(&path)
+            .await
+            .context("媒体文件不存在")?;
+        ensure!(file.starts_with(&dir), "媒体必须位于聊天媒体目录内");
+        Ok(Some((file, mime)))
+    }
+
+    async fn prune_media(&self) -> Result<()> {
+        let cutoff = now_secs() - MEDIA_RETENTION_SECS;
+        let mut conn = db::connect(&self.0.db_path).await?;
+        let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM web_chat_media WHERE created_at<?1")
+            .bind(cutoff)
+            .fetch_all(&mut *conn)
+            .await?;
+        conn.execute(
+            "DELETE FROM web_chat_media WHERE created_at<?1",
+            params![cutoff],
+        )
+        .await?;
+        for path in paths {
+            let _ = tokio::fs::remove_file(path).await;
+        }
+        Ok(())
     }
 
     pub fn send_fn(&self) -> SendFn {
@@ -459,6 +639,101 @@ mod tests {
         let mut empty = request(WEB_CHAT_ID, SendOperation::Message);
         empty.segments = json!([]);
         assert!(chat.send(empty).await.is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn media_is_stored_in_the_data_directory_and_linked_to_the_bot_message() {
+        let (chat, _bus, root) = fixture().await;
+        let chat_id = chat.create_session(None).await.unwrap()["chat_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let anchor = chat.send_user_message(&chat_id, "画一张").await.unwrap();
+        let png = b"\x89PNG\r\n\x1a\nfixture";
+        let request = SendRequest {
+            chat_type: ChatType::Private,
+            target: 0,
+            segments: json!([
+                {"type":"image","data":{"file":format!("base64://{}", BASE64.encode(png))}},
+                {"type":"text","data":{"text":"画好了"}}
+            ]),
+            operation: SendOperation::Message,
+            platform_reply: Some(PlatformReply {
+                platform: WEB_CHAT_ID,
+                chat_id: chat_id.clone(),
+                anchor_msg_id: anchor,
+            }),
+        };
+        let receipt = chat.send(request).await.unwrap();
+        let platform_message_id = receipt["message_id"].as_i64().unwrap();
+        assert!(platform_message_id < 0);
+        assert_eq!(receipt["media"], 1);
+        // 回复引擎按回执落库；这里写入等价的机器人消息以验证关联。
+        let mut conn = db::connect(chat.db_path()).await.unwrap();
+        conn.execute(
+            "INSERT INTO persons(person_id,display_name,first_seen,last_seen) VALUES('self','云团',1,1) ON CONFLICT(person_id) DO NOTHING",
+            params![],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO messages(chat_id,chat_type,sender_pid,nickname,text,mentions,at_me,has_image,ts,external_msg_id,reply_anchor_id)
+             VALUES(?1,'private','self','云团','（图片）','[]',0,1,unixepoch(),?2,?3)",
+            params![chat_id, platform_message_id, anchor],
+        )
+        .await
+        .unwrap();
+        let items = chat.messages(&chat_id, 0, 50).await.unwrap();
+        let bot = items.iter().find(|m| m["sender"] == "bot").unwrap();
+        let urls = bot["images"].as_array().unwrap();
+        assert_eq!(urls.len(), 1);
+        let id: i64 = urls[0]
+            .as_str()
+            .unwrap()
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let (path, mime) = chat.media(id).await.unwrap().unwrap();
+        assert_eq!(mime, "image/png");
+        assert_eq!(tokio::fs::read(&path).await.unwrap(), png);
+        assert!(chat.media(id + 100_000).await.unwrap().is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn media_outside_the_data_directory_or_with_unknown_format_is_rejected() {
+        let (chat, _bus, root) = fixture().await;
+        let chat_id = chat.create_session(None).await.unwrap()["chat_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let outside = root.with_extension("png");
+        std::fs::write(&outside, b"\x89PNG\r\n\x1a\noutside").unwrap();
+        let request = |file: String| SendRequest {
+            chat_type: ChatType::Private,
+            target: 0,
+            segments: json!([{"type":"image","data":{"file":file}}]),
+            operation: SendOperation::Message,
+            platform_reply: Some(PlatformReply {
+                platform: WEB_CHAT_ID,
+                chat_id: chat_id.clone(),
+                anchor_msg_id: 1,
+            }),
+        };
+        let outside_url = url::Url::from_file_path(&outside).unwrap().to_string();
+        assert!(chat.send(request(outside_url)).await.is_err());
+        assert!(chat
+            .send(request(format!("base64://{}", BASE64.encode(b"not-an-image"))))
+            .await
+            .is_err());
+        assert!(chat
+            .send(request("https://example.org/a.png".into()))
+            .await
+            .is_err());
+        let _ = std::fs::remove_file(outside);
         let _ = std::fs::remove_dir_all(root);
     }
 }

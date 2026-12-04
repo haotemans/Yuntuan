@@ -3,8 +3,9 @@
 
 use crate::AppState;
 use axum::{
-    extract::{Query, State},
-    http::StatusCode,
+    extract::{Path, Query, State},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::Deserialize;
@@ -144,4 +145,41 @@ pub async fn status(State(state): State<AppState>) -> ApiResult {
         "model_ready": model_ready,
         "detail": status.detail,
     })))
+}
+
+#[derive(Deserialize)]
+pub struct MediaQuery {
+    token: Option<String>,
+}
+
+/// 媒体附件：`<img src>` 无法带自定义头，因此同时接受 Bearer 头与 `token` 查询参数。
+pub async fn media(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<MediaQuery>,
+    headers: HeaderMap,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "));
+    if !bearer
+        .or(q.token.as_deref())
+        .is_some_and(|token| state.valid_session(token))
+    {
+        return Err(error(StatusCode::UNAUTHORIZED, "需要登录"));
+    }
+    let chat = channel(&state)?;
+    let Some((path, mime)) = chat.media(id).await.map_err(server_error)? else {
+        return Err(error(StatusCode::NOT_FOUND, "媒体不存在"));
+    };
+    let bytes = tokio::fs::read(&path).await.map_err(server_error)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "private, max-age=3600".into()),
+        ],
+        bytes,
+    )
+        .into_response())
 }

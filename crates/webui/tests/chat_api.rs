@@ -143,6 +143,27 @@ async fn chat_endpoints_require_auth_and_validate_input() {
 }
 
 #[tokio::test]
+async fn media_endpoint_requires_a_session_and_reports_unknown_attachments() {
+    let r = Rig::start().await;
+    for url in [
+        format!("{}/api/chat/media/1", r.base),
+        format!("{}/api/chat/media/1?token=wrong", r.base),
+    ] {
+        assert_eq!(
+            r.http.get(url).send().await.unwrap().status(),
+            reqwest::StatusCode::UNAUTHORIZED
+        );
+    }
+    let missing = r
+        .http
+        .get(format!("{}/api/chat/media/999?token={}", r.base, r.token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn chat_session_round_trip_exposes_native_messages_and_status() {
     let r = Rig::start().await;
     let (_, session) = r.post("/api/chat/sessions", json!({"title":"日常"})).await;

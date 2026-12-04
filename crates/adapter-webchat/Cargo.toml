@@ -12,3 +12,5 @@ sqlx.workspace = true
 anyhow = "1"
 tracing = "0.1"
 rand = "0.9"
+base64 = "0.22"
+url = "2"
