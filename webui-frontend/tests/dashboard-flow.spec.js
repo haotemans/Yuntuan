@@ -2,6 +2,71 @@ import { expect, test } from '@playwright/test'
 import path from 'node:path'
 import fs from 'node:fs'
 
+async function openAdminNavigation(page,preference){
+  await page.addInitScript(value=>{localStorage.setItem('yt_token','test-only');if(value)localStorage.setItem('yt_sider',value)},preference)
+  await page.routeWebSocket('**/ws**',()=>{})
+  await page.route('**/api/**',route=>route.fulfill({json:new URL(route.request().url()).pathname==='/api/events'?{events:[]}:{messages_in_today:0,messages_out_today:0,decision_calls_today:0,active_tasks:0,mood:'calm',platforms:[],hour_series:Array.from({length:24},()=>({in:0,out:0}))}}))
+  await page.goto('/dashboard')
+}
+
+test('admin icons reveal hints on hover and keyboard focus, keep names and allow explicit expansion',async({page})=>{
+  const errors=[];page.on('pageerror',error=>errors.push(error.message))
+  await openAdminNavigation(page)
+  const navigation=page.getByRole('navigation',{name:'主导航'})
+  await expect(navigation).toHaveClass(/is-collapsed/)
+  const memories=navigation.getByRole('link',{name:'记忆库',exact:true})
+  await expect(memories.locator('.yt-rail-label')).toBeHidden()
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await memories.hover()
+  await expect(page.getByRole('tooltip',{name:'记忆库',exact:true})).toBeVisible()
+  const hintId=await memories.getAttribute('aria-describedby')
+  await expect(page.locator(`[id="${hintId}"]`)).toHaveText('记忆库')
+  expect(await page.getByRole('tooltip',{name:'记忆库',exact:true}).evaluate(el=>el.closest('.yt-rail')===null)).toBe(true)
+  await page.screenshot({path:'../data/artifacts/admin-icon-hints-desktop.png'})
+  await page.mouse.move(450,200)
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await page.keyboard.press('Tab');await memories.focus()
+  await expect(page.getByRole('tooltip',{name:'记忆库',exact:true})).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await expect(memories).toBeFocused()
+  await page.setViewportSize({width:1280,height:540})
+  await navigation.getByRole('link',{name:'数据备份',exact:true}).hover()
+  await expect(page.getByRole('tooltip',{name:'数据备份',exact:true})).toBeVisible()
+  await expect(navigation.getByRole('link',{name:'总览',exact:true})).toHaveAttribute('aria-current','page')
+  await page.getByRole('button',{name:'切换导航栏',exact:true}).click()
+  await expect(memories.locator('.yt-rail-label')).toBeVisible()
+  await page.reload()
+  await expect(navigation).not.toHaveClass(/is-collapsed/)
+  await page.getByRole('button',{name:'切换主题',exact:true}).hover()
+  await expect(page.getByRole('tooltip',{name:'切换到深色主题',exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'切换主题',exact:true}).click()
+  await page.mouse.move(450,200)
+  await page.getByRole('button',{name:'切换主题',exact:true}).hover()
+  await expect(page.getByRole('tooltip',{name:'切换到浅色主题',exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'管理员菜单',exact:true}).click()
+  await expect(page.getByText('退出登录',{exact:true})).toBeVisible()
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test.describe('touch administration',()=>{
+test.use({hasTouch:true})
+test('mobile admin navigation keeps touch labels and closes after choosing a page',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  await openAdminNavigation(page,'collapsed')
+  await page.getByRole('button',{name:'切换导航栏',exact:true}).tap()
+  const navigation=page.getByRole('navigation',{name:'主导航'})
+  const memories=navigation.getByRole('link',{name:'记忆库',exact:true})
+  await expect(memories.locator('.yt-rail-label')).toBeVisible()
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  await page.screenshot({path:'../data/artifacts/admin-icon-hints-mobile.png'})
+  await navigation.getByRole('link',{name:'总览',exact:true}).tap()
+  await expect(navigation).toHaveCount(0)
+})
+})
+
 test('authoritative hours survive a failed refresh and show the official connection independently',async ({page})=>{
   const state={fail:false,invalid:false,count:1400,reads:0,socket:null,offsetSeen:false}
   await page.addInitScript(()=>localStorage.setItem('yt_token','test-only'))

@@ -9,12 +9,14 @@
         <div class="yt-main">
           <header v-if="!isChat" class="yt-header">
             <div class="yt-header-left">
-              <n-button quaternary size="small" @click="toggleNavigation" class="yt-icon-btn" aria-label="切换导航栏" :aria-expanded="compact ? mobileNavigation : !ui.collapsed">
+              <IconHint :label="compact ? '打开导航' : ui.collapsed ? '展开导航' : '收起导航'" placement="bottom" v-slot="{descriptionId}">
+              <n-button quaternary size="small" @click="toggleNavigation" class="yt-icon-btn" aria-label="切换导航栏" :aria-expanded="compact ? mobileNavigation : !ui.collapsed" :aria-describedby="descriptionId">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </n-button>
+              </IconHint>
               <div v-if="compact" class="yt-brand" @click="go('chat')" style="cursor: pointer">
                 <img :src="mascot" class="yt-brand-logo" alt="Yuantuan" />
                 <span class="yt-brand-name">云团</span>
@@ -32,7 +34,8 @@
                 <span class="yt-mood-val mono">{{ ui.mood }}</span>
               </div>
 
-              <n-button quaternary size="small" @click="ui.toggleTheme" class="yt-theme-btn" aria-label="切换主题">
+              <IconHint :label="ui.dark ? '切换到浅色主题' : '切换到深色主题'" placement="bottom" v-slot="{descriptionId}">
+              <n-button quaternary size="small" @click="ui.toggleTheme" class="yt-theme-btn" aria-label="切换主题" :aria-describedby="descriptionId">
                 <svg v-if="ui.dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="5" />
                   <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
@@ -41,10 +44,13 @@
                   <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
                 </svg>
               </n-button>
+              </IconHint>
 
-              <n-dropdown :options="adminOptions" @select="onAdmin">
-                <n-button secondary size="small" class="yt-user-btn">管理员</n-button>
+              <IconHint label="管理员菜单" placement="bottom" v-slot="{descriptionId}">
+              <n-dropdown trigger="click" :options="adminOptions" @select="onAdmin">
+                <n-button quaternary size="small" class="yt-icon-btn" aria-label="管理员菜单" :aria-describedby="descriptionId"><YtIcon name="personality" :size="18" /></n-button>
               </n-dropdown>
+              </IconHint>
             </div>
           </header>
 
@@ -75,6 +81,8 @@ import { lightOverrides, darkOverrides } from './theme'
 import { wsConnected, ensureWs } from './ws'
 import { TOKEN_KEY, api } from './api'
 import NavRail from './components/NavRail.vue'
+import IconHint from './components/IconHint.vue'
+import YtIcon from './components/YtIcon.vue'
 import mascot from './assets/mascot.png'
 
 const ui = useUiStore()
