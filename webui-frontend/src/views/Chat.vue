@@ -1,48 +1,81 @@
 <template>
-  <div class="chat-layout">
-    <!-- 会话列表列 -->
-    <aside class="chat-sessions" :class="{ 'is-open': listOpen }">
+  <div class="chat-layout" :class="{ 'is-dark': ui.dark }">
+    <button v-if="compact && listOpen" class="chat-backdrop" tabindex="-1" aria-label="关闭会话列表" @click="closeSidebar()" />
+    <aside v-show="compact ? listOpen : !sidebarHidden" ref="sidebarEl" class="chat-sessions"
+           :class="{ 'is-open': listOpen }" :role="compact ? 'dialog' : undefined"
+           :aria-modal="compact && listOpen ? true : undefined" aria-label="会话列表" @keydown="sidebarKeydown">
       <div class="chat-sessions-head">
-        <span class="chat-sessions-title">会话</span>
-        <n-button size="tiny" secondary :loading="creating" @click="createSession">新建会话</n-button>
+        <router-link to="/chat" class="chat-brand"><img :src="mascot" alt="" /><span>云团</span></router-link>
+        <button class="chat-icon-button" aria-label="收起会话列表" @click="closeSidebar()">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></svg>
+        </button>
       </div>
-      <n-input v-model:value="search" size="small" clearable placeholder="搜索会话"
-               :input-props="{ 'aria-label': '搜索会话' }" />
+      <button class="chat-new" :disabled="creating" @click="createSession">
+        <svg viewBox="0 0 24 24"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M16 3l5 5M10 14l1-5 7-7 5 5-7 7-6 1Z" /></svg>
+        {{ creating ? '正在创建…' : '新建会话' }}
+      </button>
+      <label class="chat-search">
+        <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
+        <input v-model="search" type="search" placeholder="搜索会话" aria-label="搜索会话" />
+      </label>
+      <div class="chat-history-label">最近对话</div>
       <div class="chat-sessions-list">
         <template v-if="sessionsLoading">
-          <yt-skeleton v-for="i in 4" :key="i" :height="52" :radius="10" />
+          <yt-skeleton v-for="i in 4" :key="i" :height="38" :radius="8" />
         </template>
         <template v-else-if="filteredSessions.length">
           <button v-for="session in filteredSessions" :key="session.chat_id" type="button"
                   class="chat-session" :class="{ active: session.chat_id === activeId }"
-                  @click="selectSession(session.chat_id)">
+                  :aria-current="session.chat_id === activeId ? 'true' : undefined"
+                  :title="session.preview || sessionTitle(session)" @click="selectSession(session.chat_id)">
             <span class="chat-session-title">{{ sessionTitle(session) }}</span>
-            <span class="chat-session-preview">{{ session.preview || '暂无消息' }}</span>
-            <span class="chat-session-foot">
-              <span class="mono">{{ session.message_count ?? 0 }} 条</span>
-              <span class="mono">{{ fmtAgo(session.last_ts || session.updated_at) }}</span>
-            </span>
           </button>
         </template>
         <empty-state v-else :title="search ? '没有匹配的会话' : '暂无会话'" />
       </div>
+      <div class="chat-sidebar-foot">
+        <router-link to="/dashboard" class="chat-management"><yt-icon name="tune" :size="18" /><span>管理控制台</span><span class="chat-link-arrow">↗</span></router-link>
+        <div class="chat-account"><span class="chat-account-avatar">管</span><div><strong>管理员</strong><span>云团工作空间</span></div>
+          <button class="chat-icon-button" aria-label="切换主题" @click="ui.toggleTheme">
+            <svg v-if="ui.dark" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5" /></svg>
+            <svg v-else viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10Z" /></svg>
+          </button>
+        </div>
+      </div>
     </aside>
 
-    <!-- 对话区 -->
-    <section class="chat-main">
+    <section class="chat-main" :inert="compact && listOpen">
       <header class="chat-head">
-        <n-button v-if="compact" quaternary size="small" aria-label="切换会话列表" @click="listOpen = !listOpen">
-          <yt-icon name="chat" :size="18" />
-        </n-button>
-        <div class="chat-head-title">
-          <span class="chat-title">{{ activeSession ? sessionTitle(activeSession) : '聊天' }}</span>
-          <span v-if="activeSession" class="chat-sub">独立会话 · Web Chat</span>
-        </div>
+        <button v-if="compact || sidebarHidden" ref="sidebarTrigger" class="chat-icon-button" aria-label="切换会话列表"
+                :aria-expanded="compact ? listOpen : !sidebarHidden" @click="openSidebar">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></svg>
+        </button>
+        <n-popover v-model:show="modelMenuOpen" trigger="click" placement="bottom-start" :width="Math.min(340, viewportWidth - 32)" :show-arrow="false" :style="{ padding: '20px', borderRadius: '16px' }">
+          <template #trigger>
+            <button class="chat-model-trigger" aria-label="选择聊天模型" :aria-expanded="modelMenuOpen">
+              <span>云团</span><span class="chat-live-model">{{ activeModel || '选择模型' }}</span>
+              <svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>
+            </button>
+          </template>
+          <section class="chat-model-menu model-workbench" :class="{ 'is-dark': ui.dark }">
+            <div class="chat-panel-title">Chat 模型</div>
+            <p class="metric-note">仅用于当前会话</p>
+            <n-select aria-label="Chat 模型" :value="draftModel" :options="modelOptions" filterable clearable
+                      placeholder="跟随默认 Chat" :disabled="!runtime || modelSaving" @update:value="draftModel = $event" />
+            <label class="context-label">上下文窗口 · tokens
+              <n-input-number v-model:value="draftWindow" aria-label="上下文窗口" :min="16384" :max="2097152" :step="1024" clearable
+                              placeholder="未知 / 不额外限制" :disabled="!runtime || modelSaving" />
+            </label>
+            <p class="metric-note">留空跟随默认设置；容量由你指定。</p>
+            <n-button block secondary :loading="modelSaving" :disabled="!activeId || !runtime || !modelDirty || sending || thinking" @click="applyModel">应用到本会话</n-button>
+            <p v-if="modelError" class="chat-error" role="alert">{{ modelError }}</p>
+            <router-link to="/models" class="chat-panel-link">管理模型服务 ↗</router-link>
+          </section>
+        </n-popover>
         <span class="chat-head-spacer" />
-        <span class="chat-live-model" :title="activeModel">{{ activeModel || 'Chat 未配置' }}</span>
-        <n-button quaternary size="small" aria-label="切换上下文面板" @click="panelOpen = !panelOpen">
-          <yt-icon name="dashboard" :size="18" />
-        </n-button>
+        <button class="chat-details-trigger" aria-label="切换上下文面板" :aria-expanded="panelOpen" @click="panelOpen = !panelOpen">
+          <yt-icon name="tune" :size="17" /><span>会话信息</span>
+        </button>
       </header>
 
       <n-alert v-if="modelNotReady" type="warning" :bordered="false" class="chat-alert">
@@ -50,82 +83,75 @@
       </n-alert>
       <n-alert v-if="messagesError" type="error" :bordered="false" class="chat-alert">{{ messagesError }}</n-alert>
 
-      <div ref="streamEl" class="chat-stream">
-        <template v-if="!activeId">
-          <div class="chat-welcome">
-            <img :src="mascot" class="chat-welcome-logo" alt="云团" />
-            <div class="chat-welcome-title">开始和云团对话</div>
-            <div class="chat-welcome-hint">新建一个会话，或从左侧选择已有会话继续聊天。</div>
-            <n-button size="small" secondary :loading="creating" @click="createSession">新建会话</n-button>
+      <div class="chat-conversation" :class="{ 'is-empty': !messages.length && !messagesLoading }">
+        <div ref="streamEl" class="chat-stream">
+          <div class="chat-stream-inner">
+            <div v-if="!messages.length && !messagesLoading" class="chat-welcome">
+              <img :src="mascot" class="chat-welcome-logo" alt="云团" />
+              <h1>今天想聊些什么？</h1>
+              <p>{{ activeId ? '从一个想法开始，和云团一起聊聊。' : '新建一个会话，开始和云团对话。' }}</p>
+              <n-button v-if="!activeId" secondary :loading="creating" @click="createSession">新建会话</n-button>
+            </div>
+            <template v-else-if="messagesLoading">
+              <yt-skeleton v-for="i in 3" :key="i" :height="44" :radius="12" />
+            </template>
+            <template v-else>
+              <article v-for="message in messages" :key="message.msg_id" class="chat-row"
+                       :class="message.sender === 'bot' ? 'is-bot' : 'is-user'" :aria-label="message.sender === 'bot' ? '云团的回复' : '你的消息'">
+                <div class="chat-bubble">
+                  <div class="chat-text">{{ message.text }}</div>
+                  <div v-if="(message.images || []).length" class="chat-images">
+                    <img v-for="url in message.images" :key="url" :src="mediaSrc(url)"
+                         class="chat-image" alt="聊天图片" loading="lazy" referrerpolicy="no-referrer" />
+                  </div>
+                  <video v-for="media in (message.media || []).filter(m => m.mime?.startsWith('video/'))" :key="media.url"
+                         class="chat-image" :src="mediaSrc(media.url)" controls preload="metadata" />
+                  <div class="chat-meta">
+                    <span v-if="message.has_image && !(message.images || []).length">图片</span>
+                    <span>{{ fmtClock(message.ts) }}</span>
+                    <span v-if="stateLabel(message)" class="chat-state" :class="message.state">{{ stateLabel(message) }}</span>
+                    <template v-if="message.sender === 'bot' && callFor(message)">
+                      <span>{{ callFor(message).model }}</span>
+                      <span class="mono" title="输出 token / 完整请求耗时，包含首 token 等待，不含排队">{{ speed(callFor(message).tokens_per_second) }}</span>
+                    </template>
+                  </div>
+                </div>
+              </article>
+              <div v-if="thinking" class="chat-row is-bot"><div class="chat-thinking" role="status"><span />云团正在思考…</div></div>
+            </template>
           </div>
-        </template>
-        <template v-else-if="messagesLoading">
-          <yt-skeleton v-for="i in 3" :key="i" :height="44" :radius="12" />
-        </template>
-        <template v-else-if="messages.length">
-          <div v-for="message in messages" :key="message.msg_id" class="chat-row"
-               :class="message.sender === 'bot' ? 'is-bot' : 'is-user'">
-            <img v-if="message.sender === 'bot'" :src="mascot" class="chat-avatar" alt="" />
-            <div class="chat-bubble">
-              <div class="chat-text">{{ message.text }}</div>
-              <div v-if="(message.images || []).length" class="chat-images">
-                <img v-for="url in message.images" :key="url" :src="mediaSrc(url)"
-                     class="chat-image" alt="聊天图片" loading="lazy" referrerpolicy="no-referrer" />
-              </div>
-              <video v-for="media in (message.media || []).filter(m => m.mime?.startsWith('video/'))" :key="media.url"
-                     class="chat-image" :src="mediaSrc(media.url)" controls preload="metadata" />
-              <div class="chat-meta">
-                <span v-if="message.has_image && !(message.images || []).length" class="chat-chip">图片</span>
-                <span class="mono">{{ fmtClock(message.ts) }}</span>
-                <span v-if="stateLabel(message)" class="chat-state" :class="message.state">{{ stateLabel(message) }}</span>
-                <template v-if="message.sender === 'bot' && callFor(message)">
-                  <span>{{ callFor(message).model }}</span>
-                  <span class="mono" title="输出 token / 完整请求耗时，包含首 token 等待，不含排队">{{ speed(callFor(message).tokens_per_second) }}</span>
-                </template>
-              </div>
+        </div>
+
+        <footer class="chat-composer-wrap">
+          <div class="chat-composer">
+            <textarea ref="inputEl" v-model="input" class="chat-input" rows="1" maxlength="4000"
+                      :disabled="!activeId || sending" placeholder="给云团发消息"
+                      aria-label="消息输入框" @keydown="onKeydown" />
+            <div class="chat-composer-foot">
+              <span v-if="modelDirty" class="chat-draft-warning">模型设置未应用 <button @click="modelMenuOpen = true">继续设置</button></span>
+              <span v-else class="chat-composer-hint">{{ sending ? '正在发送…' : 'Enter 发送 · Shift + Enter 换行' }}</span>
+              <span class="chat-head-spacer" />
+              <span v-if="input.length > 3000" class="chat-count mono">{{ input.length }} / 4000</span>
+              <button class="chat-send" aria-label="发送" :disabled="!canSend" @click="send">
+                <svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
+              </button>
             </div>
           </div>
-          <div v-if="thinking" class="chat-row is-bot">
-            <img :src="mascot" class="chat-avatar" alt="" />
-            <div class="chat-bubble is-thinking">思考中…</div>
-          </div>
-        </template>
-        <empty-state v-else title="还没有消息" hint="发送第一条消息，云团会在这里回复。" />
+          <p v-if="sendError" class="chat-error" role="alert">{{ sendError }}</p>
+          <div class="chat-composer-caption"><span>云团也可能会出错，请核实重要信息。</span><button v-if="latestCall" class="chat-inline-metrics mono" @click="panelOpen = true" aria-label="查看生成统计">{{ speed(latestCall.tokens_per_second) }}<span v-if="contextPercent != null"> · 上下文 {{ contextPercent }}%</span></button></div>
+        </footer>
       </div>
-
-      <footer class="chat-composer">
-        <div class="chat-composer-status"><span class="chat-chip">Chat</span><span>{{ activeModel || '未配置模型' }}</span><span v-if="modelDirty" class="chat-error">模型设置未应用</span></div>
-        <textarea v-model="input" class="chat-input" rows="3" maxlength="4000"
-                  :disabled="!activeId || sending"
-                  placeholder="输入消息，Enter 发送，Shift + Enter 换行"
-                  aria-label="消息输入框" @keydown="onKeydown" />
-        <div class="chat-composer-foot">
-          <span class="mono chat-count">{{ input.length }} / 4000</span>
-          <span v-if="sendError" class="chat-error">{{ sendError }}</span>
-          <span class="chat-head-spacer" />
-          <n-button type="primary" size="small" :loading="sending" :disabled="!canSend" @click="send">发送</n-button>
-        </div>
-      </footer>
     </section>
 
-    <!-- 上下文 / 信息面板 -->
-    <aside v-if="panelOpen" class="chat-panel" :class="{ 'is-open': compact }">
-      <n-button v-if="compact" text size="small" aria-label="收起模型面板" @click="panelOpen = false">收起面板</n-button>
-      <section class="chat-panel-block model-workbench">
-        <div class="chat-panel-title">模型编排 <router-link to="/models" class="chat-panel-link">管理</router-link></div>
-        <div class="role-summary"><span class="role-pill">Router</span><span>{{ binding('router')?.model || '未配置' }}</span></div>
-        <label class="role-summary" for="chat-model"><span class="role-pill primary">Chat</span><span>当前会话</span></label>
-        <n-select id="chat-model" aria-label="Chat 模型" :value="draftModel" :options="modelOptions" filterable clearable
-                  placeholder="跟随默认 Chat" :disabled="!runtime || modelSaving" @update:value="draftModel = $event" />
-        <label class="context-label">上下文窗口 · tokens
-          <n-input-number v-model:value="draftWindow" aria-label="上下文窗口" :min="16384" :max="2097152" :step="1024" clearable
-                          placeholder="未知 / 不额外限制" :disabled="!runtime || modelSaving" />
-        </label>
-        <n-button size="small" secondary :loading="modelSaving" :disabled="!activeId || !runtime || !modelDirty || sending || thinking" @click="applyModel">应用到本会话</n-button>
-        <p v-if="modelError" class="chat-error" role="alert">{{ modelError }}</p>
-        <div class="role-summary"><span class="role-pill">Agent</span><span>{{ binding('agent')?.model || '未配置' }}</span></div>
-      </section>
-      <section class="chat-panel-block">
+    <n-drawer v-model:show="panelOpen" :width="Math.min(360, viewportWidth - 24)" placement="right" :style="{ background: ui.dark ? '#212121' : '#fff' }">
+      <n-drawer-content title="会话信息" :native-scrollbar="false" :body-content-style="{ padding: '0 24px 24px' }">
+        <template #header><div class="chat-panel-heading">会话信息<button class="chat-icon-button" aria-label="收起模型面板" @click="panelOpen = false">×</button></div></template>
+        <aside class="chat-panel" :class="{ 'is-dark': ui.dark }">
+          <section class="chat-panel-block">
+            <div class="chat-panel-title">模型编排</div>
+            <div v-for="role in ['router', 'chat', 'agent']" :key="role" class="role-summary"><span class="role-pill">{{ { router: 'Router', chat: 'Chat', agent: 'Agent' }[role] }}</span><span>{{ role === 'chat' ? activeModel || '未配置' : binding(role)?.model || '未配置' }}</span></div>
+          </section>
+          <section class="chat-panel-block">
         <div class="chat-panel-title">生成统计 <n-button text size="tiny" :disabled="!activeId" @click="loadRuntime(activeId)">刷新</n-button></div>
         <p v-if="runtimeError" class="chat-error" role="alert">{{ runtimeError }}</p>
         <div class="token-speed mono">{{ speed(latestCall?.tokens_per_second) }}</div>
@@ -191,20 +217,32 @@
         <router-link to="/memories" class="chat-panel-link">记忆库</router-link>
         <router-link to="/relations" class="chat-panel-link">关系图谱</router-link>
       </section>
-    </aside>
+
+        </aside>
+      </n-drawer-content>
+    </n-drawer>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { NPopover } from 'naive-ui'
 import { api, TOKEN_KEY } from '../api'
 import { subscribeWs } from '../ws'
-import { actionColor, fmtAgo } from '../fmt'
+import { actionColor } from '../fmt'
+import { useUiStore } from '../store/ui'
 import YtIcon from '../components/YtIcon.vue'
 import YtSkeleton from '../components/YtSkeleton.vue'
 import EmptyState from '../components/EmptyState.vue'
 import mascot from '../assets/mascot.png'
 
+const ui = useUiStore()
+const viewportWidth = ref(window.innerWidth)
+const sidebarHidden = ref(false)
+const sidebarEl = ref(null)
+const sidebarTrigger = ref(null)
+const inputEl = ref(null)
+const modelMenuOpen = ref(false)
 const MAX_TEXT = 4000
 const KEEP_MESSAGES = 300
 const REFRESH_OVERLAP = 50
@@ -224,7 +262,7 @@ const sending = ref(false)
 const sendError = ref('')
 const decisions = ref([])
 const failures = ref([])
-const panelOpen = ref(window.innerWidth >= 900)
+const panelOpen = ref(false)
 const listOpen = ref(false)
 const compact = ref(window.innerWidth < 900)
 const streamEl = ref(null)
@@ -274,7 +312,7 @@ async function applyModel() {
       chosen = [fallback.provider, fallback.model]
     }
     await api.put('/chat/model', { chat_id: chatId, selection: chosen ? { provider: chosen[0], model: chosen[1], context_window: draftWindow.value } : null })
-    if (activeId.value === chatId) await loadRuntime(chatId, true)
+    if (activeId.value === chatId) { await loadRuntime(chatId, true); modelMenuOpen.value = false }
   } catch (e) { if (activeId.value === chatId) modelError.value = e.response?.data?.error || e.message || '模型设置保存失败' }
   finally { modelSaving.value = false }
 }
@@ -407,7 +445,8 @@ async function selectSession(chatId) {
   activeId.value = chatId
   runtime.value = null; runtimeError.value = ''; modelError.value = ''; draftModel.value = null; draftWindow.value = null
   void loadRuntime(chatId, true)
-  listOpen.value = false
+  closeSidebar(false)
+  modelMenuOpen.value = false
   messages.value = []
   lastId.value = 0
   messagesError.value = ''
@@ -447,6 +486,7 @@ async function send() {
     sendError.value = e.response?.data?.error || '发送失败'
   } finally {
     sending.value = false
+    nextTick(() => inputEl.value?.focus())
   }
 }
 
@@ -480,10 +520,35 @@ function onEvent(event) {
   queueRefresh(chatId)
 }
 
+function closeSidebar(hideDesktop = true) {
+  listOpen.value = false
+  if (!compact.value && hideDesktop) sidebarHidden.value = true
+  nextTick(() => sidebarTrigger.value?.focus())
+}
+function openSidebar() {
+  if (compact.value) {
+    listOpen.value = true
+    nextTick(() => sidebarEl.value?.querySelector('button')?.focus())
+  } else sidebarHidden.value = false
+}
+function sidebarKeydown(event) {
+  if (!compact.value || !listOpen.value) return
+  if (event.key === 'Escape') { event.preventDefault(); closeSidebar(); return }
+  if (event.key !== 'Tab') return
+  const items = [...sidebarEl.value.querySelectorAll('a[href], button:not(:disabled), input')]
+  const first = items[0], last = items.at(-1)
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+}
+watch(input, async () => {
+  await nextTick()
+  const el = inputEl.value
+  if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 200)}px` }
+})
+
 function onResize() {
-  const wasCompact = compact.value
+  viewportWidth.value = window.innerWidth
   compact.value = window.innerWidth < 900
-  if (!wasCompact && compact.value) panelOpen.value = false
   if (!compact.value) listOpen.value = false
 }
 
@@ -507,475 +572,141 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.chat-layout {
-  position: relative;
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  background: var(--yt-bg);
+.chat-layout, .chat-model-menu, .chat-panel {
+  --chat-bg: #fff;
+  --chat-side: #f9f9f9;
+  --chat-soft: #f3f3f3;
+  --chat-hover: #ececec;
+  --chat-line: #e7e7e7;
+  --chat-ink: #252525;
+  --chat-muted: #6d6d6d;
+  color: var(--chat-ink);
 }
-
-.chat-sessions {
-  width: 260px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 12px;
-  background: var(--yt-surface);
-  border-right: 1px solid var(--yt-card-border);
-  min-height: 0;
-}
-
-.chat-sessions-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.chat-sessions-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--yt-ink-1);
-}
-
-.chat-sessions-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-right: 2px;
-}
-
-.chat-session {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--yt-ink-2);
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
-}
-
-.chat-session:hover {
-  background: var(--yt-hover-bg);
-  border-color: var(--yt-card-border);
-}
-
-.chat-session.active {
-  background: var(--yt-active-bg);
-  border-color: var(--yt-primary);
-}
-
-.chat-session-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--yt-ink-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-session-preview {
-  font-size: 12px;
-  color: var(--yt-ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-session-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--yt-ink-3);
-}
-
-.chat-main {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.chat-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--yt-card-border);
-  background: var(--yt-surface);
-}
-
-.chat-head-title {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.chat-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--yt-ink-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-sub {
-  font-size: 11.5px;
-  color: var(--yt-ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-head-spacer {
-  flex: 1;
-}
-
-.chat-alert {
-  margin: 12px 16px 0;
-  border-radius: 10px;
-}
-
-.chat-stream {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.chat-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-}
-
-.chat-row.is-user {
-  justify-content: flex-end;
-}
-
-.chat-avatar {
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: 8px;
-  object-fit: cover;
-  background: var(--yt-soft-bg);
-  border: 1px solid var(--yt-card-border);
-}
-
-.chat-bubble {
-  max-width: min(680px, 76%);
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--yt-card-border);
-  background: var(--yt-surface);
-  box-shadow: var(--yt-card-shadow);
-}
-
-.chat-row.is-user .chat-bubble {
-  border-color: var(--yt-primary);
-  background: var(--yt-active-bg);
-}
-
-.chat-bubble.is-thinking {
-  color: var(--yt-ink-3);
-  font-size: 13px;
-}
-
-.chat-text {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--yt-ink-1);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.chat-images {
-  margin-top: 8px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.chat-image {
-  max-width: min(260px, 100%);
-  max-height: 320px;
-  border-radius: 12px;
-  border: 1px solid var(--yt-card-border);
-  background: var(--yt-soft-bg);
-  object-fit: contain;
-}
-
-.chat-meta {
-  margin-top: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  font-size: 11.5px;
-  color: var(--yt-ink-3);
-}
-
-.chat-chip {
-  padding: 1px 6px;
-  border-radius: 5px;
-  border: 1px solid var(--yt-card-border);
-  background: var(--yt-soft-bg);
-  font-size: 11px;
-}
-
-.chat-state {
-  padding: 1px 6px;
-  border-radius: 5px;
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--yt-soft-bg);
-  color: var(--yt-ink-2);
-}
-
-.chat-state.pending,
-.chat-state.deciding,
-.chat-state.executing {
-  background: var(--yt-active-bg);
-  color: var(--yt-primary);
-}
-
-.chat-state.failed {
-  background: var(--yt-danger-soft);
-  color: var(--yt-danger);
-}
-
-.chat-state.uncertain {
-  background: var(--yt-warning-soft);
-  color: var(--yt-warning);
-}
-
-.chat-welcome {
-  margin: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 40px 16px;
-  text-align: center;
-}
-
-.chat-welcome-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  object-fit: cover;
-  background: var(--yt-soft-bg);
-  border: 1px solid var(--yt-card-border);
-}
-
-.chat-welcome-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--yt-ink-1);
-}
-
-.chat-welcome-hint {
-  font-size: 12.5px;
-  color: var(--yt-ink-3);
-  max-width: 320px;
-}
-
-.chat-composer {
-  flex: none;
-  padding: 12px 16px 14px;
-  border-top: 1px solid var(--yt-card-border);
-  background: var(--yt-surface);
-}
-
-.chat-input {
-  width: 100%;
-  resize: none;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--yt-card-border);
-  background: var(--yt-bg);
-  color: var(--yt-ink-1);
-  font-size: 14px;
-  line-height: 1.55;
-  outline: none;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.chat-input:focus {
-  border-color: var(--yt-primary);
-  box-shadow: 0 0 0 3px var(--yt-ring);
-}
-
-.chat-input:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.chat-composer-foot {
-  margin-top: 8px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.chat-count {
-  font-size: 11.5px;
-  color: var(--yt-ink-3);
-}
-
-.chat-error {
-  font-size: 12px;
-  color: var(--yt-danger);
-}
-
-.chat-panel {
-  width: 300px;
-  flex: none;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 16px 14px;
-  background: var(--yt-surface);
-  border-left: 1px solid var(--yt-card-border);
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.chat-panel-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.chat-panel-title {
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--yt-ink-3);
-}
-
-.chat-facts {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-}
-
-.chat-facts dt {
-  font-size: 11.5px;
-  color: var(--yt-ink-3);
-}
-
-.chat-facts dd {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: var(--yt-ink-1);
-  overflow-wrap: anywhere;
-}
-
-.chat-decision {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--yt-card-border);
-  border-radius: 8px;
-  background: var(--yt-bg);
-}
-
-.chat-decision-action {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-}
-
-.chat-decision-text {
-  flex: 1;
-  min-width: 0;
-  font-size: 12.5px;
-  color: var(--yt-ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-decision-time {
-  font-size: 11px;
-  color: var(--yt-ink-3);
-}
-
-.chat-panel-link {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--yt-primary);
-  text-decoration: none;
-}
-
-.chat-panel-link:hover {
-  text-decoration: underline;
-}
-
+.is-dark { --chat-bg: #212121; --chat-side: #171717; --chat-soft: #2f2f2f; --chat-hover: #303030; --chat-line: #3d3d3d; --chat-ink: #ececec; --chat-muted: #aaa; }
+.chat-layout { display: flex; height: 100%; min-height: 0; background: var(--chat-bg); }
+button, a, input, textarea { -webkit-tap-highlight-color: transparent; }
+button { color: inherit; font: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--chat-muted); outline-offset: 3px; }
+svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.chat-sessions { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; padding: 14px 12px 10px; background: var(--chat-side); }
+.chat-sessions-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 22px 8px; }
+.chat-brand { display: flex; align-items: center; gap: 9px; color: inherit; text-decoration: none; font-size: 17px; font-weight: 650; }
+.chat-brand img { width: 30px; height: 30px; border-radius: 10px; }
+.chat-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--chat-muted); }
+.chat-icon-button:hover, .chat-details-trigger:hover, .chat-model-trigger:hover { background: var(--chat-hover); }
+.chat-new { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 0; border-radius: 9px; background: transparent; text-align: left; font-weight: 550; }
+.chat-new:hover { background: var(--chat-hover); }
+.chat-search { display: flex; align-items: center; gap: 12px; margin: 1px 0 22px; padding: 9px 12px; color: var(--chat-muted); }
+.chat-search input { width: 100%; min-width: 0; background: none; border: 0; outline: none; color: var(--chat-ink); font-size: 13px; }
+.chat-search input::placeholder { color: var(--chat-muted); }
+.chat-search:focus-within { border-radius: 9px; box-shadow: inset 0 0 0 1px var(--chat-line); }
+.chat-history-label { padding: 0 12px 10px; font-size: 11px; font-weight: 500; color: var(--chat-muted); }
+.chat-sessions-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.chat-session { display: block; width: 100%; flex-shrink: 0; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.chat-session:hover, .chat-session.active { background: var(--chat-hover); }
+.chat-session-title { display: block; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chat-sidebar-foot { padding-top: 12px; }
+.chat-management { display: flex; align-items: center; gap: 12px; padding: 10px 12px; color: inherit; font-size: 13px; text-decoration: none; border-radius: 8px; }
+.chat-management:hover { background: var(--chat-hover); }
+.chat-link-arrow { margin-left: auto; color: var(--chat-muted); }
+.chat-account { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 12px 8px 2px; border-top: 1px solid var(--chat-line); }
+.chat-account-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #e7e5e0; color: #555; font-size: 12px; }
+.chat-account > div { display: flex; flex: 1; flex-direction: column; gap: 1px; }
+.chat-account strong { font-weight: 550; font-size: 12px; }
+.chat-account div span { font-size: 10px; color: var(--chat-muted); }
+.chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.chat-head { flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-height: 68px; padding: 12px 24px; }
+.chat-head-spacer { flex: 1; }
+.chat-model-trigger { display: inline-flex; align-items: center; gap: 9px; max-width: min(70%, 480px); min-width: 0; padding: 7px 10px; border: 0; border-radius: 9px; background: transparent; font-size: 18px; font-weight: 600; }
+.chat-model-trigger > span:first-child { flex-shrink: 0; }
+.chat-live-model { font-size: 14px; font-weight: 400; color: var(--chat-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-model-trigger svg { width: 14px; height: 14px; color: var(--chat-muted); }
+.chat-details-trigger { display: inline-flex; align-items: center; gap: 7px; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; font-size: 12px; color: var(--chat-muted); white-space: nowrap; }
+.chat-alert { width: calc(100% - 48px); max-width: 768px; margin: 0 auto 10px; flex-shrink: 0; }
+.chat-conversation { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.chat-stream { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
+.chat-stream-inner { width: 100%; max-width: 816px; padding: 32px 24px 12px; margin: 0 auto; }
+.chat-row { display: flex; margin-bottom: 32px; }
+.chat-row.is-user { justify-content: flex-end; }
+.chat-bubble { min-width: 0; max-width: 100%; }
+.is-user .chat-bubble { max-width: 82%; padding: 11px 18px; border-radius: 24px; background: var(--chat-soft); }
+.chat-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.85; }
+.chat-images { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.chat-image { display: block; max-width: 100%; width: auto; max-height: 360px; border-radius: 14px; object-fit: contain; }
+.chat-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 7px; font-size: 10px; line-height: 1.5; color: var(--chat-muted); }
+.is-user .chat-meta { justify-content: flex-end; }
+.chat-state.failed, .chat-error { color: var(--yt-danger); }
+.chat-state.uncertain { color: var(--yt-warning); }
+.chat-thinking { display: flex; align-items: center; gap: 9px; color: var(--chat-muted); font-size: 13px; }
+.chat-thinking span { width: 9px; height: 9px; background: currentColor; border-radius: 50%; animation: chat-pulse 1.5s ease-in-out infinite; }
+@keyframes chat-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .chat-thinking span { animation: none; } }
+.chat-welcome { text-align: center; padding: 0 16px 28px; }
+.chat-welcome-logo { width: 52px; height: 52px; object-fit: cover; border-radius: 18px; margin-bottom: 16px; }
+.chat-welcome h1 { margin: 0 0 10px; font-size: 29px; line-height: 1.4; font-weight: 550; letter-spacing: -.5px; }
+.chat-welcome p { margin: 0 0 18px; font-size: 13px; color: var(--chat-muted); }
+.is-empty { justify-content: center; padding-bottom: clamp(40px, 12vh, 140px); }
+.is-empty .chat-stream { flex: 0 1 auto; }
+.is-empty .chat-stream-inner { padding-top: 20px; }
+.chat-composer-wrap { width: 100%; max-width: 816px; align-self: center; padding: 8px 24px max(12px, env(safe-area-inset-bottom)); flex-shrink: 0; }
+.chat-composer { border: 1px solid var(--chat-line); border-radius: 26px; padding: 16px 12px 10px 20px; background: var(--chat-bg); box-shadow: 0 3px 16px #00000006; }
+.chat-composer:focus-within { border-color: var(--chat-muted); }
+.chat-input { display: block; width: 100%; padding: 0 10px 0 0; min-height: 28px; max-height: 200px; resize: none; border: 0; outline: 0; background: none; font: inherit; font-size: 15px; line-height: 1.7; color: var(--chat-ink); }
+.chat-input::placeholder { color: var(--chat-muted); }
+.chat-input:disabled { opacity: .55; }
+.chat-composer-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.chat-composer-hint { font-size: 10px; color: var(--chat-muted); }
+.chat-count { font-size: 10px; color: var(--chat-muted); }
+.chat-send { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border: 0; border-radius: 50%; background: var(--chat-ink); color: var(--chat-bg); }
+.chat-send:disabled { opacity: .18; }
+.chat-send:not(:disabled):hover { opacity: .8; }
+.chat-send svg { width: 21px; height: 21px; stroke-width: 2; }
+.chat-composer-caption { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px 14px; min-height: 26px; padding-top: 10px; font-size: 10px; color: var(--chat-muted); }
+.chat-inline-metrics { border: 0; padding: 0; background: none; color: inherit; font-size: 10px; }
+.chat-inline-metrics:hover { text-decoration: underline; }
+.chat-draft-warning { color: var(--yt-warning); font-size: 11px; }
+.chat-draft-warning button { border: 0; background: none; color: inherit; text-decoration: underline; padding: 0; }
+.chat-error { font-size: 12px; overflow-wrap: anywhere; margin: 10px 0; }
+.chat-panel-block { border-bottom: 1px solid var(--chat-line); padding: 22px 0; }
+.chat-panel-block:last-child { border-bottom: 0; }
+.chat-panel-title { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+.chat-panel-heading { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.chat-model-menu .chat-panel-title { margin-bottom: 0; }
+.role-summary { display: flex; align-items: baseline; gap: 12px; margin: 10px 0; font-size: 12px; overflow-wrap: anywhere; }
+.role-pill { width: 48px; flex-shrink: 0; color: var(--chat-muted); font-size: 11px; }
+.context-label { display: flex; flex-direction: column; gap: 7px; margin-top: 18px; font-size: 12px; }
+.token-speed { font-size: 27px; font-weight: 550; letter-spacing: -1px; }
+.metric-note { color: var(--chat-muted); font-size: 11px; line-height: 1.7; margin: 8px 0 12px; }
+.chat-facts { margin: 14px 0; font-size: 11px; }
+.chat-facts > div { display: flex; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
+.chat-facts dt { color: var(--chat-muted); flex-shrink: 0; }
+.chat-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.context-meter { height: 4px; border-radius: 4px; overflow: hidden; background: var(--chat-soft); }
+.context-meter span { display: block; height: 100%; background: var(--chat-muted); }
+.chat-decision { display: flex; gap: 8px; align-items: baseline; margin: 12px 0; font-size: 11px; }
+.chat-decision-action { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+.chat-decision-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chat-decision-time { color: var(--chat-muted); font-size: 10px; }
+.chat-panel-link { display: inline-block; color: var(--chat-muted); font-size: 11px; text-decoration: none; margin: 12px 16px 0 0; }
+.chat-panel-link:hover { color: var(--chat-ink); text-decoration: underline; }
+.chat-backdrop { position: absolute; inset: 0; border: 0; z-index: 19; background: #0005; }
 @media (max-width: 899px) {
-  .chat-sessions {
-    position: absolute;
-    z-index: 5;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: min(280px, 84%);
-    box-shadow: var(--yt-card-shadow-hover);
-    display: none;
-  }
-
-  .chat-sessions.is-open {
-    display: flex;
-  }
-
-  .chat-panel {
-    display: none;
-  }
-
-  .chat-bubble {
-    max-width: 86%;
-  }
-}
-.chat-live-model { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--yt-ink-3); font-size: 12px; }
-.model-workbench { display: flex; flex-direction: column; gap: 12px; }
-.role-summary { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; color: var(--yt-ink-2); }
-.role-summary > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.role-pill { flex: none; padding: 3px 8px; border: 1px solid var(--yt-card-border); border-radius: 6px; font-weight: 600; color: var(--yt-ink-2); }
-.role-pill.primary { background: var(--yt-active-bg); border-color: transparent; color: var(--yt-primary); }
-.context-label { display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: var(--yt-ink-3); }
-.model-workbench .n-select, .context-label .n-input-number { width: 100%; }
-.token-speed { font-size: 27px; font-weight: 600; letter-spacing: -.04em; color: var(--yt-ink-1); }
-.metric-note { color: var(--yt-ink-3); font-size: 11px; line-height: 1.7; margin: 8px 0; }
-.context-meter { height: 5px; overflow: hidden; border-radius: 8px; background: var(--yt-active-bg); margin-top: 12px; }
-.context-meter > span { display: block; height: 100%; background: var(--yt-primary); transition: width .2s; }
-.chat-panel-title { display: flex; align-items: center; justify-content: space-between; }
-.chat-panel-title .chat-panel-link { font-size: 11px; }
-.chat-composer-status { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 10px; color: var(--yt-ink-3); font-size: 11px; overflow-wrap: anywhere; }
-@media (max-width: 899px) {
-  .chat-panel.is-open { display: block; position: absolute; z-index: 6; right: 0; top: 0; bottom: 0; width: min(320px, 88%); overflow-y: auto; background: var(--yt-elevated); box-shadow: var(--yt-card-shadow-hover); }
-  .chat-live-model { max-width: 100px; }
+  .chat-layout { position: relative; }
+  .chat-sessions { position: absolute; z-index: 20; inset: 0 auto 0 0; width: min(300px, 85vw); box-shadow: 10px 0 35px #0001; }
+  .chat-head { min-height: 60px; padding: 8px 12px; gap: 4px; }
+  .chat-model-trigger { padding: 8px 6px; font-size: 16px; }
+  .chat-live-model { font-size: 12px; }
+  .chat-details-trigger { padding: 9px; }
+  .chat-details-trigger > span { display: none; }
+  .chat-stream-inner { padding: 24px 20px 8px; }
+  .chat-stream { scrollbar-gutter: auto; }
+  .chat-text { font-size: 14px; }
+  .chat-row { margin-bottom: 26px; }
+  .chat-composer-wrap { padding: 8px 12px max(10px, env(safe-area-inset-bottom)); }
+  .chat-composer { padding: 14px 10px 8px 16px; border-radius: 23px; }
+  .chat-composer-hint { font-size: 9px; }
+  .chat-welcome h1 { font-size: 25px; }
+  .chat-alert { width: calc(100% - 24px); }
 }
 </style>
