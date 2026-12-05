@@ -28,7 +28,7 @@
 官方 Linux设备SDK依赖有效的系统 machine-id。Debian精简容器缺失时会返回 `AUTH_DEVICE_UNAVAILABLE`，尚未进入扫码；不能靠反复登录解决。新版运行时为应用准备可写的 `/var/lib/dbus`，插件仅在两个标准系统标识均无效时生成随机32位十六进制标识，保存为私有 `auth_dir/machine-id`（0600），将 `/var/lib/dbus/machine-id` 链接到它。保留有效系统标识，不覆盖已有无效文件，不挂载宿主机标识。容器重建后重新建立链接、复用同一持久标识；自行部署须同步更新运行时，单换应用二进制无法补齐目录权限。
 
 1. 管理会话发起 `POST /api/plugins/douyin/auth`，后台校验版本并执行 `auth login --begin`。有效的现有授权直接复用。
-2. `GET /api/plugins/douyin/auth` 只读本地任务进度，不向抖音轮询登录。等待态返回图片任务ID、到期与最小重查间隔，不返回凭据、验证URL或文件路径。
+2. `GET /api/plugins/douyin/auth` 只读本地任务进度，不向抖音轮询登录。同一有效二维码不会随进度轮询反复下载或闪动。等待态返回图片任务ID、到期与最小重查间隔，不返回凭据、验证URL或文件路径。
 3. 页面通过 Bearer 请求 `GET /api/plugins/douyin/auth/qr/{id}` 获取PNG Blob，图片不带URL查询凭据，`no-store`，只允许发起会话读取有效期内当前任务的图片。私有目录之外的文件、非PNG或超512KB图片均拒绝。
 4. 人工扫码并确认后点击「已扫码，检查登录」，`POST /api/plugins/douyin/auth/complete` 才执行一次 `--complete`。pending保留同一流程，遵守官方重试间隔；不自动反复确认。成功后用本地状态确认凭据，并在宿主更新锁中补丁保存路径、启用插件，保留其他限额和范围。
 

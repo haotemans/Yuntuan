@@ -38,7 +38,7 @@ async function loadQr(id) {
     qrUrl.value=URL.createObjectURL(data)
   } catch { if(!disposed && current===generation) qrError.value='二维码无法加载，请重新获取' }
 }
-watch(() => [phase.value,status.value.qr_id],() => { void loadQr(status.value.qr_id) })
+watch([phase,() => status.value.qr_id],() => { void loadQr(status.value.qr_id) })
 watch(() => working.value || ['waiting','occupied'].includes(phase.value),v=>emit('busy',v))
 function apply(data) {
   const connected=data.phase==='connected' && phase.value!=='connected'

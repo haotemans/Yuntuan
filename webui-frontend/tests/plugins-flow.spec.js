@@ -12,6 +12,7 @@ test('douyin QR stays private and completion requires an explicit scan confirmat
   // Status polling must never perform provider completion.
   await expect.poll(()=>state.douyinRequests.filter(r=>r.method==='GET'&&r.url.endsWith('/auth')).length).toBeGreaterThan(1)
   expect(state.authWrites).toEqual(['/api/plugins/douyin/auth'])
+  expect(state.douyinRequests.filter(r=>r.url.includes('/qr/'))).toHaveLength(1)
   const qrRequest=state.douyinRequests.find(r=>r.url.includes('/qr/'))
   expect(qrRequest.headers.authorization).toBe('Bearer test-only')
   expect(new URL(qrRequest.url).search).toBe('')
