@@ -73,11 +73,27 @@ fn normalize(value: &str) -> Result<Url> {
         url.set_host(Some("raw.githubusercontent.com"))?;
         let path = url.path().replacen("/blob/", "/", 1);
         url.set_path(&path);
+    } else if url.host_str() == Some("github.com") {
+        let parts: Vec<_> = url.path().trim_matches('/').split('/').collect();
+        if parts.len() == 2 && parts.iter().all(|p| !p.is_empty()) {
+            let path = format!(
+                "/{}/{}/archive/HEAD.tar.gz",
+                parts[0],
+                parts[1].trim_end_matches(".git")
+            );
+            url.set_path(&path);
+        }
     }
     Ok(url)
 }
 async fn download(value: &str) -> Result<(Vec<u8>, String, String)> {
     let mut url = normalize(value)?;
+    // GitHub codeload redirects lose the archive suffix in their URL path.
+    let requested_name = url
+        .path_segments()
+        .and_then(|mut p| p.next_back())
+        .unwrap_or("")
+        .to_owned();
     for _ in 0..6 {
         let host = url.host_str().context("下载地址缺少主机")?.to_string();
         let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 443))
@@ -112,11 +128,18 @@ async fn download(value: &str) -> Result<(Vec<u8>, String, String)> {
             response.content_length().unwrap_or(0) <= MAX_BYTES as u64,
             "下载超过32MiB"
         );
-        let name = url
-            .path_segments()
-            .and_then(|mut p| p.next_back())
-            .unwrap_or("")
-            .to_string();
+        let name = response
+            .headers()
+            .get("content-disposition")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| {
+                v.split(';').find_map(|p| {
+                    p.trim()
+                        .strip_prefix("filename=")
+                        .map(|s| s.trim_matches('"').to_string())
+                })
+            })
+            .unwrap_or_else(|| requested_name.clone());
         let mut data = vec![];
         while let Some(chunk) = response.chunk().await? {
             ensure!(data.len() + chunk.len() <= MAX_BYTES, "下载超过32MiB");
@@ -219,6 +242,10 @@ mod tests {
                 .unwrap()
                 .as_str(),
             "https://raw.githubusercontent.com/a/b/main/SKILL.md"
+        );
+        assert_eq!(
+            normalize("https://github.com/a/b").unwrap().as_str(),
+            "https://github.com/a/b/archive/HEAD.tar.gz"
         );
     }
 }

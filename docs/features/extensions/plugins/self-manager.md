@@ -31,7 +31,7 @@ source恰好提供一种来源：
 | --- | --- |
 | content_base64 + filename | WebUI本地上传或工具传入内容 |
 | local | `data/extensions-inbox` 内的相对文件名；拒绝越界和指向外部的符号链接 |
-| url | 公网HTTPS直接下载；GitHub blob链接转raw，支持公开归档/Release链接，私有仓库认证暂未实现 |
+| url | 公网HTTPS直接下载；GitHub blob链接转raw，仓库根链接取HEAD归档，支持公开归档/Release链接并保留重定向前的文件类型，私有仓库认证暂未实现 |
 | sha256 | 可选预期校验值；不匹配直接拒绝；无论是否提供都会记录实际SHA256 |
 
 不运行远端安装器页面。下载限制32MiB、总时间30秒、最多5次跳转；每跳独立解析并固定公网IP，不走代理、不访问内网地址。带签名query不会进入目录。上传API仅此路由允许45MiB的JSON体，以容纳base64。
