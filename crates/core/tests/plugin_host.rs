@@ -364,6 +364,10 @@ async fn ownership_config_hot_reload_and_lifecycle() {
         )
         .await;
     let list = host.list();
+    assert_eq!(list[0]["category"], "core");
+    let definition = ToolDefinition::of(tools.get("one.echo").unwrap().as_ref());
+    assert_eq!(definition.owner.as_deref(), Some("one"));
+    assert_eq!(definition.category, PluginCategory::Core);
     assert_eq!(list[0]["tools"], json!([{"name":"one.echo"}]));
     assert_eq!(list[1]["tools"], json!([{"name":"two.echo"}]));
     assert!(!serde_json::to_string(&list)
@@ -379,6 +383,7 @@ async fn ownership_config_hot_reload_and_lifecycle() {
         serde_json::from_value(host.list()[1]["settings"].clone()).unwrap();
     settings.timeout_ms = 500;
     host.save("two", settings.clone()).await.unwrap();
+    assert_eq!(tools.get("two.echo").unwrap().owner(), Some("two"));
     let bytes = std::fs::read_to_string(f.root.join("plugins/two/settings.json")).unwrap();
     assert!(bytes.contains("test-secret"));
     settings.timeout_ms = 0;

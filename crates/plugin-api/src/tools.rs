@@ -27,14 +27,42 @@ pub struct ToolCtx {
 }
 
 impl ToolCtx {
-    /// Infer the originating protocol/platform identifier from `chat_id` until
-    /// an explicit platform field is carried through all call sites.
+    /// Resolve adapter-registered prefixes; only numeric legacy QQ sessions and
+    /// legacy official IDs have compatibility fallbacks. Unknown is not OneBot.
     pub fn inferred_platform(&self) -> &'static str {
-        if self.chat_id.starts_with("qq-official_") {
+        if let Some(platform) = crate::platform::chat_platform(&self.chat_id) {
+            platform
+        } else if self.chat_id.starts_with("qq-official_") {
             "qq_official"
-        } else {
+        } else if !self.chat_id.is_empty() && self.chat_id.bytes().all(|b| b.is_ascii_digit()) {
             "onebot"
+        } else {
+            "unknown"
         }
+    }
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+    #[test]
+    fn registered_and_unknown_channels_never_fall_through_to_onebot() {
+        crate::platform::register("tool-context-test_", "test_channel");
+        let context = |id: &str| ToolCtx { task_id:None, chat_id:id.into(), chat_type:"private".into(), sender_pid:"p_42".into(), locale:None };
+        assert_eq!(context("tool-context-test_room").inferred_platform(), "test_channel");
+        assert_eq!(context("web-chat_private_unregistered").inferred_platform(), "unknown");
+        assert_eq!(context("future-chat_room").inferred_platform(), "unknown");
+        assert_eq!(context("").inferred_platform(), "unknown");
+        assert_eq!(context("42").inferred_platform(), "onebot");
+        assert_eq!(context("qq-official_private_123_openid").inferred_platform(), "qq_official");
+    }
+    #[test]
+    fn old_persisted_tool_contracts_keep_conservative_defaults() {
+        let old = serde_json::json!({"name":"old","description":"old","input_schema":{"type":"object"},"output_schema":null,"policy":{},"artifact_retention":"keep"});
+        let definition: ToolDefinition = serde_json::from_value(old).unwrap();
+        assert_eq!(definition.category, crate::PluginCategory::Core);
+        assert!(definition.owner.is_none());
+        assert_eq!(definition.policy.effect, ToolEffect::Unknown);
     }
 }
 
@@ -54,6 +82,8 @@ pub struct ToolOutput {
 /// send + sync 是因为 Registry 在 tokio 多任务间共享。
 #[async_trait]
 pub trait Tool: Send + Sync {
+    fn category(&self) -> crate::PluginCategory { crate::PluginCategory::Core }
+    fn owner(&self) -> Option<&'static str> { None }
     /// 工具名（稳定 ID，Registry 用这个名字索引；命令与 Agent 都用同一份）
     fn name(&self) -> &'static str;
     /// 一句中文描述（给 WebUI 展示与 LLM prompt 用）
@@ -141,6 +171,10 @@ impl Default for ToolPolicy {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolDefinition {
+    #[serde(default)]
+    pub category: crate::PluginCategory,
+    #[serde(default)]
+    pub owner: Option<String>,
     pub name: String,
     pub description: String,
     pub input_schema: Value,
@@ -154,6 +188,8 @@ impl ToolDefinition {
         policy.timeout_ms = policy.timeout_ms.clamp(1, 120_000);
         let schema = tool.parameters_schema();
         Self {
+            category: tool.category(),
+            owner: tool.owner().map(str::to_owned),
             name: tool.name().into(),
             description: tool.description().into(),
             input_schema: if schema.is_null() {

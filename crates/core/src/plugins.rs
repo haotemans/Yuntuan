@@ -177,10 +177,14 @@ impl Gate {
 }
 struct HostedTool {
     inner: Arc<dyn Tool>,
+    owner: &'static str,
+    category: PluginCategory,
     gate: Arc<Gate>,
 }
 #[async_trait]
 impl Tool for HostedTool {
+    fn owner(&self) -> Option<&'static str> { Some(self.owner) }
+    fn category(&self) -> PluginCategory { self.category }
     fn name(&self) -> &'static str {
         self.inner.name()
     }
@@ -762,6 +766,8 @@ impl PluginManager {
                             .map(|inner| {
                                 Arc::new(HostedTool {
                                     inner,
+                                    owner: meta.id,
+                                    category: plugin.category(),
                                     gate: gate.clone(),
                                 }) as Arc<dyn Tool>
                             })
@@ -839,6 +845,7 @@ impl PluginManager {
                 "name":e.meta.id, "display_name":e.meta.name, "version":e.meta.version,
                 "revision":e.revision.load(Ordering::Acquire).to_string(),
                 "description":e.meta.description, "presentation":e.plugin.presentation(),
+                "category":e.plugin.category(),
                 "api_version":e.meta.api_version, "enabled":desired.enabled, "loaded":loaded,
                 "requires_onebot": e.plugin.requires_onebot(),
                 "requires_group":e.plugin.requires_group(),
@@ -1171,6 +1178,8 @@ impl PluginManager {
                     .map(|inner| {
                         Arc::new(HostedTool {
                             inner,
+                            owner: entry.meta.id,
+                            category: entry.plugin.category(),
                             gate: gate.clone(),
                         }) as Arc<dyn Tool>
                     })

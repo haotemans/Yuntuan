@@ -51,6 +51,7 @@ impl Drop for QqPlatformPlugin {
 
 #[async_trait]
 impl Plugin for QqPlatformPlugin {
+    fn category(&self) -> PluginCategory { PluginCategory::Channel }
     fn metadata(&self) -> PluginMeta {
         PluginMeta {
             id: "qq",

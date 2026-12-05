@@ -56,6 +56,7 @@ pub struct ModeratorPlugin {
 }
 #[async_trait]
 impl Plugin for ModeratorPlugin {
+    fn category(&self) -> PluginCategory { PluginCategory::Channel }
     fn presentation(&self) -> PluginPresentation {
         PluginPresentation {
             purpose: "撤回、禁言、好友申请与入群审核",

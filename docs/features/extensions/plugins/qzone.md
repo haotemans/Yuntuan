@@ -6,6 +6,8 @@
 
 ## 入口与配置
 
+鹿鸣声明 Channel 分类，归入渠道专属能力，Tool 的插件归属与分类由宿主统一提供。分类不改变现有账号授权或可用渠道，见[扩展宿主](../host.md)。
+
 编译期插件 `qzone` 注册 `qzone.publish`、`qzone.status`、`qzone.history` 三组同名 Tool/Skill。独立配置页为 `/plugins/qzone`，复用公共插件表单、启停、会话范围、能力开关和调用统计；不另设模型、登录 Cookie 或私有调度器。新安装默认未启用，沿用宿主启停规则。
 
 | 入口 | 行为 |

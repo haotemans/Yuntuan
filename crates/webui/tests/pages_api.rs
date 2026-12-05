@@ -826,7 +826,11 @@ async fn pages_api_full_pass() {
 
     // 插件目录来自运行时，配置校验失败不能覆盖旧配置。
     let (_, plugins) = rig.get("/api/plugins/list").await;
+    let (_, platforms) = rig.get("/api/platforms").await;
+    assert_eq!(plugins["channels"], platforms["platforms"]);
+    assert!(plugins["channels"].is_array());
     assert_eq!(plugins["plugins"][0]["name"], "qq");
+    assert_eq!(plugins["plugins"][0]["category"], "channel");
     assert_eq!(plugins["plugins"][0]["loaded"], false);
     let mut settings = plugins["plugins"][0]["settings"].clone();
     settings["config"]["operator_qqs"] = json!("123456");
