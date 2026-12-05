@@ -5,7 +5,7 @@ export const useUiStore = defineStore('ui', {
   state: () => ({
     mood: 'calm',
     dark: localStorage.getItem('yt_theme') === 'dark',
-    collapsed: localStorage.getItem('yt_sider') === 'collapsed',
+    collapsed: localStorage.getItem('yt_sider') !== 'expanded',
   }),
   actions: {
     setMood(m) { if (m) this.mood = m },

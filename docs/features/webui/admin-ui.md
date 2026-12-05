@@ -8,6 +8,10 @@
 
 ## 实际行为
 
+管理外壳桌面导航默认收为图标，名称通过统一悬浮提示展示；仍尊重已保存的展开偏好，导航按钮可切回文字模式。侧栏与顶部的导航、主题、管理员图标支持鼠标悬停提示、键盘聚焦提示和Escape关闭，点击后收起提示；链接保留可访问名称与当前页标识，提示在body浮层显示以避开侧栏滚动裁切。管理员菜单改为点击打开。触屏导航抽屉始终显示文字，不依赖悬停；连接状态与页面正文保持直接可读。
+
+外壳源码：`webui-frontend/src/App.vue`、`webui-frontend/src/components/NavRail.vue`、`webui-frontend/src/components/IconHint.vue`、`webui-frontend/src/store/ui.js`。`dashboard-flow.spec.js`覆盖默认图标、悬停/焦点提示、Escape、展开持久化、主题/账号菜单和手机导航。
+
 自知核心插件的连接配置页提供本地上传、GitHub/官方下载链接及服务器inbox导入，显示实际验证回执、启停与回退。`/api/extensions`复用管理员会话校验，仅该上传路由提高JSON请求体限额；具体协议及执行边界见[自知](../extensions/plugins/self-manager.md)。
 
 Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏；侧栏底部“管理控制台”可回到总览，其他页面仍使用原管理外壳。模型选择位于聊天顶部，Router / Chat / Agent、上下文及调用统计收进默认关闭的会话信息抽屉，速度统一显示 `t/s`。全局外壳采用动态视口高度，适配移动浏览器工具栏。接口、指标口径和界面行为见[Web聊天](../adapter-webchat/web-chat.md)，旧配置键兼容见[模型角色](models.md)。配置热重载继续安装用量统计与会话指标保存器，避免保存模型服务后统计中断。

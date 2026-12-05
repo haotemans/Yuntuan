@@ -1,28 +1,31 @@
 <template>
   <nav class="yt-rail" :class="[`is-${variant}`, { 'is-collapsed': collapsed }]" aria-label="主导航">
     <div v-if="variant === 'rail'" class="yt-rail-top">
-      <div class="yt-brand" @click="$emit('home')">
+      <IconHint label="返回聊天" :disabled="!collapsed">
+      <button type="button" class="yt-brand" aria-label="返回聊天" @click="$emit('home')">
         <img :src="mascot" class="yt-brand-logo" alt="云团" />
         <span class="yt-brand-name">云团</span>
-      </div>
+      </button>
+      </IconHint>
     </div>
 
     <div class="yt-rail-scroll">
       <div v-for="group in groups" :key="group.label" class="yt-rail-group">
         <div class="yt-rail-group-title">{{ group.label }}</div>
+        <IconHint v-for="item in group.items" :key="item.key" :label="item.label" :disabled="variant === 'drawer' || !collapsed" block v-slot="{descriptionId}">
         <router-link
-          v-for="item in group.items"
-          :key="item.key"
           :to="{ name: item.key }"
           class="yt-rail-item"
           :class="{ active: active === item.key }"
-          :title="item.label"
+          :aria-label="item.label"
+          :aria-describedby="descriptionId"
           :aria-current="active === item.key ? 'page' : undefined"
           @click="$emit('navigate')"
         >
           <yt-icon :name="item.icon" :size="18" />
           <span class="yt-rail-label">{{ item.label }}</span>
         </router-link>
+        </IconHint>
       </div>
     </div>
   </nav>
@@ -30,6 +33,7 @@
 
 <script setup>
 import YtIcon from './YtIcon.vue'
+import IconHint from './IconHint.vue'
 import mascot from '../assets/mascot.png'
 
 defineProps({
@@ -48,7 +52,7 @@ defineEmits(['home', 'navigate'])
 .yt-rail {
   width: 84px;
   flex: none;
-  height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--yt-surface);
@@ -70,6 +74,10 @@ defineEmits(['home', 'navigate'])
   flex-direction: column;
   gap: 6px;
   cursor: pointer;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
 }
 
 .yt-rail .yt-brand-name {
@@ -117,6 +125,11 @@ defineEmits(['home', 'navigate'])
 .yt-rail-item:hover {
   background: var(--yt-hover-bg);
   color: var(--yt-ink-1);
+}
+
+.yt-rail-item:focus-visible,.yt-rail .yt-brand:focus-visible {
+  outline:2px solid var(--yt-primary);
+  outline-offset:2px;
 }
 
 .yt-rail-item.active {
