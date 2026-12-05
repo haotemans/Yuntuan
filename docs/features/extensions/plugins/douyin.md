@@ -21,7 +21,7 @@
 
 从[官方安装说明](https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md)下载 **1.0.12** 对应系统发行包，核验官方 `SHA256SUMS-1.0.12` 后提取可执行文件到服务可访问的持久化目录。桥接层使用原始发行文件，不执行远程安装脚本、不创建自动更新安装记录，不自行升级。当前 Linux amd64 包 SHA256 为 `a8b0ab5a509578f9fcf4fa7539afb4931a71bdec45dd77859fd4316bb6ca7cf1`；Windows amd64 ZIP 为 `4b591df97558135e681aa449396fe9a629fae6fb9c3b1d02972c873ac85ce77b`。其他架构须单独核验官方支持；官方设备SDK不支持 Linux arm64扫码登录，本实现未作该平台验收。
 
-管理页「核心插件 → 清扬 → 连接配置」：高级配置填写 `cli_path` 绝对路径，可选填写专用 `auth_dir`，保存后点击「开始扫码连接」。未配置凭据目录时，管理入口使用数据库旁 `connectors/douyin-private`。开始、确认、后续业务共用固定可执行文件和同一个授权目录。
+管理页「核心插件 → 清扬 → 连接配置」：高级配置填写 `cli_path` 绝对路径，可选填写专用 `auth_dir`，保存后点击「开始扫码连接」。未配置凭据目录时，管理入口先规范化数据库所在目录为绝对路径，再使用旁边的 `connectors/douyin-private`，支持默认相对路径 `data`。开始、确认、后续业务共用固定可执行文件和同一个授权目录。
 
 服务显式设置 `DOUYIN_OPEN_CLI_AUTH_DIR`、`DOUYIN_OPEN_CLI_CONFIG_DIR`，并将 CLI 的临时目录固定在专用目录内。凭据可能含明文 token、私钥和设备信息：不放仓库、共享目录或普通输出附件中；Linux私有子目录强制0700，Windows部署需由管理员设置专用目录的NTFS访问权限。Docker部署把二进制和凭据放在持久化数据挂载下，重建应用后继续使用；不依赖临时容器可写层。
 

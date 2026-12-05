@@ -189,11 +189,7 @@ pub async fn start(
     let id = state.douyin_auth.reserve(owner(&headers)?).map_err(bad)?;
     tokio::spawn(async move {
         let work = async {
-            let auth_default = state
-                .db_path
-                .parent()
-                .context("数据目录不可用")?
-                .join("connectors/douyin-private");
+            let auth_default = default_auth_dir(&state.db_path).await?;
             let runtime = Runtime::new(
                 config["cli_path"].as_str().unwrap_or(""),
                 config["auth_dir"]
@@ -263,9 +259,38 @@ async fn save(state: &AppState, runtime: &Runtime) -> anyhow::Result<()> {
         .await
         .map_err(|_| anyhow::anyhow!("抖音授权已保存，但插件配置未应用，请检查插件状态"))
 }
+async fn default_auth_dir(db: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+    Ok(
+        tokio::fs::canonicalize(db.parent().context("数据目录不可用")?)
+            .await
+            .context("数据目录不可用")?
+            .join("connectors/douyin-private"),
+    )
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn relative_data_directory_resolves_to_an_absolute_persistent_auth_path() {
+        let root = std::path::PathBuf::from(format!(
+            "target/test-fixtures/douyin-auth-path-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        tokio::fs::create_dir_all(&root).await.unwrap();
+        let expected = tokio::fs::canonicalize(&root)
+            .await
+            .unwrap()
+            .join("connectors/douyin-private");
+        let actual = default_auth_dir(&root.join("yuantuan.db")).await.unwrap();
+        assert!(actual.is_absolute());
+        assert_eq!(actual, expected);
+        assert!(root.starts_with("target/test-fixtures"));
+        tokio::fs::remove_dir_all(root).await.unwrap();
+    }
     #[test]
     fn qr_is_bound_to_owner_job_and_expiry_and_never_exposes_paths() {
         let s = AuthState::default();
