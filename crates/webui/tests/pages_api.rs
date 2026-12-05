@@ -12,6 +12,19 @@ use yuantuan_core::db::SqliteExt;
 use yuantuan_webui::{serve, Extras};
 
 #[tokio::test]
+async fn extensions_api_is_authenticated_and_failed_install_doesnt_register_a_capability(){
+    let rig=start().await;
+    assert_eq!(rig.http.get(format!("{}/api/extensions",rig.base)).send().await.unwrap().status().as_u16(),401);
+    assert_eq!(rig.http.post(format!("{}/api/extensions",rig.base)).json(&json!({"operation":"install","id":"sample"})).send().await.unwrap().status().as_u16(),401);
+    let(status,body)=rig.get("/api/extensions").await;assert_eq!(status,200);assert_eq!(body["active"],true);
+    assert!(body["plugins"].as_array().unwrap().iter().any(|p|p["id"]=="self-manager"));
+    assert!(!body.to_string().contains("top-secret-token"));
+    let(status,body)=rig.post("/api/extensions",json!({"operation":"install","id":"sample","kind":"skill","source":{"content_base64":"dGVzdA==","filename":"SKILL.md"}})).await;
+    assert_eq!(status,400);assert!(body["error"].as_str().unwrap().contains("沙箱"));
+    assert_eq!(rig.get("/api/extensions").await.1["extensions"],json!({}));
+}
+
+#[tokio::test]
 async fn management_api_authenticates_grants_and_reloads_without_exposing_credentials() {
     let rig=start().await;
     assert_eq!(rig.http.get(format!("{}/api/management",rig.base)).send().await.unwrap().status().as_u16(),401);
@@ -400,12 +413,14 @@ async fn start() -> Rig {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let mut extras = Extras::for_test(cfg_path, prov_path);
+    let extensions=yuantuan_core::extensions::Extensions::new(Default::default(),dir.clone(),extras.tools_registry.clone(),extras.skill_registry.clone());
     extras.plugin_manager = Some(
         yuantuan_core::plugins::PluginManager::load(
             vec![
                 yuantuan_plugin_qq::plugin(),
                 yuantuan_plugin_quark_drive::plugin(),
                 yuantuan_plugin_douyin::plugin(),
+                extensions.plugin(),
             ],
             dir.clone(),
             dir.join("plugin-sources"),
@@ -416,6 +431,8 @@ async fn start() -> Rig {
         .await
         .unwrap(),
     );
+    extensions.attach(extras.plugin_manager.as_ref().unwrap());
+    extras.extensions=Some(extensions);
     let tools = extras.tools_registry.clone();
     let (management,_restart)=yuantuan_core::management::Management::new(db_path.clone(),extras.plugin_manager.as_ref().unwrap().clone(),Some(2001),false).await.unwrap();
     extras.management=Some(management);

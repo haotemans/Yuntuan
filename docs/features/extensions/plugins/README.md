@@ -17,5 +17,6 @@
 | [子衿：腾讯文档](tencent-docs.md) | 连接向导与 Token 接入（需真实授权验收） | 1 |
 | [卷耳：夸克网盘](quark-drive.md) | Linux OAuth 运行服务与 CLI 适配（需本人授权验收） | 4 |
 | [清扬：抖音官方CLI](douyin.md) | 只读工具、私有扫码与本地授权检查（需本人扫码验收） | 5 |
+| [自知：自查与运行时扩展](self-manager.md) | 本地/GitHub/HTTPS安装、隔离验证、持久目录和回退 | 3 |
 
 维护规则：本目录 `README.md` 仅导航，功能变更更新对应的主 MD 及 [映射清单](../../catalog.json)，再运行文档检查。

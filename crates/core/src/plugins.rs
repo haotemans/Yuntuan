@@ -691,7 +691,7 @@ impl PluginManager {
             let directory = data_root.join("plugins").join(meta.id);
             let mut settings = PluginSettings {
                 timeout_ms: plugin.default_timeout_ms(),
-                enabled: source_root.join(meta.id).join("enabled").exists(),
+                enabled: plugin.default_enabled() || source_root.join(meta.id).join("enabled").exists(),
                 ..Default::default()
             };
             let mut error = None;

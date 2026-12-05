@@ -1,5 +1,29 @@
 import { expect, test } from '@playwright/test'
 
+test('runtime extension upload, failed probe, toggle and mobile layout',async({page})=>{
+  const state=await openPlugins(page,{includeSelfManager:true})
+  await page.getByRole('button',{name:'查看自知详情'}).click()
+  await page.getByText('连接配置',{exact:true}).click()
+  await page.getByLabel('扩展标识',{exact:true}).fill('example')
+  await page.getByLabel('扩展用途',{exact:true}).fill('整理笔记')
+  await page.getByLabel('上传扩展文件',{exact:true}).setInputFiles({name:'SKILL.md',mimeType:'text/markdown',buffer:Buffer.from('# Notes\nKeep evidence.')})
+  await page.getByRole('button',{name:'安装并验证',exact:true}).click()
+  await expect(page.getByText('操作已完成，目录已更新',{exact:true})).toBeVisible()
+  expect(state.extensionWrites[0].source.content_base64).toBe(Buffer.from('# Notes\nKeep evidence.').toString('base64'))
+  await page.getByRole('button',{name:'停用',exact:true}).click()
+  await expect(page.getByText('Skill · 已停用',{exact:true})).toBeVisible()
+  await page.getByLabel('扩展标识',{exact:true}).fill('failed')
+  await page.getByText('GitHub / 官方链接',{exact:true}).click()
+  await page.getByLabel('扩展来源',{exact:true}).fill('https://github.com/owner/repo/blob/main/SKILL.md')
+  await page.getByRole('button',{name:'安装并验证',exact:true}).click()
+  await expect(page.getByText('验证未通过，已有版本保持可用',{exact:true})).toBeVisible()
+  await expect(page.getByText('probe failed',{exact:true})).toBeVisible()
+  expect(Object.keys(state.extensions)).toEqual(['example'])
+  await page.setViewportSize({width:390,height:844})
+  await expect(page.getByRole('button',{name:'安装并验证',exact:true})).toBeVisible()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy()
+})
+
 test('douyin QR stays private and completion requires an explicit scan confirmation',async ({page})=>{
   const state=await openPlugins(page,{includeDouyin:true})
   await page.getByRole('button',{name:'查看清扬详情'}).click()
@@ -79,8 +103,9 @@ function catalog() {
   }))
 }
 
-async function openPlugins(page, { deferred=false,error=false,includeQq=false,includeChannels=false,includeDouyin=false }={}) {
+async function openPlugins(page, { deferred=false,error=false,includeQq=false,includeChannels=false,includeDouyin=false,includeSelfManager=false }={}) {
   const state={plugins:catalog(),reads:0,writes:[],capabilityWrites:[],released:false,watches:[],onebotState:'online',historyQueries:[]}
+  if(includeSelfManager)state.plugins.push({...catalog()[0],name:'self-manager',display_name:'自知',description:'运行时Skill和CLI扩展',config_fields:[],skills:[],tools:[],settings:{enabled:true,allowed_chats:null,config:{}}})
   if (includeQq) state.plugins.push({
     ...catalog()[0], name:'qq',display_name:'鸿雁',description:'QQ 平台交互与官方通道兼容',
     category:'channel',
@@ -106,6 +131,17 @@ async function openPlugins(page, { deferred=false,error=false,includeQq=false,in
   await page.route('**/api/**',async route=>{
     const url = new URL(route.request().url())
     const pathname = url.pathname
+    if(pathname==='/api/extensions'){
+      state.extensions ||= {};state.extensionWrites ||= []
+      if(route.request().method()==='POST'){
+        const body=route.request().postDataJSON();state.extensionWrites.push(body)
+        if(body.id==='failed')return route.fulfill({json:{data:{success:false,stderr:'probe failed'}}})
+        if(body.operation==='install')state.extensions[body.id]={enabled:true,current:{kind:body.kind,description:body.description,sha256:'a'.repeat(64)}}
+        else state.extensions[body.id].enabled=body.operation==='enable'
+        return route.fulfill({json:{data:{success:true}}})
+      }
+      return route.fulfill({json:{active:true,sandbox:{configured:true},tools:[],extensions:state.extensions}})
+    }
     if (pathname === '/api/platforms') return route.fulfill({json:{platforms:[{id:'onebot',state:state.onebotState}]}})
     if (pathname === '/api/plugins/moderator/history') {
       state.historyQueries.push(Object.fromEntries(url.searchParams))

@@ -235,7 +235,7 @@
     {
       "id": "extensions",
       "title": "Plugin、Skill 与 Tool",
-      "status": "编译期插件已实现（动态安装未实现）",
+      "status": "编译期插件与隔离Skill/CLI桥接，原生动态库未实现",
       "doc": "docs/features/extensions/host.md",
       "source": [
         "crates/core/src/plugins.rs",
@@ -588,6 +588,15 @@
         "webui-frontend/tests/tasks-flow.spec.js"
       ],
       "module": "core"
+    },
+    {
+      "id": "self-manager",
+      "title": "自知：自查与运行时扩展",
+      "status": "隔离桥接已实现，第三方扩展和真实模型决策另行验收",
+      "doc": "docs/features/extensions/plugins/self-manager.md",
+      "source": ["crates/core/src/extensions.rs", "crates/core/src/extensions/source.rs", "crates/webui/src/extensions_api.rs"],
+      "tests": ["crates/core/src/extensions/tests.rs", "crates/core/src/extensions/source.rs", "crates/core/src/extensions/runner_test.py", "crates/core/tests/extensions_docker.rs", "crates/webui/tests/pages_api.rs", "webui-frontend/tests/plugins-flow.spec.js"],
+      "module": "extensions/plugins"
     },
     {
       "id": "douyin",

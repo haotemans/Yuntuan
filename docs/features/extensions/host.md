@@ -2,7 +2,7 @@
 
 [返回功能索引](../README.md) · [返回文档总索引](../../README.md) · [本模块索引](README.md)
 
-**当前状态：编译期插件已实现（动态安装未实现）**。此判断基于当前 `main` 的代码入口静态核对；真实模型、NapCat 与外部 API 需在目标环境单独验收。
+**当前状态：编译期插件与运行时Skill/CLI桥接已实现，原生动态库安装未实现**。真实模型、NapCat 与外部 API 需在目标环境单独验收。
 
 > 注册表、编译期插件装配、热配置、作用域与调用限制。
 
@@ -16,14 +16,15 @@
 
 `GET /api/plugins/list` 增加 `channels`，读取与 `/api/platforms` 相同的适配器状态。插件页把接入通道纳入“渠道插件”，区分渠道接入和渠道专属工具；“核心插件”只显示通用能力，分类可与搜索、状态筛选组合。QQ 官方、OneBot 配置复用平台配置入口，Web Chat 提供聊天入口。渠道仍由应用装配启动，配置是否需要重启沿用原契约；此版本未将适配器改成可热卸载的动态库，不伪造通道的工具插件开关。
 
-渠道前缀注册表移至公共 API `platform`，核心保留原路径重导出。适配器与 ToolCtx 共享注册表并按最长前缀解析；兼容数字 OneBot 会话及旧官方标识，其余未登记标识返回 unknown。Web Chat 和未来渠道不再回退到 OneBot。渠道描述不能创建 QQ/OpenID 绑定或授予管理权限。回归覆盖未知/自定义渠道、旧契约兼容、宿主归属与热重载、页面分类及手机布局。抖音 CLI 已核对官方安装指南，本轮未注册其 Tool，后续按同一工具契约接入。
+渠道前缀注册表移至公共 API `platform`，核心保留原路径重导出。适配器与 ToolCtx 共享注册表并按最长前缀解析；兼容数字 OneBot 会话及旧官方标识，其余未登记标识返回 unknown。Web Chat 和未来渠道不再回退到 OneBot。渠道描述不能创建 QQ/OpenID 绑定或授予管理权限。回归覆盖未知/自定义渠道、旧契约兼容、宿主归属与热重载、页面分类及手机布局。抖音官方CLI已通过[清扬插件](plugins/douyin.md)接入。
 
 管理员提交插件配置时，敏感配置值同步登记到[运行日志](../runtime/console.md)的脱敏器，再交给现有配置应用流程。
 
 - `Tool` 是结构化执行能力；`Skill` 是 Rust trait 定义的技能入口；`Plugin` 把 Tool/Skill 打包给宿主，管理归属、会话范围、超时、并发和输出限制。
 - 当前插件在构建时编译进程序，面板支持列出、配置和启停已编译插件；把任意插件文件丢进目录不会自动安装。
 - `Plugin::requires_onebot/requires_group` 单独声明整个插件的会话限制，默认保留旧插件行为；`uses_group_moderation/uses_qzone` 仅声明可使用的宿主服务。混合通道插件可覆盖前者，并按各 Tool/Skill 限制实际支持范围。鸿雁因此可通过官方私聊配置预检，不再因其中包含群管/空间功能而整体标记为 OneBot 群聊专用；预检仍只表示配置允许，不替代实际操作者及平台权限核验。
-- `SKILL.md` 是插件的参考或使用契约，不代表运行时会自动解析并安装 Markdown Skill。
+- `SKILL.md` 仍不是可自动执行的原生插件。通过[自知](plugins/self-manager.md)可显式安装为运行时参考包，Agent读取后通过隔离桥接执行脚本；不自动接受外部文件的权限或hooks。
+- `Plugin::default_enabled` 仅在没有保存设置时提供默认值；宿主优先读取已有设置。内置自知默认启用，其他插件的原默认行为保持。
 
 好友与入群申请通过受限 `HostServices.membership` 服务提供，仅主理人插件且已声明管理能力可用；宿主传递已应用的配置和会话范围，适配层按真实申请核验权限。共享申请动作与群规则类型在 [`membership.rs`](../../../crates/plugin-api/src/membership.rs)，业务约束见[主理人](plugins/moderator.md)。
 
@@ -93,7 +94,7 @@ Agent任务统一执行和回执规则以[任务功能](../core/tasks.md#v18-统
 
 ## 服务连接检查与共享 Schema
 
-腾讯文档、夸克与QQ空间复用上述页面及授权入口，分别见[腾讯文档](plugins/tencent-docs.md)、[夸克](plugins/quark-drive.md)和[QQ空间](plugins/qzone.md)。通用操作契约是源码内注册的 Skill，外部 SKILL.md 不会自行变成执行器。
+腾讯文档、夸克与QQ空间复用上述页面及授权入口，分别见[腾讯文档](plugins/tencent-docs.md)、[夸克](plugins/quark-drive.md)和[QQ空间](plugins/qzone.md)。原生Skill由源码注册；外部Skill和CLI需经[自知](plugins/self-manager.md)显式安装、验证并通过桥接调用，面板的连接配置页提供导入入口。
 
 新增认证接口 `POST /api/plugins/connection/check {name}` 只允许腾讯文档 catalog、夸克 account 两个已注册只读探针。它通过原 ToolRegistry、HostedTool、SQLite 能力开关及参数验证后调用连接器，使用明确系统域 `private:plugin-check`；没有伪装成群成员绕开会话范围，也不把加载成功当作账号连接成功。页面有未保存更改时不能检查旧配置。验证见 [`pages_api.rs`](../../../crates/webui/tests/pages_api.rs) 及上述浏览器测试。
 

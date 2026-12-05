@@ -32,7 +32,7 @@
 - `POST /api/management/permissions {grants}`：最多64名管理员，每条含 qq、plugins、configure、toggle、reload；拒绝重复 QQ、主人重复授权、未知插件。
 - `POST /api/management/plugins {plugin,operation,revision,patch?}`：和 Agent 共用的版本化插件维护入口。
 
-新插件安装和插件代码更新仍需发布应用，管理页明确显示当前不支持在线安装/更新，不提供假成功按钮。本功能不迁移部署方式，不把 Bash 沙箱变成宿主配置编辑器，也不赋予后台定时任务无人值守管理写权限。
+原生插件和渠道代码更新仍需发布应用；Skill/CLI可通过管理页指向的[自知](../extensions/plugins/self-manager.md)在隔离运行时安装。运维管理员的既有插件授权不会自动获得扩展安装权限。本功能不迁移部署方式，不把Bash沙箱变成宿主配置编辑器，也不赋予后台定时任务无人值守管理写权限。
 
 ## 实现与验证
 

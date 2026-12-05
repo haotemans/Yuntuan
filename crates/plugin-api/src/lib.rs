@@ -279,6 +279,8 @@ pub struct PluginEvent {
 
 #[async_trait]
 pub trait Plugin: Send + Sync {
+    /// Used only when no saved settings exist. Existing enablement always wins.
+    fn default_enabled(&self) -> bool { false }
     fn category(&self) -> PluginCategory {
         PluginCategory::Core
     }

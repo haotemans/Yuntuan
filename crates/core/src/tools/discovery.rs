@@ -8,7 +8,10 @@ pub async fn overview(path: &Path, registry: Option<&Registry>, ctx: &ToolCtx) -
     let Some(registry) = registry else {
         return Ok(json!({"known":false,"tools":[]}));
     };
-    let definitions = executor::catalog(path, registry, ctx, &[]).await?;
+    let mut definitions = executor::catalog(path, registry, ctx, &[]).await?;
+    // The owner must be able to discover the bridge even when the compact catalog
+    // cannot fit all tools. Availability has already checked the real caller.
+    definitions.sort_by_key(|d| (!d.name.starts_with("self-manager."), d.name.clone()));
     let total = definitions.len();
     let mut tools = vec![];
     let mut bytes = 0;

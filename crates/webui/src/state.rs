@@ -22,6 +22,7 @@ pub type ConfigValidator = Arc<
 /// 装配层注入（main 组装；测试自行构造）
 #[derive(Clone)]
 pub struct Extras {
+    pub extensions: Option<Arc<yuantuan_core::extensions::Extensions>>,
     pub management:Option<Arc<yuantuan_core::management::Management>>,
     pub sandbox: yuantuan_core::tools::sandbox::SandboxConfig,
     pub account_owner: Option<u64>,
@@ -77,6 +78,7 @@ impl Extras {
     /// 测试装配：全部槽取默认值，归纳句柄空，self_qq 为 0
     pub fn for_test(config_path: PathBuf, providers_path: PathBuf) -> Self {
         Self {
+            extensions: None,
             management:None,
             sandbox: Default::default(),
             account_owner: None,

@@ -12,6 +12,7 @@ pub mod engagement;
 pub mod event;
 pub mod llm;
 pub mod management;
+pub mod extensions;
 pub mod mcp;
 pub mod membership;
 pub mod meme;

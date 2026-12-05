@@ -262,8 +262,11 @@ async fn main() -> Result<()> {
             official_handle.clone(),
         ));
     }
+    let extensions = yuantuan_core::extensions::Extensions::new(cfg.sandbox.clone(), data_root.clone(), tools_registry.clone(), skill_registry.clone());
+    let mut all_plugins = compiled_plugins();
+    all_plugins.push(extensions.plugin());
     let plugins = yuantuan_core::plugins::PluginManager::load_with_registry(
-        compiled_plugins(),
+        all_plugins,
         data_root.clone(),
         std::path::PathBuf::from("plugins"),
         tools_registry.clone(),
@@ -273,6 +276,7 @@ async fn main() -> Result<()> {
     )
     .await?;
     plugins.set_account_owner(cfg.security.super_admin_qq);
+    extensions.attach(&plugins);
     plugins.subscribe(&bus).await;
     let (management,mut restart_request)=yuantuan_core::management::Management::new(
         db_path.clone(),plugins.clone(),cfg.security.super_admin_qq,
@@ -575,6 +579,7 @@ async fn main() -> Result<()> {
             },
         )],
         sandbox: cfg.sandbox.clone(),
+        extensions: Some(extensions.clone()),
         account_owner: cfg.security.super_admin_qq,
         management:Some(management),
         bash_probe_lock: Arc::new(tokio::sync::Mutex::new(())),

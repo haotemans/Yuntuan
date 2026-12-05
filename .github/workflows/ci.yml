@@ -149,6 +149,8 @@ jobs:
         run: |
           docker build --label org.opencontainers.image.revision=${{ github.sha }} -t yuantuan-sandbox:local deploy/sandbox
           cargo test --locked -p yuantuan-core --test sandbox_docker -- --ignored --nocapture
+          python3 crates/core/src/extensions/runner_test.py
+          cargo test --locked -p yuantuan-core --test extensions_docker -- --ignored --nocapture
           docker save yuantuan-sandbox:local | gzip > /tmp/yuantuan-sandbox.tar.gz
 
       - name: Upload validated Bash sandbox image

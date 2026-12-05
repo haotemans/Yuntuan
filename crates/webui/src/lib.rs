@@ -21,6 +21,7 @@ mod relations;
 mod runtime_api;
 mod agent_api;
 mod management_api;
+mod extensions_api;
 mod schedule_api;
 mod state;
 mod static_files;
@@ -60,6 +61,7 @@ pub async fn serve_on(
 
     // /api/* 中除 login 外一律过 token 校验
     let protected = Router::new()
+        .route("/api/extensions", get(extensions_api::inventory).post(extensions_api::action).layer(axum::extract::DefaultBodyLimit::max(45*1024*1024)))
         .route("/api/schedules", get(schedule_api::tasks).post(schedule_api::add_task))
         .route("/api/schedules/{id}", post(schedule_api::toggle_task).delete(schedule_api::remove_task))
         .route("/api/schedules/{id}/time", post(schedule_api::set_time))
