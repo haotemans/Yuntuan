@@ -9,9 +9,9 @@ async function openAdminNavigation(page,preference){
   await page.goto('/dashboard')
 }
 
-test('admin icons reveal hints on hover and keyboard focus, keep names and allow explicit expansion',async({page})=>{
+test('admin icons replace the legacy expanded preference and keep new explicit choices',async({page})=>{
   const errors=[];page.on('pageerror',error=>errors.push(error.message))
-  await openAdminNavigation(page)
+  await openAdminNavigation(page,'expanded')
   const navigation=page.getByRole('navigation',{name:'主导航'})
   await expect(navigation).toHaveClass(/is-collapsed/)
   const memories=navigation.getByRole('link',{name:'记忆库',exact:true})
