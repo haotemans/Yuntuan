@@ -18,7 +18,7 @@ fn err(message: impl ToString) -> ApiError {
 }
 pub async fn list(State(state): State<AppState>) -> Json<Value> {
     Json(
-        json!({"ok":true,"plugins":state.extras.plugin_manager.as_ref().map(|p| p.list()).unwrap_or_default(),
+        json!({"ok":true,"channels":(state.extras.platform_status)(),"plugins":state.extras.plugin_manager.as_ref().map(|p| p.list()).unwrap_or_default(),
         "skill_catalog": state.extras.skill_registry.describe_for_decision().iter()
             .map(|(name, description)| json!({"name":name,"description":description})).collect::<Vec<_>>() }),
     )

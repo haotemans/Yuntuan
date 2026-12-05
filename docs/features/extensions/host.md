@@ -10,6 +10,14 @@
 
 ## 实际行为
 
+### 插件分类与统一工具归属
+
+公共接口以 `PluginCategory::{Core,Channel}` 声明分类，旧插件默认 Core。鸿雁、敬之、鹿鸣声明 Channel，搜索、生图、解析和账号服务仍为 Core。分类是组织信息，不代表授权或所有渠道可执行。宿主包装 Tool 时保存插件 ID 与分类，首次加载和热重载均透传；`ToolDefinition` 返回 `owner`、`category`，旧持久契约缺少字段时保留 Core/无归属默认值及保守执行策略。工具发现、Agent 与命令继续复用已有注册表、参数检查、会话范围与执行回执，未新增第二套执行器。
+
+`GET /api/plugins/list` 增加 `channels`，读取与 `/api/platforms` 相同的适配器状态。插件页把接入通道纳入“渠道插件”，区分渠道接入和渠道专属工具；“核心插件”只显示通用能力，分类可与搜索、状态筛选组合。QQ 官方、OneBot 配置复用平台配置入口，Web Chat 提供聊天入口。渠道仍由应用装配启动，配置是否需要重启沿用原契约；此版本未将适配器改成可热卸载的动态库，不伪造通道的工具插件开关。
+
+渠道前缀注册表移至公共 API `platform`，核心保留原路径重导出。适配器与 ToolCtx 共享注册表并按最长前缀解析；兼容数字 OneBot 会话及旧官方标识，其余未登记标识返回 unknown。Web Chat 和未来渠道不再回退到 OneBot。渠道描述不能创建 QQ/OpenID 绑定或授予管理权限。回归覆盖未知/自定义渠道、旧契约兼容、宿主归属与热重载、页面分类及手机布局。抖音 CLI 已核对官方安装指南，本轮未注册其 Tool，后续按同一工具契约接入。
+
 管理员提交插件配置时，敏感配置值同步登记到[运行日志](../runtime/console.md)的脱敏器，再交给现有配置应用流程。
 
 - `Tool` 是结构化执行能力；`Skill` 是 Rust trait 定义的技能入口；`Plugin` 把 Tool/Skill 打包给宿主，管理归属、会话范围、超时、并发和输出限制。
@@ -33,6 +41,7 @@
 - [`crates/plugin-api/src/membership.rs`](../../../crates/plugin-api/src/membership.rs)
 - [`crates/plugin-api/src/skills.rs`](../../../crates/plugin-api/src/skills.rs)
 - [`crates/plugin-api/src/tools.rs`](../../../crates/plugin-api/src/tools.rs)
+- [`crates/plugin-api/src/platform.rs`](../../../crates/plugin-api/src/platform.rs)
 - [`crates/webui/src/plugins_api.rs`](../../../crates/webui/src/plugins_api.rs)
 - [`webui-frontend/src/views/Plugins.vue`](../../../webui-frontend/src/views/Plugins.vue)
 - [`webui-frontend/src/views/PluginSettings.vue`](../../../webui-frontend/src/views/PluginSettings.vue)

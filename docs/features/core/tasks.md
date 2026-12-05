@@ -1,5 +1,7 @@
 # Agent 任务与工具执行
 
+工具发现沿统一 `ToolDefinition` 向 Router / Chat / Agent 提供 `owner` 和 `category`，用于说明插件归属及核心/渠道分类，不作为执行授权；原有可用性、会话范围、参数、执行与回执边界保持。宿主加载和热重载使用同一归属包装，详见[扩展宿主](../extensions/host.md)。
+
 Agent模型调用指标按任务的会话与原始锚点关联，模型角色在界面显示Agent；Chat会话模型选择不改变Agent角色绑定。限流和并发仍共享宿主网关，指标不含提示词或密钥，详见[模型角色](../webui/models.md)。
 
 [返回功能索引](../README.md) · [返回文档总索引](../../README.md) · [本模块索引](README.md)

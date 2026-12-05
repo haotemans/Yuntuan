@@ -78,6 +78,7 @@ fn valid_openid(id: &str) -> bool {
 
 fn context(host: &dyn HostServices, ctx: &ToolCtx) -> Result<Value> {
     let platform = ctx.inferred_platform();
+    ensure!(matches!(platform, "onebot" | "qq_official"), unavailable("当前渠道不是 QQ 通道"));
     ensure!(
         matches!(ctx.chat_type.as_str(), "group" | "private"),
         unavailable("仅支持 QQ 群聊或私聊上下文")

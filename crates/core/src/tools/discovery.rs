@@ -20,7 +20,7 @@ pub async fn overview(path: &Path, registry: Option<&Registry>, ctx: &ToolCtx) -
         let arguments = definition.input_schema["properties"].as_object().map(|properties| {
             properties.iter().take(12).map(|(name,schema)|json!({"name":name,"type":schema["type"],"required":required.iter().any(|r|r.as_str()==Some(name.as_str())),"description":schema["description"].as_str().unwrap_or("").chars().take(80).collect::<String>()})).collect::<Vec<_>>()
         }).unwrap_or_default();
-        let item = json!({"name":definition.name,"description":definition.description.chars().take(200).collect::<String>(),"required":required.into_iter().take(12).collect::<Vec<_>>(),"arguments":arguments,"effect":definition.policy.effect});
+        let item = json!({"name":definition.name,"owner":definition.owner,"category":definition.category,"description":definition.description.chars().take(200).collect::<String>(),"required":required.into_iter().take(12).collect::<Vec<_>>(),"arguments":arguments,"effect":definition.policy.effect});
         let size = item.to_string().chars().count();
         if bytes + size > 3600 {
             break;

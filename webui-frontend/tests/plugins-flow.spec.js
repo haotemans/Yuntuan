@@ -11,6 +11,7 @@ function catalog() {
     ['qzone', '鹿鸣', 'QQ空间动态发布', ['/说说', '/空间记录']],
   ].map(([name, display_name, purpose, commands]) => ({
     name, display_name, description:purpose, version:'0.1.0', enabled:true, loaded:true, updating:false,
+    category: ['moderator','qzone'].includes(name) ? 'channel' : 'core',
     pending_reload:false, pending_restart:false,
     requires_onebot:['moderator','qzone'].includes(name), requires_group:name === 'moderator',
     presentation:{ purpose, examples: name==='nai-image' ? ['/image -m nai5 -r 2:3 成年女性在图书馆阅读'] : ['请直接描述任务'] },
@@ -38,10 +39,11 @@ function catalog() {
   }))
 }
 
-async function openPlugins(page, { deferred=false,error=false,includeQq=false }={}) {
+async function openPlugins(page, { deferred=false,error=false,includeQq=false,includeChannels=false }={}) {
   const state={plugins:catalog(),reads:0,writes:[],capabilityWrites:[],released:false,watches:[],onebotState:'online',historyQueries:[]}
   if (includeQq) state.plugins.push({
     ...catalog()[0], name:'qq',display_name:'鸿雁',description:'QQ 平台交互与官方通道兼容',
+    category:'channel',
     requires_onebot:false,requires_group:false,config_fields:[],
     skills:[{name:'qq.current_identity',description:'当前身份',commands:['/我的身份']}],
     tools:[{name:'qq.current_identity'},{name:'qq.capabilities'}],
@@ -121,7 +123,11 @@ async function openPlugins(page, { deferred=false,error=false,includeQq=false }=
     if (pathname==='/api/plugins/list') {
       state.reads++
       if (state.released) state.plugins[0].updating=false
-      return route.fulfill({json:{ok:true,plugins:state.plugins}})
+      return route.fulfill({json:{ok:true,plugins:state.plugins,channels:includeChannels ? [
+        {id:'onebot',state:'disabled',account:null},
+        {id:'qq_official',state:'online',account:'123'},
+        {id:'web_chat',state:'online',account:'panel'},
+      ] : []}})
     }
     if (['/api/plugins/config','/api/plugins/toggle'].includes(pathname)) {
       const body=route.request().postDataJSON()
@@ -167,7 +173,7 @@ async function openConfig(page) {
 test('independent plugin pages, search, official instructions and responsive layout',async ({page})=>{
   await page.setViewportSize({width:1440,height:1000})
   await openPlugins(page)
-  await expect(page.locator('.plugin-card h2')).toHaveText(['琼华','采薇','采苓','敬之','子衿','卷耳','鹿鸣'])
+  await expect(page.locator('.plugin-card h2')).toHaveText(['琼华','采薇','采苓','子衿','卷耳','敬之','鹿鸣'])
   await page.getByRole('button',{name:'查看琼华详情'}).click()
   await expect(page).toHaveURL(/\/plugins\/nai-image/)
   await expect(page.getByText('/image -m nai5 -r 2:3 成年女性在图书馆阅读',{exact:true})).toBeVisible()
@@ -401,4 +407,28 @@ test('quark runtime rejection does not pretend to be an OAuth login or retry aut
   expect(state.authWrites || []).toHaveLength(0)
   await expect.poll(()=>state.reads,{timeout:8000}).toBeGreaterThan(2)
   expect(state.authWrites || []).toHaveLength(0)
+})
+
+test('channel adapters and platform tools are separated from core plugins', async ({page}) => {
+  await page.setViewportSize({width:1440,height:1000})
+  await openPlugins(page,{includeQq:true,includeChannels:true})
+  const categories=page.getByRole('group',{name:'插件分类'})
+  await expect(page.locator('.channel-plugin-card')).toHaveCount(3)
+  await categories.getByRole('button',{name:'核心插件',exact:true}).click()
+  await expect(page.locator('.channel-plugin-card')).toHaveCount(0)
+  await expect(page.locator('.plugin-card h2')).toHaveText(['琼华','采薇','采苓','子衿','卷耳'])
+  await categories.getByRole('button',{name:'渠道插件',exact:true}).click()
+  await expect(page.getByRole('group',{name:'筛选插件'}).getByRole('button',{name:'全部 6',exact:true})).toBeVisible()
+  await expect(page.locator('.plugin-card h2')).toHaveText(['敬之','鹿鸣','鸿雁'])
+  await expect(page.locator('.channel-plugin-card h3')).toHaveText(['OneBot 11','QQ 官方机器人','Web Chat'])
+  await expect(page.locator('.channel-plugin-card').filter({hasText:'OneBot 11'})).toContainText('未启用')
+  await expect(page.locator('.channel-plugin-card').filter({hasText:'QQ 官方机器人'})).toContainText('已连接')
+  await expect(page.locator('.channel-plugin-card').filter({hasText:'Web Chat'}).getByRole('link')).toHaveAttribute('href','/chat')
+  await page.getByPlaceholder('搜索插件名称或用途').fill('官方')
+  await expect(page.locator('.channel-plugin-card')).toHaveCount(1)
+  await expect(page.locator('.plugin-card')).toHaveCount(1)
+  await page.getByPlaceholder('搜索插件名称或用途').fill('')
+  await page.setViewportSize({width:390,height:844})
+  expect(await page.locator('.plugins-page').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  await page.screenshot({path:'../data/artifacts/plugin-channel-categories-mobile.png',animations:'disabled',fullPage:true})
 })

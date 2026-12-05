@@ -8,6 +8,8 @@
 
 ## 实际行为
 
+鸿雁声明为 Channel 类插件，管理页与 QQ 接入通道一同归入渠道插件；其工具经宿主统一返回 `owner=qq` 与渠道分类。未知渠道与 Web Chat 不会回退到 OneBot，诊断入口也在调用协议网关前拒绝非 QQ 上下文，避免跨通道借用账号。
+
 - **纯协议网关调用**：插件通过 `HostServices::call_protocol` 同时兼容 `onebot` 与 `qq_official` 两种协议后端，不直接依赖 `adapter-qq` 或 `core`。
 - **通道边界**：
   - `qq.channel_status`（`/QQ状态`、`/频道状态`）与 `qq.group_info`（`/群信息`）同时支持 OneBot QQ 与 QQ 官方机器人通道。

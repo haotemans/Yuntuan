@@ -55,6 +55,7 @@ pub fn plugin() -> Arc<dyn Plugin> {
 struct Qzone;
 #[async_trait]
 impl Plugin for Qzone {
+    fn category(&self) -> PluginCategory { PluginCategory::Channel }
     fn metadata(&self) -> PluginMeta {
         PluginMeta {
             id: "qzone",

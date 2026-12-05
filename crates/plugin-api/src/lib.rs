@@ -1,5 +1,6 @@
 //! Stable source-level contract for compiled Rust plugins; not a dynamic-library ABI.
 mod account;
+pub mod platform;
 pub use account::require_account_access;
 mod membership;
 mod qzone;
@@ -21,6 +22,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 pub const API_VERSION: u32 = 2;
+
+/// Classification describes ownership, never permission or runtime availability.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginCategory {
+    #[default]
+    Core,
+    Channel,
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct PluginMeta {
@@ -269,6 +279,9 @@ pub struct PluginEvent {
 
 #[async_trait]
 pub trait Plugin: Send + Sync {
+    fn category(&self) -> PluginCategory {
+        PluginCategory::Core
+    }
     fn metadata(&self) -> PluginMeta;
     fn presentation(&self) -> PluginPresentation {
         PluginPresentation::default()
