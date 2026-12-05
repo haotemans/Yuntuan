@@ -39,8 +39,8 @@
                 <yt-icon :name="roleIcons[r]" :size="16" />
               </div>
               <div class="role-meta">
-                <span class="role-name mono">{{ r }}</span>
-                <span class="role-label">{{ roleLabels[r] }}</span>
+                <span class="role-name mono">{{ roleLabels[r] }}</span>
+                <span class="role-label">{{ { decision: '路由与任务分发', bot_chat: '自然语言回复', agent_exec: '工具与多步执行' }[r] }}</span>
               </div>
               <n-tag size="tiny" :bordered="false" :type="roles[r].provider ? 'success' : 'default'">
                 {{ roles[r].provider ? '已绑定' : '未绑定' }}
@@ -144,9 +144,9 @@ function applyRecommendedReasoning() {
 const roleNames = ['decision', 'bot_chat', 'agent_exec']
 const roleIcons = { decision: 'trace', bot_chat: 'chat', agent_exec: 'tasks' }
 const roleLabels = {
-  decision: '发言决策',
-  bot_chat: '人格对话',
-  agent_exec: '任务执行',
+  decision: 'Router',
+  bot_chat: 'Chat',
+  agent_exec: 'Agent',
 }
 const newName = ref('')
 const saving = ref(false)

@@ -36,9 +36,10 @@
         </n-button>
         <div class="chat-head-title">
           <span class="chat-title">{{ activeSession ? sessionTitle(activeSession) : '聊天' }}</span>
-          <span v-if="activeSession" class="chat-sub mono">{{ activeSession.chat_id }}</span>
+          <span v-if="activeSession" class="chat-sub">独立会话 · Web Chat</span>
         </div>
         <span class="chat-head-spacer" />
+        <span class="chat-live-model" :title="activeModel">{{ activeModel || 'Chat 未配置' }}</span>
         <n-button quaternary size="small" aria-label="切换上下文面板" @click="panelOpen = !panelOpen">
           <yt-icon name="dashboard" :size="18" />
         </n-button>
@@ -69,12 +70,18 @@
               <div class="chat-text">{{ message.text }}</div>
               <div v-if="(message.images || []).length" class="chat-images">
                 <img v-for="url in message.images" :key="url" :src="mediaSrc(url)"
-                     class="chat-image" alt="聊天图片" loading="lazy" />
+                     class="chat-image" alt="聊天图片" loading="lazy" referrerpolicy="no-referrer" />
               </div>
+              <video v-for="media in (message.media || []).filter(m => m.mime?.startsWith('video/'))" :key="media.url"
+                     class="chat-image" :src="mediaSrc(media.url)" controls preload="metadata" />
               <div class="chat-meta">
                 <span v-if="message.has_image && !(message.images || []).length" class="chat-chip">图片</span>
                 <span class="mono">{{ fmtClock(message.ts) }}</span>
                 <span v-if="stateLabel(message)" class="chat-state" :class="message.state">{{ stateLabel(message) }}</span>
+                <template v-if="message.sender === 'bot' && callFor(message)">
+                  <span>{{ callFor(message).model }}</span>
+                  <span class="mono" title="输出 token / 完整请求耗时，包含首 token 等待，不含排队">{{ speed(callFor(message).tokens_per_second) }}</span>
+                </template>
               </div>
             </div>
           </div>
@@ -87,6 +94,7 @@
       </div>
 
       <footer class="chat-composer">
+        <div class="chat-composer-status"><span class="chat-chip">Chat</span><span>{{ activeModel || '未配置模型' }}</span><span v-if="modelDirty" class="chat-error">模型设置未应用</span></div>
         <textarea v-model="input" class="chat-input" rows="3" maxlength="4000"
                   :disabled="!activeId || sending"
                   placeholder="输入消息，Enter 发送，Shift + Enter 换行"
@@ -101,7 +109,36 @@
     </section>
 
     <!-- 上下文 / 信息面板 -->
-    <aside v-if="panelOpen" class="chat-panel">
+    <aside v-if="panelOpen" class="chat-panel" :class="{ 'is-open': compact }">
+      <n-button v-if="compact" text size="small" aria-label="收起模型面板" @click="panelOpen = false">收起面板</n-button>
+      <section class="chat-panel-block model-workbench">
+        <div class="chat-panel-title">模型编排 <router-link to="/models" class="chat-panel-link">管理</router-link></div>
+        <div class="role-summary"><span class="role-pill">Router</span><span>{{ binding('router')?.model || '未配置' }}</span></div>
+        <label class="role-summary" for="chat-model"><span class="role-pill primary">Chat</span><span>当前会话</span></label>
+        <n-select id="chat-model" aria-label="Chat 模型" :value="draftModel" :options="modelOptions" filterable clearable
+                  placeholder="跟随默认 Chat" :disabled="!runtime || modelSaving" @update:value="draftModel = $event" />
+        <label class="context-label">上下文窗口 · tokens
+          <n-input-number v-model:value="draftWindow" aria-label="上下文窗口" :min="16384" :max="2097152" :step="1024" clearable
+                          placeholder="未知 / 不额外限制" :disabled="!runtime || modelSaving" />
+        </label>
+        <n-button size="small" secondary :loading="modelSaving" :disabled="!activeId || !runtime || !modelDirty || sending || thinking" @click="applyModel">应用到本会话</n-button>
+        <p v-if="modelError" class="chat-error" role="alert">{{ modelError }}</p>
+        <div class="role-summary"><span class="role-pill">Agent</span><span>{{ binding('agent')?.model || '未配置' }}</span></div>
+      </section>
+      <section class="chat-panel-block">
+        <div class="chat-panel-title">生成统计 <n-button text size="tiny" :disabled="!activeId" @click="loadRuntime(activeId)">刷新</n-button></div>
+        <p v-if="runtimeError" class="chat-error" role="alert">{{ runtimeError }}</p>
+        <div class="token-speed mono">{{ speed(latestCall?.tokens_per_second) }}</div>
+        <p class="metric-note">最近一次 Chat · 完整请求平均速度，含首 token 等待</p>
+        <dl class="chat-facts">
+          <div><dt>输入 / 输出</dt><dd class="mono">{{ count(latestCall?.prompt_tokens) }} / {{ count(latestCall?.completion_tokens) }}</dd></div>
+          <div><dt>请求 / 排队</dt><dd class="mono">{{ duration(latestCall?.elapsed_ms) }} / {{ duration(latestCall?.queue_ms) }}</dd></div>
+          <div><dt>本轮窗口占用</dt><dd class="mono">{{ count(latestCall?.prompt_tokens) }} / {{ count(latestCall?.context_window) }}</dd></div>
+        </dl>
+        <div class="context-meter" role="progressbar" aria-label="上下文窗口占用" :aria-valuenow="contextPercent ?? undefined" :aria-valuemin="0" :aria-valuemax="100"><span :style="{ width: `${contextPercent || 0}%` }" /></div>
+        <p class="metric-note">{{ latestCall?.context_window ? '按该次请求返回的输入 token 计算；不等于完整聊天历史。' : '窗口容量未设置，暂不计算占用比例。' }} 未返回用量时显示 —。</p>
+        <p class="metric-note">宿主上下文预算 {{ runtime?.context_budget_chars?.toLocaleString() || '—' }} 字符，与模型 token 容量不同。</p>
+      </section>
       <section class="chat-panel-block">
         <div class="chat-panel-title">当前会话</div>
         <dl class="chat-facts">
@@ -129,7 +166,7 @@
       </section>
 
       <section class="chat-panel-block">
-        <div class="chat-panel-title">决策追踪摘要</div>
+        <div class="chat-panel-title">Router 追踪</div>
         <template v-if="decisions.length">
           <div v-for="(decision, index) in decisions" :key="index" class="chat-decision">
             <span class="chat-decision-action" :style="{ background: actionColor(decision.action) }" />
@@ -187,10 +224,60 @@ const sending = ref(false)
 const sendError = ref('')
 const decisions = ref([])
 const failures = ref([])
-const panelOpen = ref(true)
+const panelOpen = ref(window.innerWidth >= 900)
 const listOpen = ref(false)
 const compact = ref(window.innerWidth < 900)
 const streamEl = ref(null)
+const runtime = ref(null)
+const runtimeError = ref('')
+const draftModel = ref(null)
+const draftWindow = ref(null)
+const modelSaving = ref(false)
+const modelError = ref('')
+const encodeModel = (provider, model) => JSON.stringify([provider, model])
+const binding = role => runtime.value?.bindings?.find(b => b.role === role)
+const selectionKey = computed(() => runtime.value?.selection ? encodeModel(runtime.value.selection.provider, runtime.value.selection.model) : null)
+const modelDirty = computed(() => draftModel.value !== selectionKey.value || draftWindow.value !== (runtime.value?.selection?.context_window ?? null))
+const modelOptions = computed(() => (runtime.value?.models || []).map(m => ({ value: encodeModel(m.provider, m.model), label: `${m.model} · ${m.provider}` })))
+const activeModel = computed(() => runtime.value?.selection?.model || binding('chat')?.model || '')
+const latestCall = computed(() => runtime.value?.calls?.find(c => c.role === 'chat') || null)
+const contextPercent = computed(() => latestCall.value?.context_window && latestCall.value.prompt_tokens != null ? Math.min(100, Math.round(latestCall.value.prompt_tokens / latestCall.value.context_window * 100)) : null)
+const speed = value => typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(1)} t/s` : '— t/s'
+const count = value => typeof value === 'number' ? value.toLocaleString() : '—'
+const duration = value => typeof value === 'number' ? `${(value / 1000).toFixed(2)}s` : '—'
+const callFor = message => runtime.value?.calls?.find(c => c.role === 'chat' && c.anchor_msg_id === message.reply_anchor_id)
+let runtimeController = null
+let disposed = false
+
+async function loadRuntime(chatId, reset = false) {
+  if (!chatId) return
+  runtimeController?.abort()
+  const request = runtimeController = new AbortController()
+  try {
+    const { data } = await api.get('/chat/runtime', { params: { chat_id: chatId }, signal: request.signal })
+    if (disposed || request.signal.aborted || activeId.value !== chatId) return
+    const keepDraft = !reset && modelDirty.value
+    runtime.value = data; runtimeError.value = ''
+    if (!keepDraft) { draftModel.value = selectionKey.value; draftWindow.value = data.selection?.context_window ?? null }
+  } catch (e) { if (!request.signal.aborted && !disposed && activeId.value === chatId) runtimeError.value = e.response?.data?.error || '运行数据暂不可用' }
+}
+
+async function applyModel() {
+  const chatId = activeId.value
+  if (!chatId || modelSaving.value) return
+  modelSaving.value = true; modelError.value = ''
+  try {
+    let chosen = draftModel.value ? JSON.parse(draftModel.value) : null
+    if (!chosen && draftWindow.value != null) {
+      const fallback = binding('chat')
+      if (!fallback?.model) throw new Error('请先选择 Chat 模型')
+      chosen = [fallback.provider, fallback.model]
+    }
+    await api.put('/chat/model', { chat_id: chatId, selection: chosen ? { provider: chosen[0], model: chosen[1], context_window: draftWindow.value } : null })
+    if (activeId.value === chatId) await loadRuntime(chatId, true)
+  } catch (e) { if (activeId.value === chatId) modelError.value = e.response?.data?.error || e.message || '模型设置保存失败' }
+  finally { modelSaving.value = false }
+}
 
 const filteredSessions = computed(() => {
   const term = search.value.trim().toLowerCase()
@@ -202,7 +289,7 @@ const filteredSessions = computed(() => {
 const activeSession = computed(() => sessions.value.find((session) => session.chat_id === activeId.value) || null)
 const modelNotReady = computed(() => status.value?.model_ready === false)
 const thinking = computed(() => messages.value.some((message) => message.sender === 'user' && ['pending', 'deciding', 'executing'].includes(message.state)))
-const canSend = computed(() => !!activeId.value && !sending.value && input.value.trim().length > 0 && input.value.length <= MAX_TEXT)
+const canSend = computed(() => !!activeId.value && !sending.value && !modelSaving.value && !modelDirty.value && input.value.trim().length > 0 && input.value.length <= MAX_TEXT)
 
 function sessionTitle(session) {
   return session.title?.trim() || '未命名会话'
@@ -216,6 +303,8 @@ const STATE_LABELS = { pending: '思考中', deciding: '思考中', executing: '
 
 // 媒体接口同时接受 Bearer 头与 token 查询参数；<img> 只能走查询参数。
 function mediaSrc(url) {
+  // Never attach an administrator credential to remote or malformed URLs.
+  if (!/^\/api\/chat\/media\/\d+$/.test(url)) return url
   const token = localStorage.getItem(TOKEN_KEY) || ''
   return token ? `${url}?token=${encodeURIComponent(token)}` : url
 }
@@ -316,6 +405,8 @@ async function fetchIncremental(overlap = 0) {
 async function selectSession(chatId) {
   if (!chatId) return
   activeId.value = chatId
+  runtime.value = null; runtimeError.value = ''; modelError.value = ''; draftModel.value = null; draftWindow.value = null
+  void loadRuntime(chatId, true)
   listOpen.value = false
   messages.value = []
   lastId.value = 0
@@ -372,7 +463,7 @@ function queueRefresh(chatId) {
   setTimeout(async () => {
     refreshQueued = false
     // 事件可能只改变已有消息的状态（例如 pending → done），因此回读最近一段窗口
-    if (chatId === activeId.value) await fetchIncremental(REFRESH_OVERLAP)
+    if (chatId === activeId.value) { await fetchIncremental(REFRESH_OVERLAP); void loadRuntime(chatId) }
     void loadSessions()
   }, 60)
 }
@@ -390,7 +481,9 @@ function onEvent(event) {
 }
 
 function onResize() {
+  const wasCompact = compact.value
   compact.value = window.innerWidth < 900
+  if (!wasCompact && compact.value) panelOpen.value = false
   if (!compact.value) listOpen.value = false
 }
 
@@ -399,12 +492,14 @@ let statusTimer = null
 onMounted(async () => {
   window.addEventListener('resize', onResize)
   stopWs = subscribeWs(onEvent)
-  statusTimer = setInterval(() => { if (!document.hidden) void loadStatus() }, 30000)
+  statusTimer = setInterval(() => { if (!document.hidden) { void loadStatus(); void loadRuntime(activeId.value) } }, 5000)
   await Promise.all([loadStatus(), loadSessions()])
   const first = filteredSessions.value[0]
   if (first) await selectSession(first.chat_id)
 })
 onUnmounted(() => {
+  disposed = true
+  runtimeController?.abort()
   window.removeEventListener('resize', onResize)
   if (stopWs) stopWs()
   clearInterval(statusTimer)
@@ -863,5 +958,24 @@ onUnmounted(() => {
   .chat-bubble {
     max-width: 86%;
   }
+}
+.chat-live-model { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--yt-ink-3); font-size: 12px; }
+.model-workbench { display: flex; flex-direction: column; gap: 12px; }
+.role-summary { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; color: var(--yt-ink-2); }
+.role-summary > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.role-pill { flex: none; padding: 3px 8px; border: 1px solid var(--yt-card-border); border-radius: 6px; font-weight: 600; color: var(--yt-ink-2); }
+.role-pill.primary { background: var(--yt-active-bg); border-color: transparent; color: var(--yt-primary); }
+.context-label { display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: var(--yt-ink-3); }
+.model-workbench .n-select, .context-label .n-input-number { width: 100%; }
+.token-speed { font-size: 27px; font-weight: 600; letter-spacing: -.04em; color: var(--yt-ink-1); }
+.metric-note { color: var(--yt-ink-3); font-size: 11px; line-height: 1.7; margin: 8px 0; }
+.context-meter { height: 5px; overflow: hidden; border-radius: 8px; background: var(--yt-active-bg); margin-top: 12px; }
+.context-meter > span { display: block; height: 100%; background: var(--yt-primary); transition: width .2s; }
+.chat-panel-title { display: flex; align-items: center; justify-content: space-between; }
+.chat-panel-title .chat-panel-link { font-size: 11px; }
+.chat-composer-status { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 10px; color: var(--yt-ink-3); font-size: 11px; overflow-wrap: anywhere; }
+@media (max-width: 899px) {
+  .chat-panel.is-open { display: block; position: absolute; z-index: 6; right: 0; top: 0; bottom: 0; width: min(320px, 88%); overflow-y: auto; background: var(--yt-elevated); box-shadow: var(--yt-card-shadow-hover); }
+  .chat-live-model { max-width: 100px; }
 }
 </style>

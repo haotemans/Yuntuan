@@ -690,6 +690,7 @@ fn load_llm_gateway() -> Option<std::sync::Arc<yuantuan_core::llm::LlmGateway>> 
     }
     match yuantuan_core::llm::LlmGateway::load(path) {
         Ok(mut g) => {
+            yuantuan_core::llm::session::attach_metrics(&mut g, std::path::PathBuf::from("data/yuantuan.db"));
             // token 用量落库：llm_usage 表（仪表盘"今日 token"卡）
             let db = std::path::PathBuf::from("data/yuantuan.db");
             g.set_usage_sink(std::sync::Arc::new(move |rec: yuantuan_core::llm::LlmUsageRecord| {

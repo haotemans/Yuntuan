@@ -438,6 +438,10 @@ async fn handle_inner(
                     });
                 }
             };
+            let gw = match crate::llm::session::for_chat(&deps.db_path, &gw, &m.chat_id, m.msg_id).await {
+                Ok(gateway) => gateway,
+                Err(error) => return pending_failure(&format!("会话模型不可用：{error}")),
+            };
             // 成本闸热应用：prefilter 槽 → gateway（每条对齐一次，换槽/调参即生效）
             gw.set_cost_per_min(pf.decision_cost_per_min.max(1) as usize);
             if decision::is_directed(m, &snapshot) {

@@ -249,7 +249,7 @@ impl WebChat {
             "SELECT m.msg_id,m.sender_pid,COALESCE(NULLIF(m.nickname,''),'云团') AS nickname,
                 COALESCE(m.text,'') AS text,m.ts,m.has_image,m.decision_state,m.reply_anchor_id,
                 (SELECT COALESCE(json_group_array(mi.url),'[]') FROM message_images mi WHERE mi.msg_id=m.msg_id) AS images,
-                (SELECT COALESCE(json_group_array('/api/chat/media/'||wm.id),'[]') FROM web_chat_media wm
+                (SELECT COALESCE(json_group_array(json_object('url','/api/chat/media/'||wm.id,'mime',wm.mime)),'[]') FROM web_chat_media wm
                  WHERE wm.chat_id=m.chat_id AND wm.platform_message_id=m.external_msg_id) AS media
              FROM messages m WHERE m.chat_id=?1 AND m.msg_id>?2 ORDER BY m.msg_id LIMIT ?3",
         )
@@ -267,9 +267,8 @@ impl WebChat {
                     .ok()
                     .and_then(|v| v.as_array().cloned())
                     .unwrap_or_default();
-                if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&media) {
-                    urls.extend(items);
-                }
+                let media: Vec<Value> = serde_json::from_str(&media).unwrap_or_default();
+                urls.extend(media.iter().filter(|m|m["mime"].as_str().is_some_and(|mime|mime.starts_with("image/"))).map(|m|m["url"].clone()));
                 Ok(json!({
                     "msg_id": row.try_get::<i64, _>("msg_id")?,
                     "sender": if sender_pid == "self" { "bot" } else { "user" },
@@ -279,6 +278,7 @@ impl WebChat {
                     "ts": row.try_get::<i64, _>("ts")?,
                     "has_image": row.try_get::<i64, _>("has_image")? != 0,
                     "images": urls,
+                    "media": media,
                     "state": row.try_get::<String, _>("decision_state")?,
                     "reply_anchor_id": row.try_get::<Option<i64>, _>("reply_anchor_id")?,
                 }))

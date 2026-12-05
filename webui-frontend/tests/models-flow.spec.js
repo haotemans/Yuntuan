@@ -74,7 +74,7 @@ async function openModels(page, { saveError = false, staleReadback = false, test
     return route.fulfill({ json: {} })
   })
   await page.goto('/models')
-  const card = page.locator('.role-card').filter({ has: page.getByText('bot_chat', { exact: true }) })
+  const card = page.locator('.role-card').filter({ has: page.getByText('Chat', { exact: true }) })
   if (!loadGate && !loadError) await expect(card.getByRole('button', { name: '保存并测试' })).toBeEnabled()
   return { card, calls, stored: () => stored }
 }
@@ -105,8 +105,8 @@ test('failed configuration loads can be retried without showing an empty editor'
 
 test('recommended reasoning persists independently per role and is used by save and test', async ({ page }) => {
   const { card, stored } = await openModels(page)
-  const decision = page.locator('.role-card').filter({ has: page.getByText('decision', { exact: true }) })
-  const agent = page.locator('.role-card').filter({ has: page.getByText('agent_exec', { exact: true }) })
+  const decision = page.locator('.role-card').filter({ has: page.getByText('Router', { exact: true }) })
+  const agent = page.locator('.role-card').filter({ has: page.getByText('Agent', { exact: true }) })
   await page.getByRole('button', { name: '决策 low / 回复 high' }).click()
   await expect(decision.locator('.n-select').nth(2)).toContainText('low')
   await expect(card.locator('.n-select').nth(2)).toContainText('high')
@@ -192,7 +192,7 @@ test('late response cannot overwrite results after changing the selection', asyn
 
 test('Agent tool protocol saves independently and survives reload', async ({ page }) => {
   const { stored } = await openModels(page)
-  const agent = page.locator('.role-card').filter({ has: page.getByText('agent_exec', { exact: true }) })
+  const agent = page.locator('.role-card').filter({ has: page.getByText('Agent', { exact: true }) })
   await agent.locator('.n-select').nth(3).click()
   await page.getByText('原生 tool_calls', { exact: true }).click()
   await agent.getByRole('button', { name: '保存并测试' }).click()
@@ -208,7 +208,7 @@ test('Agent tool protocol saves independently and survives reload', async ({ pag
 
 test('tool protocol readback mismatch stops testing', async ({ page }) => {
   const { calls } = await openModels(page, { staleReadback: true })
-  const agent = page.locator('.role-card').filter({ has: page.getByText('agent_exec', { exact: true }) })
+  const agent = page.locator('.role-card').filter({ has: page.getByText('Agent', { exact: true }) })
   await agent.locator('.n-select').nth(3).click()
   await page.getByText('原生 tool_calls', { exact: true }).click()
   calls.length = 0

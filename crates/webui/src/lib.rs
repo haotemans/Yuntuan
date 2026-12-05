@@ -94,6 +94,8 @@ pub async fn serve_on(
         .route("/api/chat/messages", get(chat_api::messages))
         .route("/api/chat/send", post(chat_api::send))
         .route("/api/chat/status", get(chat_api::status))
+        .route("/api/chat/runtime", get(chat_api::runtime))
+        .route("/api/chat/model", axum::routing::put(chat_api::set_model))
         .route("/api/memories/people", get(memories::people))
         .route(
             "/api/memories/people/{id}/refresh",

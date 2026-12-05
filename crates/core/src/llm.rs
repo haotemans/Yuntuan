@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
+pub mod session;
+
 /// Q53：全局 LLM 并发上限（runtime-design 三章「全局 LLM 请求并发上限固定为 4」）
 pub const DEFAULT_LLM_CONCURRENCY: usize = 4;
 
@@ -37,12 +39,15 @@ impl fmt::Display for Role {
 }
 
 impl Role {
+    pub fn public_name(self) -> &'static str {
+        match self { Self::Decision => "router", Self::BotChat => "chat", Self::AgentExec => "agent" }
+    }
     /// "decision" | "bot_chat" | "agent_exec" → Role（WebUI /api/llm/test 入参解析）
     pub fn parse(s: &str) -> Option<Role> {
         match s {
-            "decision" => Some(Role::Decision),
-            "bot_chat" => Some(Role::BotChat),
-            "agent_exec" => Some(Role::AgentExec),
+            "router" | "decision" => Some(Role::Decision),
+            "chat" | "bot_chat" => Some(Role::BotChat),
+            "agent" | "agent_exec" => Some(Role::AgentExec),
             _ => None,
         }
     }
@@ -249,7 +254,10 @@ pub struct LlmGateway {
     concurrency: Arc<Semaphore>,
     /// 可选：每次成功 chat 后回调。None = 不统计（测试/未装配）
     usage_sink: Option<UsageSink>,
-    decision_blocked: Mutex<Option<String>>,
+    decision_blocked: Arc<Mutex<Option<String>>>,
+    scope: Option<session::CallScope>,
+    context_window: Option<u64>,
+    call_sink: Option<session::CallSink>,
 }
 
 /// 运行时的 provider 凭据（解析后），用于按名查询
@@ -257,6 +265,8 @@ pub struct LlmGateway {
 struct ProviderRuntime {
     base_url: String,
     api_key: Option<String>,
+    models: Vec<String>,
+    available: bool,
 }
 
 impl LlmGateway {
@@ -320,6 +330,8 @@ impl LlmGateway {
                 name.clone(),
                 ProviderRuntime {
                     base_url: p.base_url.trim_end_matches('/').to_string(),
+                    available: p.api_key_env.is_empty() || api_key.is_some(),
+                    models: p.models.clone(),
                     api_key,
                 },
             );
@@ -340,7 +352,10 @@ impl LlmGateway {
             gate: CostGate::new(30),
             concurrency: Arc::new(Semaphore::new(DEFAULT_LLM_CONCURRENCY)),
             usage_sink: None,
-            decision_blocked: Mutex::new(None),
+            decision_blocked: Arc::new(Mutex::new(None)),
+            scope: None,
+            context_window: None,
+            call_sink: None,
         })
     }
 
@@ -706,6 +721,12 @@ impl LlmGateway {
             system.len() + text_bytes + 8192 <= 300_000,
             "上下文超过300k保守上限"
         );
+        if role == Role::BotChat {
+            if let Some(window) = self.context_window {
+                anyhow::ensure!((system.len() + text_bytes + max_output_tokens) as u64 <= window,
+                    "Chat 上下文超过本会话配置窗口，请增大窗口或减少上下文预算（按 UTF-8 字节保守校验）");
+            }
+        }
         let mut body = json!({
             "model": r.model,
             "max_tokens":max_output_tokens,
@@ -775,6 +796,16 @@ impl LlmGateway {
         }
         let v: Value = serde_json::from_str(&text).context("LLM 响应非 JSON")?;
         self.record_usage(role, &r.model, &v);
+        if let (Some(scope), Some(sink)) = (&self.scope, &self.call_sink) {
+            sink(session::CallMetric {
+                chat_id: scope.chat_id.clone(), anchor_msg_id: scope.anchor_msg_id,
+                role: role.public_name().into(), provider: r.provider.clone(), model: r.model.clone(),
+                prompt_tokens: v.pointer("/usage/prompt_tokens").and_then(Value::as_u64),
+                completion_tokens: v.pointer("/usage/completion_tokens").and_then(Value::as_u64),
+                elapsed_ms: requested.elapsed().as_millis().max(1) as u64, queue_ms,
+                context_window: (role == Role::BotChat).then_some(self.context_window).flatten(),
+            });
+        }
         Ok(v)
     }
     /// Agent-only, explicitly configured native Chat Completions function calls.

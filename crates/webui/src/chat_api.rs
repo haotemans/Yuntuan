@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use yuantuan_adapter_webchat::{web_chat_session, WebChat, MAX_TEXT_CHARS, WEB_CHAT_ID};
 use yuantuan_core::llm::Role;
+use sqlx::Row;
 
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 
@@ -145,6 +146,69 @@ pub async fn status(State(state): State<AppState>) -> ApiResult {
         "model_ready": model_ready,
         "detail": status.detail,
     })))
+}
+
+#[derive(Deserialize)]
+pub struct RuntimeQuery { chat_id: String }
+
+pub async fn runtime(State(state): State<AppState>, Query(q): Query<RuntimeQuery>) -> ApiResult {
+    valid_chat_id(&q.chat_id)?;
+    let chat = channel(&state)?;
+    if !chat.session_exists(&q.chat_id).await.map_err(server_error)? {
+        return Err(error(StatusCode::NOT_FOUND,"会话不存在"));
+    }
+    let choice = yuantuan_core::llm::session::selection(&state.db_path,&q.chat_id).await.map_err(server_error)?;
+    let gateway = state.extras.llm_slot.read().unwrap().clone();
+    let (models, bindings) = if let Some(gateway) = &gateway {
+        let bindings: Vec<Value> = [Role::Decision,Role::BotChat,Role::AgentExec].into_iter().map(|role| {
+            let binding = gateway.role(role);
+            json!({"role":role.public_name(),"provider":binding.map(|b|b.provider.as_str()),"model":binding.map(|b|b.model.as_str())})
+        }).collect();
+        (gateway.model_catalog(),bindings)
+    } else { (vec![],vec![]) };
+    let mut c = state.open_db().await.map_err(server_error)?;
+    let rows = sqlx::query("SELECT * FROM llm_call_metrics WHERE chat_id=? ORDER BY id DESC LIMIT 50")
+        .bind(&q.chat_id).fetch_all(&mut *c).await.map_err(server_error)?;
+    let calls: Vec<Value> = rows.iter().map(|r| {
+        let elapsed: i64 = r.try_get("elapsed_ms")?;
+        let output: Option<i64> = r.try_get("completion_tokens")?;
+        Ok(json!({"id":r.try_get::<i64,_>("id")?,"anchor_msg_id":r.try_get::<i64,_>("anchor_msg_id")?,
+            "role":r.try_get::<String,_>("role")?,"provider":r.try_get::<String,_>("provider")?,"model":r.try_get::<String,_>("model")?,
+            "prompt_tokens":r.try_get::<Option<i64>,_>("prompt_tokens")?,"completion_tokens":output,
+            "elapsed_ms":elapsed,"queue_ms":r.try_get::<i64,_>("queue_ms")?,"context_window":r.try_get::<Option<i64>,_>("context_window")?,
+            "tokens_per_second":output.filter(|_|elapsed>0).map(|v|v as f64*1000.0/elapsed as f64)}))
+    }).collect::<sqlx::Result<_>>().map_err(server_error)?;
+    let budget_chars = state.extras.ctx_slot.read().unwrap().budget_chars;
+    Ok(Json(json!({"chat_id":q.chat_id,"selection":choice,"models":models,"bindings":bindings,"calls":calls,"context_budget_chars":budget_chars})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelBody {
+    chat_id: String,
+    selection: Option<yuantuan_core::llm::session::ChatModel>,
+}
+
+pub async fn set_model(State(state): State<AppState>, Json(body): Json<ModelBody>) -> ApiResult {
+    valid_chat_id(&body.chat_id)?;
+    let chat = channel(&state)?;
+    if !chat.session_exists(&body.chat_id).await.map_err(server_error)? {
+        return Err(error(StatusCode::NOT_FOUND,"会话不存在"));
+    }
+    if let Some(choice) = &body.selection {
+        let gateway = state.extras.llm_slot.read().unwrap().clone()
+            .ok_or_else(||error(StatusCode::CONFLICT,"模型服务未就绪"))?;
+        gateway.validate_chat_model(choice).map_err(|e|error(StatusCode::BAD_REQUEST,e))?;
+    }
+    let mut c = state.open_db().await.map_err(server_error)?;
+    if let Some(choice) = &body.selection {
+        sqlx::query("INSERT INTO chat_model_settings(chat_id,provider,model,context_window,updated_at) VALUES(?,?,?,?,unixepoch()) ON CONFLICT(chat_id) DO UPDATE SET provider=excluded.provider,model=excluded.model,context_window=excluded.context_window,updated_at=excluded.updated_at")
+            .bind(&body.chat_id).bind(&choice.provider).bind(&choice.model).bind(choice.context_window.map(|v|v as i64))
+            .execute(&mut *c).await.map_err(server_error)?;
+    } else {
+        sqlx::query("DELETE FROM chat_model_settings WHERE chat_id=?").bind(&body.chat_id).execute(&mut *c).await.map_err(server_error)?;
+    }
+    Ok(Json(json!({"ok":true,"chat_id":body.chat_id,"selection":body.selection})))
 }
 
 #[derive(Deserialize)]

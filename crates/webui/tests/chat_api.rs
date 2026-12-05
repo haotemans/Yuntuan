@@ -8,6 +8,7 @@ use yuantuan_core::db;
 use yuantuan_webui::{serve_on, Extras};
 
 struct Rig {
+    dir: PathBuf,
     base: String,
     http: reqwest::Client,
     token: String,
@@ -35,6 +36,8 @@ impl Rig {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let mut extras = Extras::for_test(dir.join("config.toml"), dir.join("providers.toml"));
+        std::fs::write(dir.join("providers.toml"), "[provider.mock]\nbase_url=\"http://127.0.0.1:9\"\napi_key_env=\"sk-test-private\"\nmodels=[\"base\",\"chosen\"]\n[roles]\nbot_chat={provider=\"mock\",model=\"base\"}\n").unwrap();
+        *extras.llm_slot.write().unwrap()=Some(std::sync::Arc::new(yuantuan_core::llm::LlmGateway::load(&dir.join("providers.toml")).unwrap()));
         extras.web_chat = Some(WebChat::new(path.clone(), extras.bus.clone()));
         let server = tokio::spawn(async move { serve_on(listener, path, extras).await.unwrap() });
         let http = reqwest::Client::new();
@@ -54,6 +57,7 @@ impl Rig {
             .await
             .unwrap();
         Self {
+            dir,
             base,
             http,
             token: login["token"].as_str().unwrap().to_owned(),
@@ -85,6 +89,39 @@ impl Rig {
         let status = response.status();
         (status, response.json().await.unwrap_or(Value::Null))
     }
+}
+
+#[tokio::test]
+async fn conversation_model_and_metrics_are_authenticated_persisted_and_isolated() {
+    let r=Rig::start().await;
+    let (_,a)=r.post("/api/chat/sessions",json!({})).await;
+    let (_,b)=r.post("/api/chat/sessions",json!({})).await;
+    let a=a["chat_id"].as_str().unwrap();let b=b["chat_id"].as_str().unwrap();
+    let put=|value|r.http.put(format!("{}/api/chat/model",r.base)).bearer_auth(&r.token).json(&value);
+    assert_eq!(r.http.get(format!("{}/api/chat/runtime?chat_id={a}",r.base)).send().await.unwrap().status(),reqwest::StatusCode::UNAUTHORIZED);
+    assert_eq!(r.http.put(format!("{}/api/chat/model",r.base)).json(&json!({"chat_id":a,"selection":null})).send().await.unwrap().status(),reqwest::StatusCode::UNAUTHORIZED);
+    let choice=json!({"provider":"mock","model":"chosen","context_window":32768});
+    assert_eq!(put(json!({"chat_id":a,"selection":choice})).send().await.unwrap().status(),reqwest::StatusCode::OK);
+    let saved=r.get(&format!("/api/chat/runtime?chat_id={a}")).await;
+    assert_eq!(saved["selection"],choice);
+    assert!(saved["bindings"].as_array().unwrap().iter().any(|b|b["role"]=="chat"&&b["model"]=="base"));
+    assert!(!saved.to_string().contains("sk-test-private"));
+    assert!(r.get(&format!("/api/chat/runtime?chat_id={b}")).await["selection"].is_null());
+    for invalid in [json!({"provider":"bad","model":"chosen","context_window":null}),json!({"provider":"mock","model":"chosen","context_window":10})] {
+        assert_eq!(put(json!({"chat_id":a,"selection":invalid})).send().await.unwrap().status(),reqwest::StatusCode::BAD_REQUEST);
+    }
+    let mut c=db::connect(&r.dir.join("db.sqlite")).await.unwrap();
+    for (chat,input,output) in [(a,Some(120_i64),Some(25_i64)),(b,None,None)] {
+        sqlx::query("INSERT INTO llm_call_metrics(chat_id,anchor_msg_id,role,provider,model,prompt_tokens,completion_tokens,elapsed_ms,queue_ms,context_window,created_at) VALUES(?,1,'chat','mock','chosen',?,?,2500,100,32768,unixepoch())")
+            .bind(chat).bind(input).bind(output).execute(&mut *c).await.unwrap();
+    }
+    let calls=r.get(&format!("/api/chat/runtime?chat_id={a}")).await;
+    assert_eq!(calls["calls"].as_array().unwrap().len(),1);
+    assert_eq!(calls["calls"][0]["tokens_per_second"],10.0);
+    assert_eq!(calls["calls"][0]["prompt_tokens"],120);
+    assert!(r.get(&format!("/api/chat/runtime?chat_id={b}")).await["calls"][0]["tokens_per_second"].is_null());
+    assert_eq!(put(json!({"chat_id":a,"selection":null})).send().await.unwrap().status(),reqwest::StatusCode::OK);
+    assert!(r.get(&format!("/api/chat/runtime?chat_id={a}")).await["selection"].is_null());
 }
 
 #[tokio::test]
