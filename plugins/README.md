@@ -91,3 +91,5 @@ cargo check -p yuantuan --no-default-features
 - [QQ空间](../docs/features/extensions/plugins/qzone.md)：现有 NapCat 登录与发布回执。
 
 每个插件使用 `/plugins/:name` 通用配置页。表单、启停、范围、能力开关和统计复用宿主；只有安装并完成账号授权后才能验证服务连通。Skill 委托前调用 `host.authorize_tool_for_skill(ctx,name,args)`，不递归进入同插件 Tool Gate。无参数查询可显式声明 `accepts_empty_command`；最终参数复用 `validate_tool_arguments`，不自行复制校验器。公共规则和接口见[扩展宿主](../docs/features/extensions/host.md)。
+
+抖音官方CLI核心插件：[清扬](douyin/README.md)。

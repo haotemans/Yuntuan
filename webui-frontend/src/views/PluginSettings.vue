@@ -47,7 +47,8 @@
           </div>
         </n-tab-pane>
         <n-tab-pane name="config" tab="连接配置">
-          <ConnectorAuth v-if="isConnector" :key="detail.name" :name="detail.name" :disabled="formDirty || busy || detail.updating || detail.pending_restart" @connected="load(true)" @busy="authBusy=$event" />
+          <DouyinAuth v-if="detail.name === 'douyin'" :disabled="formDirty || busy || detail.updating || detail.pending_restart" @connected="load(true)" @busy="authBusy=$event" />
+          <ConnectorAuth v-else-if="isConnector" :key="detail.name" :name="detail.name" :disabled="formDirty || busy || detail.updating || detail.pending_restart" @connected="load(true)" @busy="authBusy=$event" />
           <div v-if="isConnector" class="yt-toolbar connector-actions">
             <n-button size="small" secondary :loading="checkingConnection" :disabled="!canCheckConnection" @click="checkConnection">检查连接</n-button>
             <n-button size="small" text @click="showAdvanced=!showAdvanced">{{ showAdvanced ? '收起高级配置' : '高级配置与调用限制' }}</n-button>
@@ -195,6 +196,7 @@ import { api } from '../api'
 import { pluginDuration, pluginStatus } from '../plugin-ui'
 import EmptyState from '../components/EmptyState.vue'
 import ConnectorAuth from '../components/ConnectorAuth.vue'
+import DouyinAuth from '../components/DouyinAuth.vue'
 import PluginHistory from '../components/PluginHistory.vue'
 import PluginPreflight from '../components/PluginPreflight.vue'
 
@@ -214,6 +216,7 @@ const connectionFailed = ref(false)
 const authBusy = ref(false)
 const showAdvanced = ref(false)
 const connectorGuides = {
+  douyin: {help:'使用抖音官方 CLI 1.0.12，扫码授权后查询作品、收藏与作品文本。',url:'https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md'},
   'tencent-docs': {
     help: '打开官方授权页取得个人 Token，回填后由云团验证并保存连接。',
     url: 'https://docs.qq.com/open/auth/mcp.html',

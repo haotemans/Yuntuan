@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+yuantuan-plugin-douyin = { path = "../../plugins/douyin", optional = true }
 yuantuan-plugin-tencent-docs = { path = "../../plugins/tencent-docs", optional = true }
 yuantuan-plugin-quark-drive = { path = "../../plugins/quark-drive", optional = true }
 yuantuan-plugin-qq = { path = "../../plugins/qq", optional = true }
@@ -25,11 +26,12 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 
 [features]
+plugin-douyin = ["dep:yuantuan-plugin-douyin"]
 plugin-tencent-docs = ["dep:yuantuan-plugin-tencent-docs"]
 plugin-quark-drive = ["dep:yuantuan-plugin-quark-drive"]
 plugin-qq = ["dep:yuantuan-plugin-qq"]
 plugin-anysearch = ["dep:yuantuan-plugin-anysearch"]
-default = ["plugin-social-media", "plugin-anysearch", "plugin-nai-image", "plugin-qq", "plugin-tencent-docs", "plugin-quark-drive"]
+default = ["plugin-social-media", "plugin-anysearch", "plugin-nai-image", "plugin-qq", "plugin-tencent-docs", "plugin-quark-drive", "plugin-douyin"]
 plugin-nai-image = ["dep:yuantuan-plugin-nai-image"]
 plugin-social-media = ["dep:yuantuan-plugin-social-media"]
 
@@ -59,3 +61,7 @@ feature = "plugin-tencent-docs"
 [[package.metadata.yuantuan.plugins]]
 dependency = "yuantuan-plugin-quark-drive"
 feature = "plugin-quark-drive"
+
+[[package.metadata.yuantuan.plugins]]
+dependency = "yuantuan-plugin-douyin"
+feature = "plugin-douyin"

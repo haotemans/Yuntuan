@@ -291,6 +291,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "chrono"
+version = "0.4.45"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2914,6 +2923,7 @@ dependencies = [
  "yuantuan-core",
  "yuantuan-plugin-anysearch",
  "yuantuan-plugin-api",
+ "yuantuan-plugin-douyin",
  "yuantuan-plugin-nai-image",
  "yuantuan-plugin-qq",
  "yuantuan-plugin-quark-drive",
@@ -3021,6 +3031,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "yuantuan-plugin-douyin"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "serde_json",
+ "tokio",
+ "yuantuan-plugin-api",
+]
+
+[[package]]
 name = "yuantuan-plugin-nai-image"
 version = "0.1.0"
 dependencies = [
@@ -3117,6 +3139,7 @@ dependencies = [
  "yuantuan-adapter-webchat",
  "yuantuan-core",
  "yuantuan-mcp-http",
+ "yuantuan-plugin-douyin",
  "yuantuan-plugin-qq",
  "yuantuan-plugin-quark-drive",
 ]

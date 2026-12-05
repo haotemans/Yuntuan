@@ -127,3 +127,7 @@ Agent任务统一执行和回执规则以[任务功能](../core/tasks.md#v18-统
 
 - 协议后端（如 [`onebot_gateway`](../../../crates/adapter-qq/src/client.rs)）在启动装配时注册到 `ServiceRegistry`，宿主通过 `HostServices::call_protocol`、`protocol_account`、`is_protocol_connected` 与平台无关的 `account_owner` / `is_account_owner`（支持多平台 `owner_identities`）暴露给插件，并继续执行插件 `allowed_chats` 范围校验；`Plugin::uses_qzone` 与 `uses_group_moderation` 声明插件能力边界，移除核心插件列表对 `qq` / `qzone` ID 的硬编码判断。
 - 原有 `GroupModeration`、`QzoneService` 与 `load_with_services` 通过 `ServiceRegistry` 保持向后兼容过渡，后续平台专属功能与兼容优化可直接作为插件基于协议网关实现。回归见 [`plugin_host.rs`](../../../crates/core/tests/plugin_host.rs)。
+
+## 抖音官方 CLI 接入
+
+核心插件清扬使用同一 Tool/Skill、权限和记录链路；管理页增加私有二维码登录与本地授权探测。扫码状态查询不自动完成登录，凭据和图片均不交给模型。独立端点与完整边界见[清扬](plugins/douyin.md)。

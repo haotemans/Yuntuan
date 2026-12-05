@@ -6,6 +6,7 @@ mod backup_api;
 mod chat_api;
 mod config_api;
 mod connector_auth;
+mod douyin_auth;
 mod dashboard;
 mod events_api;
 mod logs_api;
@@ -159,6 +160,9 @@ pub async fn serve_on(
             "/api/plugins/connection/check",
             post(plugins_api::check_connection),
         )
+        .route("/api/plugins/douyin/auth", get(douyin_auth::status).post(douyin_auth::start))
+        .route("/api/plugins/douyin/auth/complete", post(douyin_auth::complete))
+        .route("/api/plugins/douyin/auth/qr/{id}", get(douyin_auth::qr))
         .route(
             "/api/plugins/auth/{name}",
             get(connector_auth::status).post(connector_auth::start),

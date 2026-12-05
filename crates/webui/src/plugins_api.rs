@@ -96,6 +96,7 @@ pub async fn check_connection(
     let name = match body.name.as_str() {
         "tencent-docs" => "tencent-docs.catalog",
         "quark-drive" => "quark-drive.account",
+        "douyin" => "douyin.account",
         _ => return Err(err("此插件没有注册连接检查")),
     };
     let tool = state
@@ -129,6 +130,9 @@ pub async fn check_connection(
     .await
     .map_err(|_| err("连接检查超时，请检查授权与网络"))?
     .map_err(err)?;
+    if body.name == "douyin" && out.data["logged_in"] != true {
+        return Err(err("抖音尚未登录，请先在管理页扫码连接账号"));
+    }
     Ok(Json(json!({"ok":true,"summary":out.summary})))
 }
 #[derive(Deserialize)]

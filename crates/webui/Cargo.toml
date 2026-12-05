@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+yuantuan-plugin-douyin = { path = "../../plugins/douyin" }
 yuantuan-core = { path = "../core" }
 yuantuan-adapter-webchat = { path = "../adapter-webchat" }
 yuantuan-plugin-quark-drive = { path = "../../plugins/quark-drive" }
