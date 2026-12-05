@@ -12,6 +12,7 @@ members = [
     "plugins/nai-image",
     "plugins/tencent-docs",
     "plugins/quark-drive",
+    "plugins/douyin",
     "plugins/qq",
     "crates/mcp-http",
 ]

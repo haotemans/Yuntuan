@@ -123,6 +123,7 @@ pub struct AppState {
     sessions: Arc<Mutex<HashMap<String, Instant>>>,
     pub started: Instant,
     pub extras: Extras,
+    pub(crate) douyin_auth: crate::douyin_auth::AuthState,
     pub(crate) connector_auth: crate::connector_auth::AuthState,
 }
 
@@ -140,6 +141,7 @@ impl AppState {
             started: Instant::now(),
             extras,
             connector_auth: Default::default(),
+            douyin_auth: Default::default(),
         }
     }
 

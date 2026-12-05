@@ -405,6 +405,7 @@ async fn start() -> Rig {
             vec![
                 yuantuan_plugin_qq::plugin(),
                 yuantuan_plugin_quark_drive::plugin(),
+                yuantuan_plugin_douyin::plugin(),
             ],
             dir.clone(),
             dir.join("plugin-sources"),
@@ -1347,4 +1348,40 @@ done(-123,'[前往授权]https://pan.quark.cn/oauth?client_id=official&page_code
     assert_eq!(plugin["settings"]["allowed_chats"], json!(["group:42"]));
     assert_eq!(plugin["settings"]["timeout_ms"], 23456);
     assert_eq!(plugin["settings"]["config"]["allow_share_creation"], false);
+}
+
+#[tokio::test]
+async fn douyin_auth_is_private_and_probe_does_not_treat_missing_credentials_as_connected() {
+    use yuantuan_core::tools::*;
+    struct Probe(bool);
+    #[async_trait::async_trait]
+    impl Tool for Probe {
+        fn name(&self)->&'static str {"douyin.account"}
+        fn description(&self)->&'static str {"local auth status fixture"}
+        fn parameters_schema(&self)->Value {json!({"type":"object","properties":{},"additionalProperties":false})}
+        fn policy(&self)->ToolPolicy {ToolPolicy {effect:ToolEffect::ReadOnly,..Default::default()}}
+        async fn call(&self,_:&ToolCtx,_:Value)->anyhow::Result<ToolOutput> {Ok(ToolOutput {summary:"local status only".into(),data:json!({"logged_in":self.0}),artifacts:vec![]})}
+    }
+    let rig=start().await;
+    for path in ["/api/plugins/douyin/auth","/api/plugins/douyin/auth/qr/unknown"] {
+        assert_eq!(rig.http.get(format!("{}{path}",rig.base)).send().await.unwrap().status().as_u16(),401);
+    }
+    for path in ["/api/plugins/douyin/auth","/api/plugins/douyin/auth/complete"] {
+        assert_eq!(rig.http.post(format!("{}{path}",rig.base)).json(&json!({})).send().await.unwrap().status().as_u16(),401);
+    }
+    let (status,view)=rig.get("/api/plugins/douyin/auth").await;assert_eq!(status,200);assert_eq!(view["phase"],"idle");
+    assert_eq!(rig.get("/api/plugins/douyin/auth/qr/unknown").await.0,400);
+    assert_eq!(rig.post("/api/plugins/douyin/auth/complete",json!({})).await.0,400);
+    rig.tools.register(Probe(false));
+    assert_eq!(rig.post("/api/plugins/connection/check",json!({"name":"douyin"})).await.0,400);
+    rig.tools.register(Probe(true));
+    let (status,view)=rig.post("/api/plugins/connection/check",json!({"name":"douyin"})).await;
+    assert_eq!(status,200);assert_eq!(view["summary"],"local status only");
+    assert_eq!(rig.post("/api/plugins/douyin/auth",json!({})).await.0,200);
+    for _ in 0..40 {
+        let (_,view)=rig.get("/api/plugins/douyin/auth").await;
+        if view["phase"]=="error" {assert!(!view.to_string().contains("auth_dir"));return;}
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    panic!("missing executable must produce an actionable auth error");
 }

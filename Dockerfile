@@ -20,6 +20,7 @@ COPY crates/core/Cargo.toml crates/core/
 COPY crates/plugin-api/Cargo.toml crates/plugin-api/
 COPY crates/mcp-http/Cargo.toml crates/mcp-http/
 COPY crates/adapter-qq/Cargo.toml crates/adapter-qq/
+COPY crates/adapter-webchat/Cargo.toml crates/adapter-webchat/
 COPY crates/webui/Cargo.toml crates/webui/
 COPY crates/yuantuan/Cargo.toml crates/yuantuan/
 COPY plugins/anysearch/Cargo.toml plugins/anysearch/
@@ -27,11 +28,12 @@ COPY plugins/social-media/Cargo.toml plugins/social-media/
 COPY plugins/nai-image/Cargo.toml plugins/nai-image/
 COPY plugins/tencent-docs/Cargo.toml plugins/tencent-docs/
 COPY plugins/quark-drive/Cargo.toml plugins/quark-drive/
+COPY plugins/douyin/Cargo.toml plugins/douyin/
 COPY plugins/qq/Cargo.toml plugins/qq/
 
 # 占位的 dummy src,让 cargo fetch 只拉依赖
-RUN for d in crates/core crates/plugin-api crates/mcp-http crates/adapter-qq crates/webui crates/yuantuan \
-        plugins/anysearch plugins/social-media plugins/nai-image plugins/tencent-docs plugins/quark-drive plugins/qq; do \
+RUN for d in crates/core crates/plugin-api crates/mcp-http crates/adapter-qq crates/adapter-webchat crates/webui crates/yuantuan \
+        plugins/anysearch plugins/social-media plugins/nai-image plugins/tencent-docs plugins/quark-drive plugins/douyin plugins/qq; do \
         mkdir -p "$d/src" && echo "fn main(){}" > "$d/src/lib.rs"; \
     done && \
     echo "fn main(){}" > crates/yuantuan/src/main.rs && \
@@ -64,6 +66,10 @@ RUN node --version
 # 跟宿主机挂载的 config/data 目录所有者 uid 对齐,容器内 yuantuan 可读可写
 RUN useradd -r -u 1000 -m -s /usr/sbin/nologin yuantuan 2>/dev/null || \
     useradd -m -s /usr/sbin/nologin yuantuan
+
+# The Douyin device SDK reads this standard fallback. The plugin links it to a
+# private, persistent generated ID; no host machine-id or credentials are baked in.
+RUN mkdir -p /var/lib/dbus && chown yuantuan:yuantuan /var/lib/dbus && chmod 0700 /var/lib/dbus
 
 WORKDIR /app
 

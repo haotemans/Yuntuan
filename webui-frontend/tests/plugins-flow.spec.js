@@ -1,5 +1,44 @@
 import { expect, test } from '@playwright/test'
 
+test('douyin QR stays private and completion requires an explicit scan confirmation',async ({page})=>{
+  const state=await openPlugins(page,{includeDouyin:true})
+  await page.getByRole('button',{name:'查看清扬详情'}).click()
+  await page.getByText('连接配置',{exact:true}).click()
+  await page.getByRole('button',{name:'开始扫码连接'}).click()
+  const image=page.getByRole('img',{name:'抖音账号登录二维码'})
+  await expect(image).toBeVisible()
+  await expect(image).toHaveAttribute('src',/^blob:/)
+  await expect(page.getByRole('link',{name:'CLI 使用说明',exact:true})).toHaveAttribute('href',/^https:\/\/lf3-cdn-tos\.draftstatic\.com\//)
+  // Status polling must never perform provider completion.
+  await expect.poll(()=>state.douyinRequests.filter(r=>r.method==='GET'&&r.url.endsWith('/auth')).length).toBeGreaterThan(1)
+  expect(state.authWrites).toEqual(['/api/plugins/douyin/auth'])
+  const qrRequest=state.douyinRequests.find(r=>r.url.includes('/qr/'))
+  expect(qrRequest.headers.authorization).toBe('Bearer test-only')
+  expect(new URL(qrRequest.url).search).toBe('')
+  await page.setViewportSize({width:390,height:844})
+  await expect(image).toBeVisible()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
+  await page.getByRole('button',{name:'已扫码，检查登录',exact:true}).click()
+  await expect(page.getByText('抖音本地授权已保存',{exact:true})).toBeVisible()
+  await expect(image).toHaveCount(0)
+  expect(state.authWrites).toEqual(['/api/plugins/douyin/auth','/api/plugins/douyin/auth/complete'])
+})
+
+test('douyin occupied and expired flows cannot submit stale QR confirmation',async ({page})=>{
+  const state=await openPlugins(page,{includeDouyin:true})
+  state.auth={phase:'occupied',message:'另一个管理会话正在连接抖音'}
+  await page.getByRole('button',{name:'查看清扬详情'}).click()
+  await page.getByText('连接配置',{exact:true}).click()
+  await expect(page.getByRole('button',{name:'开始扫码连接'})).toBeDisabled()
+  expect(state.douyinRequests.some(r=>r.url.includes('/qr/'))).toBe(false)
+  state.auth={phase:'waiting',message:'请扫码',expires_in:1,qr_id:'expired-fixture'}
+  await expect(page.getByRole('img',{name:'抖音账号登录二维码'})).toBeVisible()
+  state.auth={phase:'idle',message:'上一二维码已过期'}
+  await expect(page.getByText('上一二维码已过期',{exact:true})).toBeVisible()
+  await expect(page.getByRole('img',{name:'抖音账号登录二维码'})).toHaveCount(0)
+  expect(state.authWrites||[]).toHaveLength(0)
+})
+
 function catalog() {
   return [
     ['nai-image', '琼华', 'NAI 生图与提示词优化', ['/image', '/画', '/prompt']],
@@ -39,7 +78,7 @@ function catalog() {
   }))
 }
 
-async function openPlugins(page, { deferred=false,error=false,includeQq=false,includeChannels=false }={}) {
+async function openPlugins(page, { deferred=false,error=false,includeQq=false,includeChannels=false,includeDouyin=false }={}) {
   const state={plugins:catalog(),reads:0,writes:[],capabilityWrites:[],released:false,watches:[],onebotState:'online',historyQueries:[]}
   if (includeQq) state.plugins.push({
     ...catalog()[0], name:'qq',display_name:'鸿雁',description:'QQ 平台交互与官方通道兼容',
@@ -48,6 +87,13 @@ async function openPlugins(page, { deferred=false,error=false,includeQq=false,in
     skills:[{name:'qq.current_identity',description:'当前身份',commands:['/我的身份']}],
     tools:[{name:'qq.current_identity'},{name:'qq.capabilities'}],
     settings:{enabled:true,allowed_chats:null,config:{}},
+  })
+  if (includeDouyin) state.plugins.push({
+    name:'douyin',display_name:'清扬',description:'抖音官方只读工具',category:'core',enabled:false,loaded:false,
+    config_fields:[{key:'cli_path',label:'官方 CLI 路径',kind:'string',default:''}],
+    skills:[{name:'douyin.assist',commands:['/抖音'],description:'抖音查询'}],
+    tools:['account','videos','favorites','video_text'].map(op=>({name:`douyin.${op}`})),
+    settings:{enabled:false,allowed_chats:null,config:{cli_path:''}},
   })
   state.capabilities=state.plugins.flatMap(p=>[
     ...p.skills.map(s=>({name:s.name,kind:'skill',enabled:true,scopes:['group:42'],calls:3})),
@@ -64,6 +110,19 @@ async function openPlugins(page, { deferred=false,error=false,includeQq=false,in
       state.historyQueries.push(Object.fromEntries(url.searchParams))
       const items = url.searchParams.has('from_ts') ? [] : [{id:'event',kind:'tool',name:'moderator.review',chat_id:'42',chat_type:'group',anchor_id:17,task_id:'task-1',status:'unknown',started_at:1800000000,elapsed_ms:1200}]
       return route.fulfill({json:{items}})
+    }
+    if (pathname.startsWith('/api/plugins/douyin/auth')) {
+      state.auth ||= {phase:'idle',message:''}
+      state.douyinRequests ||= []
+      state.douyinRequests.push({url:route.request().url(),headers:route.request().headers(),method:route.request().method()})
+      if (pathname.includes('/qr/')) return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=','base64')})
+      if (route.request().method()==='POST') {
+        state.authWrites ||= [];state.authWrites.push(pathname)
+        if (pathname.endsWith('/complete')) state.auth={phase:'connected',message:'抖音本地授权已保存'}
+        else state.auth={phase:'waiting',message:'请扫码',expires_in:120,retry_after_seconds:0,qr_id:'private-job'}
+        return route.fulfill({json:{phase:pathname.endsWith('/complete')?'connecting':'preparing'}})
+      }
+      return route.fulfill({json:state.auth})
     }
     if (pathname.startsWith('/api/plugins/auth/')) {
       state.auth ||= {phase:'idle',message:''}

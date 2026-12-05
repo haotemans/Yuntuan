@@ -588,6 +588,27 @@
         "webui-frontend/tests/tasks-flow.spec.js"
       ],
       "module": "core"
+    },
+    {
+      "id": "douyin",
+      "title": "清扬：抖音官方CLI",
+      "status": "只读工具与私有扫码入口已实现（真实账号业务验收另计）",
+      "doc": "docs/features/extensions/plugins/douyin.md",
+      "source": [
+        "plugins/douyin/src/lib.rs",
+        "plugins/douyin/src/process.rs",
+        "plugins/douyin/src/auth.rs",
+        "plugins/douyin/src/device.rs",
+        "crates/webui/src/douyin_auth.rs"
+      ],
+      "tests": [
+        "plugins/douyin/src/tests.rs",
+        "plugins/douyin/src/device.rs",
+        "crates/webui/src/douyin_auth.rs",
+        "crates/webui/tests/pages_api.rs",
+        "webui-frontend/tests/plugins-flow.spec.js"
+      ],
+      "module": "extensions/plugins"
     }
   ],
   "description": "One canonical feature document per behavior; module README files are navigation only; each managed source has exactly one primary feature owner.",
