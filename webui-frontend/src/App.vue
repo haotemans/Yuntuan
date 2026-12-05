@@ -4,10 +4,10 @@
     <n-message-provider>
       <router-view v-if="$route.name === 'login'" />
       <div v-else class="yt-shell">
-        <nav-rail v-if="!compact" :groups="groups" :active="activeKey" :collapsed="ui.collapsed" @home="go('chat')" />
+        <nav-rail v-if="!compact && !isChat" :groups="groups" :active="activeKey" :collapsed="ui.collapsed" @home="go('chat')" />
 
         <div class="yt-main">
-          <header class="yt-header">
+          <header v-if="!isChat" class="yt-header">
             <div class="yt-header-left">
               <n-button quaternary size="small" @click="toggleNavigation" class="yt-icon-btn" aria-label="切换导航栏" :aria-expanded="compact ? mobileNavigation : !ui.collapsed">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"

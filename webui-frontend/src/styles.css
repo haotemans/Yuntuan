@@ -168,10 +168,14 @@ pre,
   padding: 20px 16px;
 }
 
-/* 聊天视图自带三栏布局，不需要外层留白 */
+/* 聊天视图使用独立会话布局，不需要外层留白 */
 .yt-content.is-chat {
   padding: 0;
   overflow: hidden;
+}
+
+@supports (height: 100dvh) {
+  .yt-shell { height: 100dvh; }
 }
 
 .yt-header {
