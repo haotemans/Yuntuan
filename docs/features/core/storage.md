@@ -8,9 +8,13 @@
 
 ## 实际行为
 
+V29追加 `chat_model_settings`（会话级Chat模型和可选窗口）与 `llm_call_metrics`（成功请求的用量、耗时及消息归属），不改旧消息、凭据或记忆。指标按30天保留；用量未知存NULL，不用0伪装。V28媒体附件随本轮一同保留，当前版本为29。
+
 V25 增加[独立记忆与关系空间](memory-spaces.md)的快照、来源登记、人物目录及迁移台账。升级在事务内完整保留旧原表和消息证据，分别建立两份初始资料，后续触发器仅更新来源空间；重放不会刷新另一空间的快照。当前关系读取已停止使用跨渠道副本，详见空间契约。
 
-数据库当前版本为27。V26仅追加 `person_avatars(person_id,avatar_url,source_ts)`，保存渠道事件给出的真实头像及事件时间；不更改人物主键、QQ/OpenID 关联、记忆或关系快照。头像缺失不清空旧值，迟到事件不能覆盖较新的地址；头像地址不是身份证据。该表允许旧版应用忽略，保留原数据供回退。
+数据库当前版本为28。V28（[web_chat_media_v28.sql](../../../crates/core/src/db/web_chat_media_v28.sql)）新增 `web_chat_media`，保存 [Web 聊天渠道](../adapter-webchat/web-chat.md) 发送时复制到数据目录的媒体附件，并按合成平台消息编号关联到机器人消息。
+
+V26仅追加 `person_avatars(person_id,avatar_url,source_ts)`，保存渠道事件给出的真实头像及事件时间；不更改人物主键、QQ/OpenID 关联、记忆或关系快照。头像缺失不清空旧值，迟到事件不能覆盖较新的地址；头像地址不是身份证据。
 
 V27（[native_channels_v27.sql](../../../crates/core/src/db/native_channels_v27.sql)）把记忆与关系改为渠道原生：删除 `qq_memory_links`、`memory_identity_links` 及其触发器与 `qq_memory_*` 视图，把 `memory_directory` / `memory_aliases` / `memory_processing_*` 重建为原生视图，删除 V25 复制出的跨渠道 `memory_space_records` / `memory_space_people` 副本并把 `directory_id` 归一为 `person_id`，同时新增 `web_chat_sessions(chat_id,title,created_at,updated_at)` 供 [Web 聊天渠道](../adapter-webchat/web-chat.md) 使用。旧原表、消息证据与迁移台账保留。
 

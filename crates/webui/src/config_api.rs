@@ -422,6 +422,7 @@ pub async fn post_config(
         std::fs::write(&state.extras.providers_path, &toml_text)
             .map_err(|e| err(&format!("写 providers.toml 失败: {e}")))?;
         // 热重建也要带 usage sink，否则换槽后 token 统计断掉
+        yuantuan_core::llm::session::attach_metrics(&mut gateway, state.db_path.clone());
         let db = state.db_path.clone();
         gateway.set_usage_sink(std::sync::Arc::new(move |rec: yuantuan_core::llm::LlmUsageRecord| {
             let db = db.clone();

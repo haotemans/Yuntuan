@@ -227,6 +227,11 @@ async fn run_task(deps: &TaskRunnerDeps, p: &TaskLifecyclePayload) -> Result<Str
     };
 
     let mode = gw.role(Role::AgentExec).unwrap().tool_protocol;
+    let mut metric_db = crate::db::connect(&deps.db_path).await?;
+    let anchor: i64 = sqlx::query_scalar("SELECT COALESCE(anchor_id,0) FROM task_runtime WHERE task_id=?")
+        .bind(&task_id).fetch_one(&mut *metric_db).await?;
+    drop(metric_db);
+    let gw = crate::llm::session::for_chat(&deps.db_path, &gw, &p.chat_id, anchor).await?;
     for name in deps.tools.names() {
         if let Some(tool) = deps.tools.get(name) {
             executor::register(&deps.db_path, tool.as_ref()).await?;

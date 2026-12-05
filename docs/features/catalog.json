@@ -309,6 +309,7 @@
       "doc": "docs/features/webui/models.md",
       "source": [
         "crates/core/src/llm.rs",
+        "crates/core/src/llm/session.rs",
         "crates/webui/src/config_api.rs",
         "crates/webui/src/llm_test.rs",
         "webui-frontend/src/views/Models.vue",
@@ -317,6 +318,7 @@
       "tests": [
         "crates/webui/tests/config_hot.rs",
         "crates/webui/tests/llm_test.rs",
+        "crates/core/src/llm/session/tests.rs",
         "webui-frontend/tests/models-flow.spec.js",
         "webui-frontend/tests/trace-flow.spec.js",
         "crates/webui/tests/pages_api.rs"

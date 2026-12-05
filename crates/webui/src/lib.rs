@@ -94,6 +94,8 @@ pub async fn serve_on(
         .route("/api/chat/messages", get(chat_api::messages))
         .route("/api/chat/send", post(chat_api::send))
         .route("/api/chat/status", get(chat_api::status))
+        .route("/api/chat/runtime", get(chat_api::runtime))
+        .route("/api/chat/model", axum::routing::put(chat_api::set_model))
         .route("/api/memories/people", get(memories::people))
         .route(
             "/api/memories/people/{id}/refresh",
@@ -187,6 +189,7 @@ pub async fn serve_on(
     let api = Router::new()
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/status", get(auth::status))
+        .route("/api/chat/media/{id}", get(chat_api::media))
         .merge(protected);
 
     let app = Router::new()

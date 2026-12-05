@@ -28,7 +28,7 @@ pub async fn test(
     // 先按 providers.toml 原文精确诊断不可用原因（比 gateway 的"角色缺席"信息量大）
     let text = std::fs::read_to_string(&state.extras.providers_path).unwrap_or_default();
     let doc: toml::Value = toml::from_str(&text).unwrap_or(toml::Value::Table(Default::default()));
-    let Some(bind) = doc.get("roles").and_then(|r| r.get(body.role.as_str())) else {
+    let Some(bind) = doc.get("roles").and_then(|r| r.get(role.to_string()).or_else(||r.get(role.public_name()))) else {
         return Err(bad(&format!(
             "角色 {role} 未在 providers.toml 绑定——先到「模型」页完成角色绑定再测"
         )));

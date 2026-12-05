@@ -1,5 +1,13 @@
 # 模型角色与运行参数
 
+模型角色在界面统一命名为 **Router / Chat / Agent**，分别负责路由、自然语言回复和工具执行。现有 providers.toml 的 `decision / bot_chat / agent_exec` 键继续兼容，避免重命名破坏服务端配置；角色解析和连通测试同时接受 router/chat/agent 别名。
+
+会话网关验证入口：[session/tests.rs](../../../crates/core/src/llm/session/tests.rs)。界面速度单位简写为 `t/s`。
+
+[`llm/session.rs`](../../../crates/core/src/llm/session.rs) 提供会话级Chat覆盖和调用指标。每次消息领取后构造独立网关视图，模型与窗口设置按会话读取，HTTP客户端、并发信号量和限流器保持共享；不会换掉QQ或其他会话的默认模型。窗口是管理员提供的容量，不推测供应商限制；请求按UTF-8字节加输出预留作保守校验，超过所选窗口时不向上游发送。
+
+启动和配置热重载均安装指标保存器，成功请求按会话与原消息编号保存模型、实际usage、请求和排队耗时，不存提示词或密钥。缺失usage保留NULL，指标保留30天。指标范围与界面见[Web聊天](../adapter-webchat/web-chat.md)。模拟HTTP回归覆盖真实模型字段切换、会话隔离、共享并发、延迟测量、缺失usage和窗口拒绝；不替代真实供应商验收。
+
 [返回功能索引](../README.md) · [返回文档总索引](../../README.md) · [本模块索引](README.md)
 
 **当前状态：已实现（外部 Provider 需自配）**。此判断基于当前 `main` 的代码入口静态核对；真实模型、NapCat 与外部 API 需在目标环境单独验收。

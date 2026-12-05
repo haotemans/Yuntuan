@@ -70,6 +70,9 @@ jobs:
       - name: Model configuration browser tests
         working-directory: webui-frontend
         run: npm run test:models
+      - name: Web chat browser tests
+        working-directory: webui-frontend
+        run: npx playwright test chat-flow.spec.js
       - name: Platform connection browser tests
         working-directory: webui-frontend
         run: npx playwright test platforms-flow.spec.js
