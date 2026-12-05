@@ -830,10 +830,10 @@ async fn pages_api_full_pass() {
     let (_, platforms) = rig.get("/api/platforms").await;
     assert_eq!(plugins["channels"], platforms["platforms"]);
     assert!(plugins["channels"].is_array());
-    assert_eq!(plugins["plugins"][0]["name"], "qq");
-    assert_eq!(plugins["plugins"][0]["category"], "channel");
-    assert_eq!(plugins["plugins"][0]["loaded"], false);
-    let mut settings = plugins["plugins"][0]["settings"].clone();
+    let qq = plugins["plugins"].as_array().unwrap().iter().find(|p| p["name"] == "qq").unwrap();
+    assert_eq!(qq["category"], "channel");
+    assert_eq!(qq["loaded"], false);
+    let mut settings = qq["settings"].clone();
     settings["config"]["operator_qqs"] = json!("123456");
     settings["enabled"] = json!(true);
     let response = rig
@@ -856,12 +856,13 @@ async fn pages_api_full_pass() {
         .unwrap();
     assert_eq!(response.status().as_u16(), 400);
     let (_, plugins) = rig.get("/api/plugins/list").await;
+    let qq = plugins["plugins"].as_array().unwrap().iter().find(|p| p["name"] == "qq").unwrap();
     assert_eq!(
-        plugins["plugins"][0]["settings"]["config"]["operator_qqs"],
+        qq["settings"]["config"]["operator_qqs"],
         "123456"
     );
-    assert_eq!(plugins["plugins"][0]["pending_reload"], false);
-    assert_eq!(plugins["plugins"][0]["loaded"], true);
+    assert_eq!(qq["pending_reload"], false);
+    assert_eq!(qq["loaded"], true);
     let response = rig
         .http
         .post(format!("{}/api/plugins/toggle", rig.base))
