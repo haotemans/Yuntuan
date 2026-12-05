@@ -47,6 +47,7 @@
           </div>
         </n-tab-pane>
         <n-tab-pane name="config" tab="连接配置">
+          <RuntimeExtensions v-if="detail.name === 'self-manager'" :disabled="!detail.loaded || busy || detail.updating || detail.pending_restart" />
           <DouyinAuth v-if="detail.name === 'douyin'" :disabled="formDirty || busy || detail.updating || detail.pending_restart" @connected="load(true)" @busy="authBusy=$event" />
           <ConnectorAuth v-else-if="isConnector" :key="detail.name" :name="detail.name" :disabled="formDirty || busy || detail.updating || detail.pending_restart" @connected="load(true)" @busy="authBusy=$event" />
           <div v-if="isConnector" class="yt-toolbar connector-actions">
@@ -197,6 +198,7 @@ import { pluginDuration, pluginStatus } from '../plugin-ui'
 import EmptyState from '../components/EmptyState.vue'
 import ConnectorAuth from '../components/ConnectorAuth.vue'
 import DouyinAuth from '../components/DouyinAuth.vue'
+import RuntimeExtensions from '../components/RuntimeExtensions.vue'
 import PluginHistory from '../components/PluginHistory.vue'
 import PluginPreflight from '../components/PluginPreflight.vue'
 

@@ -2,6 +2,8 @@
 
 插件编译进云团，由宿主管理配置、注册、事件和生命周期。插件只依赖 `yuantuan-plugin-api`，不依赖 `yuantuan-core`，不使用动态库 ABI。
 
+本页针对原生Rust插件。下载的Skill/CLI走[自知运行时桥接](../docs/features/extensions/plugins/self-manager.md)，无需新建crate。内置自知位于core以复用隔离执行和实时注册表，插件目录中的README只作索引。
+
 ## 接入步骤
 
 1. 在 `plugins/<id>/` 创建 Rust library crate，依赖 `yuantuan-plugin-api`、`async-trait`、`anyhow`、`serde_json`。

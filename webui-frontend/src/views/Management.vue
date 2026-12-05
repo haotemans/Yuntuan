@@ -15,7 +15,7 @@
         <div class="operation-line"><div><strong>配置与插件重载</strong><p>大部分插件配置保存后即可热重载；失败时可查看插件状态和运行日志。</p></div><n-tag size="small" type="success" :bordered="false">无需重启应用</n-tag></div>
         <div class="operation-line"><div><strong>重启云团</strong><p>停止接收消息、收尾发送队列并关闭数据库后，由进程守护拉起。QQ 登录容器保持运行。</p></div><n-tag size="small" :type="policy.restart_supported ? 'success' : 'warning'" :bordered="false">{{ policy.restart_supported ? '已配置守护' : '守护未配置' }}</n-tag></div>
         <div class="management-actions"><router-link to="/logs">查看运行日志</router-link><n-popconfirm positive-text="重启云团" negative-text="取消" @positive-click="restart"><template #trigger><n-button size="small" type="warning" secondary :loading="restarting" :disabled="!policy.restart_supported || restarting">重启云团</n-button></template>重启会短暂中断机器人服务，未完成的外部操作需核实；完成后请重新登录管理页。</n-popconfirm></div>
-        <p class="management-note">当前插件随应用编译分发，新插件安装或代码更新需发布应用版本。此页支持现有插件的配置、启停与重载。</p>
+        <p class="management-note">此页管理现有插件的配置、启停与重载。Skill / CLI 可通过 <router-link to="/plugins/self-manager">自知</router-link> 安装；原生插件与渠道代码更新仍需发布应用版本。</p>
       </n-card>
     </div>
     <n-card title="运维管理员" size="small">

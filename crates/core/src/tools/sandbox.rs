@@ -135,6 +135,72 @@ pub struct SandboxExecTool {
 }
 
 impl SandboxExecTool {
+    pub(crate) async fn discard_extension(&self, key: &str) {
+        if !identifier(key, 80) {
+            return;
+        }
+        let volume = format!("{}-extension-{key}", self.config.namespace);
+        let mut command = docker_command(&self.config.docker_command);
+        command.args(["volume", "rm", &volume]);
+        if !capture(&mut command, Duration::from_secs(5), 1024)
+            .await
+            .is_ok_and(|r| r.code == Some(0) && !r.timed_out)
+        {
+            tracing::warn!(%volume,"失败扩展卷清理未确认");
+        }
+    }
+    /// Dedicated persistent extension volume; caller supplies an internal identifier,
+    /// never a task workspace or host mount. Input travels over stdin, not argv.
+    pub(crate) async fn extension(&self, key: &str, input: Vec<u8>) -> Result<ToolOutput> {
+        ensure!(
+            self.config.enabled && identifier(key, 80),
+            "扩展沙箱未开启或标识无效"
+        );
+        let volume = format!("{}-extension-{key}", self.config.namespace);
+        let name = format!(
+            "{}-ext-{:032x}",
+            self.config.namespace,
+            rand::random::<u128>()
+        );
+        let script = base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            include_str!("../extensions/runner.py"),
+        );
+        let args = ExecArgs {
+            command: format!("python3 -c \"import base64;exec(base64.b64decode('{script}'))\""),
+            cwd: String::new(),
+            timeout_secs: None,
+        };
+        let mut cleanup = ContainerCleanup::new(self.config.docker_command.clone(), name.clone());
+        let mut command = docker_command(&self.config.docker_command);
+        let mut argv = self.run_args(&name, &volume, &args);
+        argv.insert(1, "-i".into());
+        command.args(argv);
+        let result = capture_input(
+            &mut command,
+            Duration::from_secs(self.config.timeout_secs + 15),
+            65536,
+            Some(input),
+        )
+        .await;
+        cleanup.remove().await;
+        let result = result?;
+        ensure!(
+            !result.timed_out && result.code == Some(0) && !result.stdout.truncated,
+            "扩展沙箱未完成或结果过大；请检查状态后重试"
+        );
+        let data: Value = serde_json::from_str(&result.stdout.text).context("扩展运行结果无效")?;
+        Ok(ToolOutput {
+            summary: if data["success"] == true {
+                "扩展操作已完成"
+            } else {
+                "扩展操作失败"
+            }
+            .into(),
+            artifacts: vec![],
+            data,
+        })
+    }
     pub fn new(config: SandboxConfig) -> Result<Self> {
         config.validate()?;
         Ok(Self { config })
@@ -364,20 +430,41 @@ struct ProcessResult {
 }
 
 async fn capture(command: &mut Command, timeout: Duration, limit: usize) -> Result<ProcessResult> {
+    capture_input(command, timeout, limit, None).await
+}
+
+async fn capture_input(
+    command: &mut Command,
+    timeout: Duration,
+    limit: usize,
+    input: Option<Vec<u8>>,
+) -> Result<ProcessResult> {
     command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
     let mut child = command.spawn().context("启动 Docker CLI 失败")?;
+    let stdin = child.stdin.take();
     let stdout = child.stdout.take().context("stdout unavailable")?;
     let stderr = child.stderr.take().context("stderr unavailable")?;
     // 三个 future 同时驱动，不创建脱离调用生命周期的读任务。
     let collect = async {
-        tokio::try_join!(
+        let (_, status, stdout, stderr) = tokio::try_join!(
+            async move {
+                if let (Some(mut stdin), Some(input)) = (stdin, input) {
+                    use tokio::io::AsyncWriteExt;
+                    stdin.write_all(&input).await?;
+                }
+                Ok::<_, anyhow::Error>(())
+            },
             async { child.wait().await.context("等待 Docker CLI 失败") },
             drain(stdout, limit),
             drain(stderr, limit)
-        )
+        )?;
+        Ok::<_, anyhow::Error>((status, stdout, stderr))
     };
     match tokio::time::timeout(timeout, collect).await {
         Ok(result) => {
