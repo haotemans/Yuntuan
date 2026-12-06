@@ -49,6 +49,14 @@ jobs:
       - name: Task runtime browser tests
         working-directory: webui-frontend
         run: npm run test:tasks
+      - name: Save execution replay screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: execution-replay-screenshots
+          path: data/artifacts/tasks-unified-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Agent schedule and sandbox browser tests
         working-directory: webui-frontend
         run: npx playwright test agent-schedules.spec.js

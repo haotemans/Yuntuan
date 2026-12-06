@@ -15,48 +15,64 @@ pub struct TasksQuery {
     state: Option<String>,
     limit: Option<i64>,
     task_id: Option<String>,
+    kind: Option<String>,
+    page: Option<i64>,
 }
 
 pub async fn list(
     State(state): State<AppState>,
     Query(q): Query<TasksQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let mut conn = state
-        .open_db()
+    let kind = q.kind.as_deref().unwrap_or("agent");
+    if !["all", "agent", "skill"].contains(&kind) || q.page.is_some_and(|p| p < 1) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"执行类型或页码无效"})),
+        ));
+    }
+    let filter = q.state.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let mut conn = state.open_db().await.map_err(|_| err("数据库打开失败"))?;
+    let mut tx = conn
+        .transaction()
         .await
-        .map_err(|e| err(&format!("数据库打开失败: {e}")))?;
+        .map_err(|_| err("读取执行记录失败"))?;
+    let predicate=" WHERE (?1 IS NULL OR state=?1) AND (?2 IS NULL OR task_id=?2) AND (?3='all' OR execution_kind=?3)";
+    let total: i64 = sqlx::query_scalar(&format!(
+        "{EXECUTIONS} SELECT COUNT(*) FROM executions{predicate}"
+    ))
+    .bind(filter)
+    .bind(&q.task_id)
+    .bind(kind)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| err("读取执行数量失败"))?;
     let limit = q.limit.unwrap_or(50).clamp(1, 500);
-    let rows: Vec<Value> = if let Some(s) = q
-        .state
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-    {
-        let mut stmt = conn
-            .prepare(
-                "SELECT task_id, goal, state, budget_max_calls, used_calls, created_by_pid, chat_id, created_at, finished_at
-                 FROM tasks WHERE state = ?1 AND (?3 IS NULL OR task_id=?3) ORDER BY created_at DESC LIMIT ?2",
-            ).await
-            .map_err(|e| err(&format!("查询失败: {e}")))?;
-        let it = stmt
-            .query_map(params![s, limit, q.task_id], task_row)
-            .await
-            .map_err(|e| err(&format!("查询失败: {e}")))?;
-        it.filter_map(|r| r.ok()).collect()
-    } else {
-        let mut stmt = conn
-            .prepare(
-                "SELECT task_id, goal, state, budget_max_calls, used_calls, created_by_pid, chat_id, created_at, finished_at
-                 FROM tasks WHERE (?2 IS NULL OR task_id=?2) ORDER BY created_at DESC LIMIT ?1",
-            ).await
-            .map_err(|e| err(&format!("查询失败: {e}")))?;
-        let it = stmt
-            .query_map(params![limit, q.task_id], task_row)
-            .await
-            .map_err(|e| err(&format!("查询失败: {e}")))?;
-        it.filter_map(|r| r.ok()).collect()
-    };
-    Ok(Json(json!({ "tasks": rows })))
+    let page = q.page.unwrap_or(1).min((total - 1).max(0) / limit + 1);
+    let rows=sqlx::query(&format!("{EXECUTIONS} SELECT * FROM executions{predicate} ORDER BY created_at DESC,task_id DESC LIMIT ?4 OFFSET ?5"))
+        .bind(filter).bind(&q.task_id).bind(kind).bind(limit).bind((page-1)*limit)
+        .fetch_all(&mut *tx).await.map_err(|_|err("读取执行列表失败"))?;
+    let rows = rows
+        .iter()
+        .map(task_row)
+        .collect::<sqlx::Result<Vec<_>>>()
+        .map_err(|_| err("执行记录格式无效"))?;
+    tx.commit().await.map_err(|_| err("读取执行记录失败"))?;
+    Ok(Json(
+        json!({"tasks":rows,"total":total,"page":page,"page_size":limit,"has_more":page*limit<total}),
+    ))
 }
+
+// Read-only projection: existing skill receipts are never rewritten as Agent tasks.
+const EXECUTIONS:&str="WITH executions AS (
+ SELECT task_id,goal,state,budget_max_calls,used_calls,created_by_pid,chat_id,created_at,finished_at,
+ 'agent' AS execution_kind,NULL AS skill_name,NULL AS skill_state FROM tasks
+ UNION ALL
+ SELECT 'skill_'||id,name,
+ CASE WHEN state='succeeded' THEN 'finished' WHEN state IN ('failed','rejected') THEN 'failed'
+      WHEN state='cancelled' THEN 'archived'
+      WHEN state='started' AND finished_at IS NULL AND started_at>unixepoch()-600 THEN 'running' ELSE 'unknown' END,
+ 1,1,actor,chat_id,started_at,finished_at,'skill',name,state
+ FROM capability_invocations WHERE kind='skill')";
 
 fn task_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Value> {
     Ok(json!({
@@ -69,6 +85,9 @@ fn task_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Value> {
         "chat_id": r.try_get::<String, _>(6)?,
         "created_at": r.try_get::<i64, _>(7)?,
         "finished_at": r.try_get::<Option<i64>, _>(8)?,
+        "execution_kind":r.try_get::<String,_>("execution_kind")?,
+        "skill_name":r.try_get::<Option<String>,_>("skill_name")?,
+        "skill_state":r.try_get::<Option<String>,_>("skill_state")?,
     }))
 }
 
@@ -80,6 +99,23 @@ pub async fn events(
         .open_db()
         .await
         .map_err(|e| err(&format!("数据库打开失败: {e}")))?;
+    if let Some(id) = skill_id(&task_id) {
+        let row = skill_receipt(&mut conn, id).await?.ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                Json(json!({"error":"技能执行记录不存在"})),
+            )
+        })?;
+        let mut items = vec![
+            json!({"id":format!("skill_{id}_start"),"seq":1,"kind":"skill_started","ts":row["started_at"],"payload":{"skill":row["name"],"actor":row["actor"],"chat_id":row["chat_id"],"chat_type":row["chat_type"],"anchor_id":row["anchor_id"]}}),
+        ];
+        if row["finished_at"].is_number() {
+            items.push(json!({"id":format!("skill_{id}_end"),"seq":2,"kind":"skill_receipt","ts":row["finished_at"],"payload":{"skill":row["name"],"state":row["state"],"summary":row["summary"]}}));
+        }
+        return Ok(Json(
+            json!({"events":items,"execution_kind":"skill","receipt_projection":true}),
+        ));
+    }
     let exists: Option<i64> = conn
         .query_row(
             "SELECT COUNT(*) FROM tasks WHERE task_id = ?1",
@@ -111,6 +147,26 @@ pub async fn events(
         .map_err(|e| err(&format!("查询失败: {e}")))?;
     let items: Vec<Value> = rows.filter_map(|r| r.ok()).collect();
     Ok(Json(json!({ "events": items })))
+}
+
+pub(crate) fn skill_id(id: &str) -> Option<i64> {
+    let n = id.strip_prefix("skill_")?.parse::<i64>().ok()?;
+    (n > 0 && id == format!("skill_{n}")).then_some(n)
+}
+
+pub(crate) async fn skill_receipt(
+    conn: &mut sqlx::SqliteConnection,
+    id: i64,
+) -> Result<Option<Value>, (StatusCode, Json<Value>)> {
+    let row = sqlx::query("SELECT * FROM capability_invocations WHERE id=? AND kind='skill'")
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+        .map_err(|_| err("读取技能回执失败"))?;
+    row.map(|r|->sqlx::Result<Value>{
+        let summary=r.try_get::<Option<String>,_>("summary")?.map(|s|if yuantuan_core::consolidation::is_sensitive(&s){"敏感内容已隐藏".into()}else{s.chars().take(4000).collect::<String>()});
+        Ok(json!({"id":id,"name":r.try_get::<String,_>("name")?,"state":r.try_get::<String,_>("state")?,"actor":r.try_get::<String,_>("actor")?,"chat_id":r.try_get::<String,_>("chat_id")?,"chat_type":r.try_get::<String,_>("chat_type")?,"anchor_id":r.try_get::<Option<i64>,_>("anchor_id")?,"started_at":r.try_get::<i64,_>("started_at")?,"finished_at":r.try_get::<Option<i64>,_>("finished_at")?,"summary":summary}))
+    }).transpose().map_err(|_|err("技能回执格式无效"))
 }
 
 fn err(msg: &str) -> (StatusCode, Json<Value>) {

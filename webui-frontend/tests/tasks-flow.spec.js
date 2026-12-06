@@ -1,4 +1,56 @@
 import { expect, test } from '@playwright/test'
+import { mkdir } from 'node:fs/promises'
+
+for (const width of [1280, 390]) {
+  test(`unified replay paginates and filters read-only skill receipts at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
+    await page.routeWebSocket('**/ws**', () => {})
+    const records = Array.from({ length: 26 }, (_, i) => ({ task_id: `skill_${26-i}`, goal: `search.lookup-${26-i}`, execution_kind: 'skill', state: i ? 'finished' : 'unknown', created_at: 1800000000-i }))
+    records.push({ task_id: 'agent1', goal: '整理资料', execution_kind: 'agent', state: 'finished', used_calls: 3, budget_max_calls: 10, created_at: 100 })
+    let fail = false
+    const writes = []
+    await page.route('**/api/**', async route => {
+      const req = route.request(), url = new URL(req.url()), path = url.pathname
+      if (req.method() !== 'GET') writes.push(path)
+      if (path === '/api/tasks') {
+        if (fail) return route.fulfill({ status: 503, json: { error: '执行记录暂不可用' } })
+        const kind = url.searchParams.get('kind'), exact = url.searchParams.get('task_id'), state = url.searchParams.get('state')
+        const rows = records.filter(r => (!kind || kind === 'all' || r.execution_kind === kind) && (!exact || r.task_id === exact) && (!state || r.state === state))
+        const current = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('limit') || 50)
+        return route.fulfill({ json: { tasks: rows.slice((current-1)*size, current*size), total: rows.length, page: current } })
+      }
+      if (path.endsWith('/events')) return route.fulfill({ json: { events: [{ id: 's', seq: 1, kind: 'skill_started', ts: 1800000000, payload: { skill: 'search.lookup' } }] } })
+      if (path.endsWith('/runtime')) return route.fulfill({ json: { runtime: { phase: 'unknown', stop_reason: '执行结果待核实', final_text: '没有结束回执，不能确认成功' }, invocations: [] } })
+      return route.fulfill({ json: {} })
+    })
+    await page.goto('/tasks')
+    await expect(page.locator('.task-row')).toHaveCount(24)
+    await expect(page.getByText('27 条执行记录')).toBeVisible()
+    await expect(page.getByRole('button', { name: '暂停', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '取消任务', exact: true })).toHaveCount(0)
+    await expect(page.getByText('开始技能执行', { exact: true })).toBeVisible()
+    await expect(page.getByText('没有结束回执，不能确认成功', { exact: true })).toBeVisible()
+    await mkdir('../data/artifacts', { recursive: true })
+    await page.screenshot({ path: `../data/artifacts/tasks-unified-${width}.png`, fullPage: true })
+    await page.locator('.n-pagination-item').filter({ hasText: /^2$/ }).click()
+    await expect(page.locator('.task-row')).toHaveCount(3)
+    await expect(page.locator('.task-row').getByText('整理资料', { exact: true })).toBeVisible()
+    await page.getByLabel('执行类型', { exact: true }).click()
+    await page.getByText('Agent 任务', { exact: true }).last().click()
+    await expect(page.locator('.task-row')).toHaveCount(1)
+    await expect(page.getByText('1 条执行记录')).toBeVisible()
+    fail = true
+    await page.getByRole('button', { name: '刷新', exact: true }).click()
+    await expect(page.locator('.list-error')).toContainText('执行记录暂不可用')
+    await expect(page.locator('.task-row')).toHaveCount(1)
+    fail = false
+    await page.getByRole('button', { name: '重试', exact: true }).click()
+    await expect(page.locator('.list-error')).toHaveCount(0)
+    expect(writes).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
 
 test('task controls expose waiting, delivery and errors without repeating a rejected action', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
