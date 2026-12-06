@@ -66,6 +66,14 @@ jobs:
       - name: Decision scheduling browser tests
         working-directory: webui-frontend
         run: npm run test:trace
+      - name: Save administration layout screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-layout-screenshots
+          path: data/artifacts/admin-layout-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Dashboard event stream browser tests
         working-directory: webui-frontend
         run: npx playwright test dashboard-flow.spec.js
