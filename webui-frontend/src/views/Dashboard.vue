@@ -339,7 +339,7 @@ onUnmounted(() => { stopped = true; metricsRequest?.abort(); eventsRequest?.abor
 </script>
 
 <style scoped>
-.dashboard-stats { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 190px),1fr));gap:16px; }
+.dashboard-stats { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px; }
 .dashboard-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
@@ -452,7 +452,17 @@ onUnmounted(() => { stopped = true; metricsRequest?.abort(); eventsRequest?.abor
   color: var(--yt-ink-1);
 }
 @media (max-width: 1080px) {
+  .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 360px) {
+  .dashboard-stats { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 900px) {
+  .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 320px) {
+  .dashboard-stats { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 820px) {
   .dashboard-columns { grid-template-columns: minmax(0, 1fr); }

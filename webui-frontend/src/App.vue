@@ -168,7 +168,7 @@ const isChat = computed(() => route.name === 'chat')
 const currentPage = computed(() => groups.flatMap(group => group.items).find(item => item.key === activeKey.value)?.label || '云团')
 function skipToContent() {
   const heading = document.querySelector('#main-content h1')
-  if (heading instanceof HTMLElement) { heading.focus(); heading.scrollIntoView({ block: 'start' }) }
+  if (heading instanceof HTMLElement) heading.focus()
 }
 
 function go(key) {

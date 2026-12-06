@@ -100,6 +100,9 @@ defineEmits(['home', 'navigate'])
   scrollbar-width: thin;
   scrollbar-color: var(--yt-ink-3) transparent;
 }
+@supports not (scrollbar-color: auto) {
+  .yt-rail-scroll { scrollbar-width: auto; }
+}
 
 .yt-rail-group + .yt-rail-group {
   margin-top: 14px;

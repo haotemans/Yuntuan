@@ -31,8 +31,15 @@ for (const width of [1440, 960, 390]) {
       const bounds=await page.locator('.dashboard-columns').evaluate(el=>Array.from(el.children).map(child=>child.getBoundingClientRect().toJSON()))
       expect(bounds[1].top).toBeGreaterThanOrEqual(bounds[0].bottom)
     }
+    if(width<=960) {
+      const rows=await stats.evaluateAll(elements=>elements.map(el=>Math.round(el.getBoundingClientRect().top)))
+      expect(rows[0]).toBe(rows[1])
+      expect(rows[2]).toBe(rows[3])
+      expect(rows[2]).toBeGreaterThan(rows[0])
+    }
+    await page.getByRole('heading',{level:1,name:'总览',exact:true}).evaluate(el=>el.blur())
     fs.mkdirSync('../data/artifacts',{recursive:true})
-    await page.screenshot({path:`../data/artifacts/modern-workspace-${width}.png`})
+    await page.screenshot({path:`../data/artifacts/modern-workspace-${width}.png`,animations:'disabled'})
     if(width>=900) {
       await page.getByRole('button',{name:'切换导航栏'}).click()
       const nav=page.getByRole('navigation',{name:'主导航'})

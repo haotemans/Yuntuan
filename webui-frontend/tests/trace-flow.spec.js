@@ -38,6 +38,7 @@ async function setup(page, fail = false, trace = null) {
 
 for (const width of [1280, 960, 390]) {
   test(`navigation and trace stay readable with expanded labels and long identifiers at ${width}px`, async ({ page }) => {
+    await page.emulateMedia({reducedMotion:'reduce'})
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(() => localStorage.setItem('yt_admin_navigation', 'expanded'))
     const chatId = 'qq-official_group_1906510453_' + 'ABCDEF0123456789'.repeat(6)
