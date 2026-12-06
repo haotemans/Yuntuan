@@ -87,7 +87,7 @@ test('JSON details preserve valid data and report clipboard failure honestly', a
   await expect(code).toBeVisible()
   expect(JSON.parse(await code.textContent())).toEqual(events[0].payload)
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied') } } }))
-  const copy = page.locator('.trace-detail').getByRole('button', { name: '复制', exact: true })
+  const copy = page.locator('.trace-detail .json-copy')
   await copy.click()
   await expect(page.getByRole('alert').filter({ hasText: '复制失败，请重试' })).toBeVisible()
   await expect(copy).toHaveText('复制')
