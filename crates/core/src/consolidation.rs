@@ -285,7 +285,7 @@ async fn process_chat(
         if let Some(last)=mention_rows.last() {
             let previous=processing::cursor(&mut conn,&mention_scope).await?;
             if let Some(batch)=processing::claim(&mut conn,mention_scope,previous,last.msg_id).await? {
-                let mut tx=conn.transaction().await?;
+                let mut tx=conn.begin_immediate().await?;
                 let stats=ChatConsolidationOutcome{chat_id:chat_id.into(),msg_start:mention_rows[0].msg_id,msg_end:last.msg_id,mention_pairs:0,facts_written:0,status:"ok".into()};
                 outcome.mention_pairs=apply_mention_stats(&mut tx,deps,chat_id,chat_type,&mention_rows,&stats).await?;
                 processing::complete(&mut tx,&batch).await?;tx.commit().await?;
@@ -560,7 +560,9 @@ async fn write_distilled(
     batch: &processing::Batch,
 ) -> Result<usize> {
     let now = now_secs();
-    let mut tx = conn.transaction().await?;
+    // Evidence checks read before writing. Reserve the writer first so live
+    // message ingestion cannot invalidate this transaction's WAL snapshot.
+    let mut tx = conn.begin_immediate().await?;
     let mut facts_written = 0;
     for update in d.memory_updates.iter().take(16) {
         match crate::memory::semantic::write(

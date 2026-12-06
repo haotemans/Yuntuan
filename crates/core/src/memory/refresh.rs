@@ -167,7 +167,10 @@ pub async fn person(
             }
         };
         let mut conn = db::connect(path).await?;
-        let mut tx = conn.transaction().await?;
+        // Reserve the writer before validating evidence. A deferred read snapshot
+        // cannot upgrade after another connection writes (SQLITE_BUSY_SNAPSHOT),
+        // even with busy_timeout. Model requests have already finished here.
+        let mut tx = conn.begin_immediate().await?;
         let mut written = 0;
         let total = output.updates.len() + output.memory_updates.len();
         for update in &output.updates {
@@ -272,6 +275,10 @@ pub async fn person(
             person_id = person,
             batch_id = batch.id,
             error_kind = kind,
+            sqlite_code = ?e.downcast_ref::<sqlx::Error>()
+                .and_then(|e| e.as_database_error())
+                .and_then(|e| e.code())
+                .filter(|code| code.bytes().all(|b| b.is_ascii_digit())),
             "人物画像整理失败，保留原文和待处理进度"
         );
     }
