@@ -1,7 +1,7 @@
 <template>
   <div class="yt-page runtime-page">
     <header class="yt-page-head">
-      <div class="yt-page-head-left"><span class="yt-page-title">运行控制台</span><span class="yt-page-sub">日志与运行状态</span></div>
+      <div class="yt-page-head-left"><h1 class="yt-page-title" tabindex="-1">运行控制台</h1><span class="yt-page-sub">日志与运行状态</span></div>
       <n-button secondary size="small" :loading="loading" @click="refresh">刷新</n-button>
     </header>
     <n-alert v-if="error" type="error" :bordered="false" closable @close="error = ''">{{ error }}</n-alert>

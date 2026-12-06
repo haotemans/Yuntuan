@@ -42,3 +42,6 @@
 人物详情与别名查询使用核心层的平台无关 `memory_directory` 与 `memory_aliases` 视图；V27 起这两个视图为渠道原生（一个人物一张卡、无跨渠道别名）。`/api/relations` 通过 `AvatarResolver` 注入头像地址，并支持按 `platform`（`onebot` / `qq_official` / `web_chat`）筛选节点与关系边。
 
 `/relations` 入口页先以按平台隔离的卡片展示各接入平台的状态及节点/关系计数，点击卡片后进入 `/relations/:platform` 原生关系图谱页；直接携带 `?person=<id>` 访问 `/relations` 时自动跳转到对应平台图谱并高亮目标人物。
+
+
+页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。

@@ -2,7 +2,7 @@
   <div class="yt-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">数据备份</span>
+        <h1 class="yt-page-title" tabindex="-1">数据备份</h1>
         <span class="yt-page-sub mono">{{ backups.length }} 个归档</span>
       </div>
       <n-space align="center" :size="10">

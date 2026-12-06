@@ -194,3 +194,6 @@ Context为实际发送来源或精确文件命中附加registered_asset，包含
 `/memories` 入口路由改为先展示各接入平台的状态与统计卡片（经 `GET /api/memories/platforms` 返回各平台的人物、记忆、摘要及图谱节点/连线数），点击平台卡片进入 `/memories/:platform` 后按所选平台隔离展示原有记忆库详情页，并可跳转同平台的 `/relations/:platform?person=<id>`。
 
 夜间与手动画像整理（[`nightly.rs`](../../../crates/core/src/memory/nightly.rs)、[`portrait_queue.rs`](../../../crates/core/src/memory/portrait_queue.rs)、[`refresh.rs`](../../../crates/core/src/memory/refresh.rs)）按核心 `memory_directory` / `memory_aliases` 领取与批处理；V27 起两个视图为渠道原生，同一人物在不同渠道的发言各自占用名额与模型整理请求，不再跨渠道合并画像或共享 `current_profile` / `current_memory`，私聊仍保持单会话隔离，回写画像与记忆条目保留真实原作者 `sender_pid`（[`activity.rs`](../../../crates/webui/src/memories/activity.rs) 统计同步改用 `memory_aliases`）。[`consolidation.rs`](../../../crates/core/src/consolidation.rs) 的 `apply_mention_stats` 通过 `memory_aliases` 与 `identities` 解析 `self` 别名（不再只识别数字 QQ 号），由 [`consolidation.rs`](../../../crates/core/tests/consolidation.rs) 覆盖验证。
+
+
+页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。

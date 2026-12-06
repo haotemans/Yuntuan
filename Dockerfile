@@ -92,5 +92,13 @@ FROM docker:27-cli AS docker-cli
 FROM runtime AS sandbox-runtime
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
+# CI-only packaging: copy the validated musl binary without recompiling sources.
+FROM connector-runtime AS prebuilt-runtime
+ENV YUANTUAN_RESTART_MODE=supervised
+COPY prebuilt/yuantuan /usr/local/bin/yuantuan
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+EXPOSE 8085 6199
+ENTRYPOINT ["/usr/local/bin/yuantuan"]
+
 # 普通构建保持原运行时；沙箱部署显式选择 sandbox-runtime。
 FROM runtime AS default

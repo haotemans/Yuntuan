@@ -38,6 +38,7 @@ async function setup(page, fail = false, trace = null) {
 
 for (const width of [1280, 960, 390]) {
   test(`navigation and trace stay readable with expanded labels and long identifiers at ${width}px`, async ({ page }) => {
+    await page.emulateMedia({reducedMotion:'reduce'})
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(() => localStorage.setItem('yt_admin_navigation', 'expanded'))
     const chatId = 'qq-official_group_1906510453_' + 'ABCDEF0123456789'.repeat(6)
@@ -72,13 +73,31 @@ for (const width of [1280, 960, 390]) {
     if (width===1280) {
       await page.getByRole('button', { name: '切换主题', exact: true }).click()
       await page.mouse.move(500, 100)
-      await expect(page.locator('.tl-card').first()).toHaveCSS('background-color', 'rgb(17, 24, 39)')
-      await expect(page.locator('.yt-rail-label').first()).toHaveCSS('color', 'rgb(203, 213, 225)')
+      await expect(page.locator('.tl-card').first()).toHaveCSS('background-color', 'rgb(32, 33, 36)')
+      await expect(page.locator('.yt-rail-label').first()).toHaveCSS('color', 'rgb(209, 213, 219)')
       await page.screenshot({ path: '../data/artifacts/admin-layout-dark.png' })
     }
     expect(writes).toEqual([])
   })
 }
+
+test('JSON details preserve valid data and report clipboard failure honestly', async ({ page }) => {
+  await setup(page)
+  await page.goto('/trace')
+  const code = page.locator('.trace-detail .json-view code')
+  await expect(code).toBeVisible()
+  expect(JSON.parse(await code.textContent())).toEqual(events[0].payload)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied') } } }))
+  const copy = page.locator('.trace-detail .json-copy')
+  await copy.click()
+  await expect(page.getByRole('alert').filter({ hasText: '复制失败，请重试' })).toBeVisible()
+  await expect(copy).toHaveText('复制')
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { localStorage.setItem('copied-test-json', text) } } }))
+  await copy.click()
+  await expect(copy).toHaveText('已复制')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('copied-test-json')))).toEqual(events[0].payload)
+  await expect(page.getByText('复制失败，请重试')).toHaveCount(0)
+})
 
 test('source and queue show real author, batch and uncertainty without replay', async ({ page }) => {
   const writes = await setup(page)

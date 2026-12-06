@@ -77,6 +77,14 @@ jobs:
       - name: Dashboard event stream browser tests
         working-directory: webui-frontend
         run: npx playwright test dashboard-flow.spec.js
+      - name: Upload modern workspace screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: modern-workspace-screenshots
+          path: data/artifacts/modern-workspace-*.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Runtime console browser tests
         working-directory: webui-frontend
         run: npx playwright test logs-flow.spec.js
@@ -205,8 +213,31 @@ jobs:
           name: yuantuan-linux-x86_64
           path: target/x86_64-unknown-linux-musl/release/yuantuan
 
+      - name: Package exact validated Linux runtime image
+        run: |
+          mkdir -p prebuilt
+          cp target/x86_64-unknown-linux-musl/release/yuantuan prebuilt/yuantuan
+          binary_sha=$(sha256sum prebuilt/yuantuan | cut -d ' ' -f 1)
+          docker build --target prebuilt-runtime --label org.opencontainers.image.revision=${{ github.sha }} --label org.yuantuan.artifact.sha256=$binary_sha -t yuantuan:ci-${{ github.sha }} .
+          test "$(docker run --rm --network none --entrypoint sha256sum yuantuan:ci-${{ github.sha }} /usr/local/bin/yuantuan | cut -d ' ' -f 1)" = "$binary_sha"
+          test "$(docker run --rm --network none --entrypoint id yuantuan:ci-${{ github.sha }} -u)" = 1000
+          docker run --rm --network none --entrypoint node yuantuan:ci-${{ github.sha }} --version
+          docker run --rm --network none --entrypoint docker yuantuan:ci-${{ github.sha }} --version
+          docker save yuantuan:ci-${{ github.sha }} | gzip > /tmp/yuantuan-runtime.tar.gz
+          sha256sum /tmp/yuantuan-runtime.tar.gz > /tmp/yuantuan-runtime.sha256
+          printf '%s  /usr/local/bin/yuantuan\n' "$binary_sha" > /tmp/yuantuan-binary.sha256
+
+      - name: Upload validated application runtime image
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuantuan-runtime-linux-x86_64
+          path: |
+            /tmp/yuantuan-runtime.tar.gz
+            /tmp/yuantuan-runtime.sha256
+            /tmp/yuantuan-binary.sha256
+
   build-windows:
-    # Routine Windows validation runs locally; keep hosted packaging for releases.
+    # Routine validation uses Linux Actions; Windows packaging is release-only.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:

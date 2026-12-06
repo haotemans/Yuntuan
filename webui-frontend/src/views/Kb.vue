@@ -2,7 +2,7 @@
   <div class="yt-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">知识库</span>
+        <h1 class="yt-page-title" tabindex="-1">知识库</h1>
       </div>
       <n-button size="small" secondary @click="load">刷新</n-button>
     </div>

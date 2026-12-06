@@ -10,7 +10,7 @@
     <template v-else-if="detail">
       <header class="yt-page-head plugin-heading">
         <div>
-          <h1 class="yt-page-title">{{ detail.display_name || detail.name }}</h1>
+          <h1 class="yt-page-title" tabindex="-1">{{ detail.display_name || detail.name }}</h1>
           <p>{{ detail.presentation?.purpose || detail.description }}</p>
         </div>
         <div class="heading-right">

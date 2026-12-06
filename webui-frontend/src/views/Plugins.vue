@@ -1,7 +1,7 @@
 <template>
   <div class="yt-page plugins-page">
     <header class="yt-page-head">
-      <h1 class="yt-page-title">插件</h1>
+      <h1 class="yt-page-title" tabindex="-1">插件</h1>
       <div v-if="!loading && !loadError" class="yt-page-sub" aria-live="polite">{{ readyCount }} 个工具插件已加载 · {{ channels.length }} 个接入通道</div>
     </header>
     <div class="plugin-categories" role="group" aria-label="插件分类">

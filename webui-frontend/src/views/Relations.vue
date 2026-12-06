@@ -5,7 +5,7 @@
     </div>
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">关系图谱 · {{ currentPlatformTitle }}</span>
+        <h1 class="yt-page-title" tabindex="-1">关系图谱 · {{ currentPlatformTitle }}</h1>
         <span class="yt-page-sub mono">{{ data.nodes.length }} 节点 · {{ data.edges.length }} 关系</span>
       </div>
       <n-space align="center" :size="10">

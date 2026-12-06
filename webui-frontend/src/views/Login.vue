@@ -23,12 +23,12 @@
 
     <section class="login-form-side">
       <n-card class="login-form-card">
-        <div class="login-title">
+        <h1 class="login-title">
           {{ needSetup === true ? '初始化管理员密码' : '管理员登录' }}
-        </div>
+        </h1>
         <n-input v-model:value="pw" type="password" show-password-on="click"
                  :placeholder="needSetup === true ? '设置初始管理员密码' : '输入管理员密码'"
-                 size="large" @keyup.enter="doLogin" />
+                 :input-props="{ 'aria-label': '管理员密码', autocomplete: needSetup ? 'new-password' : 'current-password' }" size="large" @keyup.enter="doLogin" />
         <n-button type="primary" block size="large" style="margin-top: 16px" :loading="loading" @click="doLogin">
           {{ needSetup === true ? '完成设置并登录' : '登录控制台' }}
         </n-button>
@@ -79,6 +79,7 @@ async function doLogin() {
 
 <style scoped>
 .login-title {
+  margin-top: 0;
   font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.01em;

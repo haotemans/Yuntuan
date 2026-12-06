@@ -7,14 +7,15 @@ const NAVIGATION_KEY = 'yt_admin_navigation'
 export const useUiStore = defineStore('ui', {
   state: () => ({
     mood: 'calm',
-    dark: localStorage.getItem('yt_theme') === 'dark',
+    dark: localStorage.getItem('yt_theme') === 'dark' || (!localStorage.getItem('yt_theme') && window.matchMedia('(prefers-color-scheme: dark)').matches),
     collapsed: localStorage.getItem(NAVIGATION_KEY) !== 'expanded',
   }),
   actions: {
     setMood(m) { if (m) this.mood = m },
     toggleTheme() {
       this.dark = !this.dark
-      localStorage.setItem('yt_theme', this.dark ? 'dark' : 'light')
+      if (this.dark === window.matchMedia('(prefers-color-scheme: dark)').matches) localStorage.removeItem('yt_theme')
+      else localStorage.setItem('yt_theme', this.dark ? 'dark' : 'light')
     },
     toggleSider() {
       this.collapsed = !this.collapsed

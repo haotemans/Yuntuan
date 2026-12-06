@@ -2,7 +2,7 @@
   <div class="yt-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">任务回放</span>
+        <h1 class="yt-page-title" tabindex="-1">任务回放</h1>
         <span class="yt-page-sub mono">{{ total }} 条执行记录</span>
       </div>
       <n-button size="small" secondary @click="load">刷新</n-button>

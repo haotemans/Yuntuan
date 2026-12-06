@@ -1,7 +1,7 @@
 <template>
   <div class="yt-page">
     <div class="yt-page-head">
-      <span class="yt-page-title">平台接入</span>
+      <h1 class="yt-page-title" tabindex="-1">平台接入</h1>
       <n-button size="small" secondary :loading="loading" :disabled="busy" @click="load">刷新</n-button>
     </div>
     <n-alert v-if="loadError" type="error" :bordered="false">{{ loadError }}</n-alert>

@@ -1,6 +1,6 @@
 <template>
   <main class="yt-page management-page">
-    <header class="yt-page-head"><div><h1 class="yt-page-title">机器人管理</h1><p class="yt-page-sub">身份授权、插件维护与应用重启</p></div><n-button size="small" secondary :loading="loading" @click="load">刷新</n-button></header>
+    <header class="yt-page-head"><div><h1 class="yt-page-title" tabindex="-1">机器人管理</h1><p class="yt-page-sub">身份授权、插件维护与应用重启</p></div><n-button size="small" secondary :loading="loading" @click="load">刷新</n-button></header>
     <n-alert v-if="error" type="error" :bordered="false">{{ error }}</n-alert>
     <n-alert v-if="notice" type="info" :bordered="false">{{ notice }}</n-alert>
     <div class="management-grid">

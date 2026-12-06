@@ -117,6 +117,18 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 
 受管理员认证保护的 `GET /api/memories/platforms` 返回各接入平台（`onebot`、`qq_official`、`web_chat`）的人物、记忆、摘要与图谱节点/关系计数；`/memories` 与 `/relations` 入口路由通过共享 `PlatformHub.vue` 先展示按平台隔离的概览卡片，再进入对应的 `:platform` 详情页。[`state.rs`](../../../crates/webui/src/state.rs) 以通用 `config_hooks` 替代原 `napcat_token_slot`，新增可选 `web_chat` 渠道槽位与注入式 `config_validators`（渠道配置校验与重启提示由装配层提供，WebUI 不依赖任何渠道类型）；[`events_api.rs`](../../../crates/webui/src/events_api.rs) 同步按 `memory_aliases` 排除 `self` 别名消息（V27 起该视图为渠道原生、无跨渠道别名），[`ws.rs`](../../../crates/webui/src/ws.rs) 在完成 WebSocket 升级握手前订阅 `EventBus`，消除握手刚结束时丢失紧随配置/状态事件的竞态。
 
-前端外壳统一了聊天与管理页面：默认路由 `/` 进入聊天界面 `/chat`，原仪表盘保留在 `/dashboard`；左侧主导航按「对话 / 数据 / 接入 / 系统」分组，聊天视图额外包含会话列表与可折叠上下文面板，管理视图复用同一套设计 token 与组件。
+前端外壳统一了聊天与管理页面：默认路由 `/` 进入聊天界面 `/chat`，原仪表盘保留在 `/dashboard`；左侧主导航按「对话 / 数据 / 接入与扩展 / 模型与配置 / 系统」分组，聊天视图额外包含会话列表与可折叠上下文面板，管理视图复用同一套设计 token 与组件。
 
 清扬的连接配置增加抖音官方CLI私有扫码卡片，二维码通过当前管理员Bearer请求转Blob展示，过期和离开流程回收；确认扫码后显式提交一次检查。API与界面验证边界见[抖音插件](../extensions/plugins/douyin.md)。
+
+## 共享工作空间界面
+
+依据 [Google Chrome Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance) 的导航、响应式、颜色与可访问性指南调整外壳。`App.vue`、`NavRail.vue`、`styles.css`、`theme.js` 和 `store/ui.js` 共同维护主题与页面骨架；聊天和管理页使用同一组中性明暗色，蓝色用于交互与选中提示。保留 56px 图标导航及 208px 横向展开列表，分组为有名称的 section 和链接列表；当前页面使用 `aria-current` 及侧边短线，图标提示继续支持鼠标、键盘和 Escape。
+
+每页使用一个真实的 `h1`，管理顶栏显示当前位置，SPA 路由更新文档标题。页面首个键盘入口“跳到主要内容”直接聚焦标题；窄屏仍用现有 Naive UI 抽屉。首次访问跟随系统明暗偏好，显式切换后保留本地设置；切回系统当前主题时恢复跟随系统。HTML 提前声明 `color-scheme` 并应用本地偏好，运行时同步系统变化、跨标签页设置与 UA 控件主题。共享规则提供清晰焦点、强制颜色模式当前页标记、触屏导航最小 44px 点击范围和减少动画支持。
+
+总览指标根据内容容器宽度采用 4 列、2 列或 1 列，避免出现“3 张加 1 张”的孤立排列；主内容列在容器宽度不足 820px 时堆叠，适应展开导航后可用空间变化，视口断点作为兼容回退。滚动容器使用标准 `scrollbar-width/color`，旧 WebKit 样式仅位于不支持标准属性的 fallback 中。项目仍以 ES2022 为目标，保留兼容的复制后排序/反转写法，不为静态扫描改成 ES2023 API。
+
+`JsonView.vue` 的高亮保持原始 JSON 文本，不重复渲染键的冒号；复制只在剪贴板 Promise 成功时显示“已复制”，权限拒绝或接口不可用时显示失败并允许重试。
+
+浏览器回归在 GitHub Actions 执行：`dashboard-flow.spec.js` 覆盖 1440/960/390 宽度、跳转焦点、路由标题、导航语义、系统主题与显式偏好、强制颜色和减少动画；`trace-flow.spec.js` 覆盖长标识、暗色主题、JSON 内容及模拟剪贴板失败/成功；`chat-flow.spec.js` 覆盖共享主题、单一主标题与键盘入口，并保留模型选择、t/s、上下文和抽屉流程。`modern-workspace-screenshots`、`admin-layout-screenshots`、`chat-ui-screenshots` 是模拟 API 的界面证据，不代表真实模型或 QQ 发送验收。

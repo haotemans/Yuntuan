@@ -2,7 +2,7 @@
   <div class="yt-page platform-hub">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">{{ isMemories ? '记忆库' : '关系图谱' }}</span>
+        <h1 class="yt-page-title" tabindex="-1">{{ isMemories ? '记忆库' : '关系图谱' }}</h1>
         <span class="yt-page-sub">{{ isMemories ? '按平台隔离浏览人物画像、记忆与原始发言' : '按平台独立查看人物关系图谱' }}</span>
       </div>
       <n-button size="small" secondary :loading="loading" @click="load">刷新</n-button>

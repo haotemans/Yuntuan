@@ -3,25 +3,32 @@
     <button type="button" class="json-copy" :class="{ ok: copied }" @click="copy">
       {{ copied ? '已复制' : '复制' }}
     </button>
+    <span v-if="copyFailed" role="alert" class="json-copy-error">复制失败，请重试</span>
     <pre class="json-view"><code><span v-for="(t, i) in tokens" :key="i" :class="t.cls">{{ t.text }}</span></code></pre>
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 
 const props = defineProps({
   data: { default: null },
 })
 
 const copied = ref(false)
+const copyFailed = ref(false)
 let copyTimer = null
+onUnmounted(() => clearTimeout(copyTimer))
 async function copy() {
+  clearTimeout(copyTimer)
+  copied.value = false
+  copyFailed.value = false
   const text = JSON.stringify(props.data, null, 2) ?? ''
   try {
     await navigator.clipboard.writeText(text)
   } catch {
-    // 剪贴板权限被拒时降级：选中态提示交给按钮文案
+    copyFailed.value = true
+    return
   }
   copied.value = true
   clearTimeout(copyTimer)
@@ -39,7 +46,7 @@ const tokens = computed(() => {
     const idx = m.index ?? 0
     if (idx > last) out.push({ cls: 'jk-punc', text: src.slice(last, idx) })
     const [whole, str, colon] = m
-    if (str !== undefined) out.push({ cls: colon ? 'jk-key' : 'jk-str', text: whole + (colon || '') })
+    if (str !== undefined) out.push({ cls: colon ? 'jk-key' : 'jk-str', text: whole })
     else if (whole === 'true' || whole === 'false') out.push({ cls: 'jk-bool', text: whole })
     else if (whole === 'null') out.push({ cls: 'jk-null', text: whole })
     else out.push({ cls: 'jk-num', text: whole })
@@ -54,6 +61,7 @@ const tokens = computed(() => {
 .json-wrap {
   position: relative;
 }
+.json-copy-error { display:block; padding:8px 14px; color:var(--yt-danger); font-size:12px; }
 .json-copy {
   position: absolute;
   top: 8px;

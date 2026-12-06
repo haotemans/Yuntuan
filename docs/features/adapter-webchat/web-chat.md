@@ -64,3 +64,5 @@ GitHub Actions 的聊天浏览器回归保存 `chat-ui-screenshots` 产物供桌
 - [`webui-frontend/tests/chat-flow.spec.js`](../../../webui-frontend/tests/chat-flow.spec.js)
 
 维护规则：修改上列源码的功能行为时，同一 PR 更新本页；新增、删除或迁移模块时同步更新 `catalog.json`。测试入口只代表可追踪的验证位置，不代表本次执行通过。
+
+聊天页沿用[共享工作空间规范](../webui/admin-ui.md#共享工作空间界面)的中性明暗主题与系统偏好，欢迎语是二级标题，顶栏“云团”为唯一可聚焦主标题，支持跳过导航。模型选择、t/s 和上下文统计继续放在输入区，右侧保留按需打开的详情；消息、会话与模型 API 不变。`chat-flow.spec.js` 增加系统主题切换及标题/键盘入口回归，编译和浏览器执行均在 GitHub Actions。

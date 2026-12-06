@@ -18,7 +18,7 @@ let current = null
 
 function animateTo(target) {
   if (raf) cancelAnimationFrame(raf)
-  if (current == null || !Number.isFinite(current)) {
+  if (current == null || !Number.isFinite(current) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     current = target
     display.value = String(Math.round(target))
     return

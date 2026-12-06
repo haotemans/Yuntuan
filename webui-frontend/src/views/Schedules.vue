@@ -2,7 +2,7 @@
   <main class="yt-page schedules-page">
     <header class="yt-page-head">
       <div class="yt-page-head-left">
-        <h1 class="yt-page-title">定时任务</h1>
+        <h1 class="yt-page-title" tabindex="-1">定时任务</h1>
         <span class="yt-page-sub">北京时间</span>
       </div>
       <n-button size="small" secondary :loading="loading" @click="load">刷新</n-button>

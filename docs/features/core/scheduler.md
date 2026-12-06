@@ -78,3 +78,6 @@
 - POST /api/runtime/bash/check：串行 Docker daemon/镜像预检，不执行命令、不安装依赖、不改配置；详情写入脱敏运行日志。
 
 实现：[Agent 调度](../../../crates/core/src/scheduler/agents.rs)、[管理接口](../../../crates/webui/src/agent_api.rs)、[界面](../../../webui-frontend/src/components/AgentSchedules.vue)、[V23](../../../crates/core/src/db/scheduled_agents_v23.sql)。验证：[事务与权限回归](../../../crates/core/src/scheduler/agents.rs)、[mock 模型 Runner 链路](../../../crates/core/tests/agent_loop.rs)、[浏览器回归](../../../webui-frontend/tests/agent-schedules.spec.js)。
+
+
+页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。

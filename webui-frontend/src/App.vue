@@ -4,6 +4,7 @@
     <n-message-provider>
       <router-view v-if="$route.name === 'login'" />
       <div v-else class="yt-shell">
+        <a class="yt-skip-link" href="#main-content" @click.prevent="skipToContent">跳到主要内容</a>
         <nav-rail v-if="!compact && !isChat" :groups="groups" :active="activeKey" :collapsed="ui.collapsed" @home="go('chat')" />
 
         <div class="yt-main">
@@ -17,10 +18,11 @@
                 </svg>
               </n-button>
               </IconHint>
-              <div v-if="compact" class="yt-brand" @click="go('chat')" style="cursor: pointer">
+              <div v-if="!compact" class="yt-location"><span>云团工作空间</span><span aria-hidden="true">/</span><span>{{ currentPage }}</span></div>
+              <button v-if="compact" type="button" class="yt-brand" @click="go('chat')" aria-label="返回聊天">
                 <img :src="mascot" class="yt-brand-logo" alt="Yuantuan" />
                 <span class="yt-brand-name">云团</span>
-              </div>
+              </button>
             </div>
 
             <div class="yt-header-right">
@@ -54,7 +56,7 @@
             </div>
           </header>
 
-          <main class="yt-content" :class="{ 'is-compact': compact, 'is-chat': isChat }">
+          <main id="main-content" class="yt-content" :class="{ 'is-compact': compact, 'is-chat': isChat }">
             <router-view v-slot="{ Component }">
               <transition name="fade" mode="out-in">
                 <component :is="Component" />
@@ -120,14 +122,19 @@ const groups = [
     ],
   },
   {
-    label: '接入',
+    label: '接入与扩展',
     items: [
       { key: 'platform', label: '平台接入', icon: 'platform' },
+      { key: 'plugins', label: '插件管理', icon: 'plugins' },
+      { key: 'mcp', label: 'MCP 服务', icon: 'mcp' },
+    ],
+  },
+  {
+    label: '模型与配置',
+    items: [
       { key: 'models', label: '模型服务', icon: 'models' },
       { key: 'personality', label: '人设设置', icon: 'personality' },
       { key: 'params', label: '运行参数', icon: 'tune' },
-      { key: 'plugins', label: '插件管理', icon: 'plugins' },
-      { key: 'mcp', label: 'MCP 服务', icon: 'mcp' },
       { key: 'management', label: '机器人管理', icon: 'tune' },
     ],
   },
@@ -142,7 +149,27 @@ const groups = [
 ]
 
 const activeKey = computed(() => String(route.meta?.menu || route.name || ''))
+const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
+function syncSystemTheme() {
+  if (!localStorage.getItem('yt_theme')) ui.dark = systemTheme.matches
+}
+function syncStoredTheme(event) {
+  if (event.key === 'yt_theme' || event.key === null) {
+    const saved = localStorage.getItem('yt_theme')
+    ui.dark = saved === 'dark' || (saved !== 'light' && systemTheme.matches)
+    updateColorScheme()
+  }
+}
+function updateColorScheme() {
+  const scheme = document.querySelector('meta[name="color-scheme"]')
+  if (scheme) scheme.setAttribute('content', localStorage.getItem('yt_theme') || 'light dark')
+}
 const isChat = computed(() => route.name === 'chat')
+const currentPage = computed(() => groups.flatMap(group => group.items).find(item => item.key === activeKey.value)?.label || '云团')
+function skipToContent() {
+  const heading = document.querySelector('#main-content h1')
+  if (heading instanceof HTMLElement) heading.focus()
+}
 
 function go(key) {
   router.push({ name: key })
@@ -159,9 +186,13 @@ function onAdmin(key) {
 
 watchEffect(() => {
   document.documentElement.classList.toggle('dark', ui.dark)
+  updateColorScheme()
+  document.title = `${route.name === 'login' ? '管理员登录' : currentPage.value} · 云团`
 })
 
 onMounted(async () => {
+  systemTheme.addEventListener('change', syncSystemTheme)
+  window.addEventListener('storage', syncStoredTheme)
   window.addEventListener('resize', resizeNavigation)
   ensureWs()
   try {
@@ -169,5 +200,9 @@ onMounted(async () => {
     ui.setMood(data.mood)
   } catch { /* ignore */ }
 })
-onUnmounted(() => window.removeEventListener('resize', resizeNavigation))
+onUnmounted(() => {
+  window.removeEventListener('resize', resizeNavigation)
+  systemTheme.removeEventListener('change', syncSystemTheme)
+  window.removeEventListener('storage', syncStoredTheme)
+})
 </script>
