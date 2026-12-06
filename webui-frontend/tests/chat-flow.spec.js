@@ -159,6 +159,11 @@ test('chat workbench selects a session model and displays measured speed and con
   state.calls=[{id:1,role:'chat',anchor_msg_id:1,model:'base',prompt_tokens:8192,completion_tokens:25,elapsed_ms:2500,queue_ms:100,tokens_per_second:10,context_window:32768}]
   await page.goto('/chat')
   await expect(page.locator('.chat-panel')).toHaveCount(0)
+  const footer = page.locator('.chat-composer-foot')
+  await expect(page.locator('.chat-head').getByRole('button',{name:'选择聊天模型'})).toHaveCount(0)
+  await expect(footer.getByRole('button',{name:'选择聊天模型'})).toContainText('base')
+  await expect(footer.getByLabel('查看生成统计')).toContainText('上下文 25%')
+  await expect(page.getByText('Enter 发送 · Shift + Enter 换行',{exact:true})).toHaveCount(0)
   await expect(page.getByLabel('查看生成统计')).toContainText('10.0 t/s')
   await page.getByRole('button',{name:'切换上下文面板'}).click()
   await expect(page.locator('.token-speed')).toHaveText('10.0 t/s')
@@ -192,6 +197,8 @@ test('chat workbench selects a session model and displays measured speed and con
 test('missing usage stays unknown and runtime errors can be retried', async ({page})=>{
   await setup(page)
   await page.goto('/chat')
+  await expect(page.locator('.chat-composer-foot')).toContainText('— t/s')
+  await expect(page.locator('.chat-composer-foot')).toContainText('上下文 —')
   await page.getByRole('button',{name:'切换上下文面板'}).click()
   await expect(page.locator('.token-speed')).toHaveText('— t/s')
   await expect(page.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
@@ -201,6 +208,37 @@ test('missing usage stays unknown and runtime errors can be retried', async ({pa
   await page.unroute('**/api/chat/runtime?**')
   await page.getByRole('button',{name:'刷新',exact:true}).click()
   await expect(page.getByText('指标读取失败',{exact:true})).toHaveCount(0)
+})
+
+test('mobile composer shows metrics and a long model without hiding send or the model menu',async({page})=>{
+  const state=await setup(page)
+  const model='provider-an-extremely-long-model-name-with-a-large-context-window'
+  state.selections[CHAT_ID]={provider:'mock',model,context_window:65536}
+  state.calls=[{role:'chat',model,prompt_tokens:8192,context_window:65536,tokens_per_second:12.3}]
+  await page.setViewportSize({width:320,height:568})
+  await page.goto('/chat')
+  const footer=page.locator('.chat-composer-foot')
+  await expect(footer).toContainText('12.3 t/s')
+  await expect(footer).toContainText('上下文 13%')
+  await expect(footer.locator('.chat-live-model')).toHaveText(model)
+  await page.getByLabel('消息输入框').fill('继续聊聊')
+  await expect(footer.getByRole('button',{name:'发送',exact:true})).toBeEnabled()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  const send=await footer.getByRole('button',{name:'发送',exact:true}).boundingBox()
+  expect(send.y+send.height).toBeLessThanOrEqual(568)
+  await page.screenshot({path:'../data/artifacts/chat-composer-status-mobile.png'})
+  await footer.getByRole('button',{name:'选择聊天模型'}).click()
+  await expect(page.locator('.model-workbench')).toBeVisible()
+  const menu=await page.locator('.model-workbench').boundingBox()
+  const trigger=await footer.getByRole('button',{name:'选择聊天模型'}).boundingBox()
+  expect(menu.y).toBeGreaterThanOrEqual(0)
+  expect(menu.y+menu.height).toBeLessThanOrEqual(trigger.y+2)
+  await page.locator('.model-workbench .n-select').click()
+  await page.getByText('chosen · mock',{exact:true}).click()
+  await page.getByRole('button',{name:'应用到本会话',exact:true}).click()
+  await expect(footer.locator('.chat-live-model')).toHaveText('chosen')
+  await expect(footer).toContainText('上下文 13%')
+  expect(state.modelWrites).toHaveLength(1)
 })
 
 test('media renders images and video without exposing the session token to remote images',async({page})=>{
