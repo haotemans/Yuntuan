@@ -283,7 +283,9 @@ onUnmounted(() => { statusRequest++; eventsRequest?.abort(); off?.(); if (poll) 
 .decision-metric { border: 0; border-radius: 8px; background: transparent; padding: 10px 12px; text-align: left; color: var(--yt-ink-2); font: inherit; font-size: 12px; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .decision-metric strong { color: var(--yt-ink-1); font-size: 22px; line-height: 1.2; font-weight: 600; }
 .decision-metric:hover { background: var(--yt-hover-bg); }
-.decision-metric:focus-visible,.tl-item:focus-visible { outline: 2px solid var(--yt-primary); outline-offset: 2px; }
+.decision-metric:focus-visible { outline: 2px solid var(--yt-primary); outline-offset: 2px; }
+.tl-item:focus-visible { outline: none; }
+.tl-item:focus-visible .tl-card { outline: 2px solid var(--yt-ring); outline-offset: 2px; }
 .decision-policy, .queue-head, .queue-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .decision-policy { margin: 2px 0 12px; }
 .trace-policy { color: var(--yt-ink-3); font-size: 12px; gap: 6px 16px; margin-bottom: 0; }

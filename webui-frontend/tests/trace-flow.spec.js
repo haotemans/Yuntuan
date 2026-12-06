@@ -71,6 +71,9 @@ for (const width of [1280, 960, 390]) {
     await page.screenshot({ path: `../data/artifacts/admin-layout-${width}.png` })
     if (width===1280) {
       await page.getByRole('button', { name: '切换主题', exact: true }).click()
+      await page.mouse.move(500, 100)
+      await expect(page.locator('.tl-card').first()).toHaveCSS('background-color', 'rgb(17, 24, 39)')
+      await expect(page.locator('.yt-rail-label').first()).toHaveCSS('color', 'rgb(203, 213, 225)')
       await page.screenshot({ path: '../data/artifacts/admin-layout-dark.png' })
     }
     expect(writes).toEqual([])
