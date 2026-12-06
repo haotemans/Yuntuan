@@ -50,28 +50,7 @@
                 :aria-expanded="compact ? listOpen : !sidebarHidden" @click="openSidebar">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></svg>
         </button>
-        <n-popover v-model:show="modelMenuOpen" trigger="click" placement="bottom-start" :width="Math.min(340, viewportWidth - 32)" :show-arrow="false" :style="{ padding: '20px', borderRadius: '16px' }">
-          <template #trigger>
-            <button class="chat-model-trigger" aria-label="选择聊天模型" :aria-expanded="modelMenuOpen">
-              <span>云团</span><span class="chat-live-model">{{ activeModel || '选择模型' }}</span>
-              <svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>
-            </button>
-          </template>
-          <section class="chat-model-menu model-workbench" :class="{ 'is-dark': ui.dark }">
-            <div class="chat-panel-title">Chat 模型</div>
-            <p class="metric-note">仅用于当前会话</p>
-            <n-select aria-label="Chat 模型" :value="draftModel" :options="modelOptions" filterable clearable
-                      placeholder="跟随默认 Chat" :disabled="!runtime || modelSaving" @update:value="draftModel = $event" />
-            <label class="context-label">上下文窗口 · tokens
-              <n-input-number v-model:value="draftWindow" aria-label="上下文窗口" :min="16384" :max="2097152" :step="1024" clearable
-                              placeholder="未知 / 不额外限制" :disabled="!runtime || modelSaving" />
-            </label>
-            <p class="metric-note">留空跟随默认设置；容量由你指定。</p>
-            <n-button block secondary :loading="modelSaving" :disabled="!activeId || !runtime || !modelDirty || sending || thinking" @click="applyModel">应用到本会话</n-button>
-            <p v-if="modelError" class="chat-error" role="alert">{{ modelError }}</p>
-            <router-link to="/models" class="chat-panel-link">管理模型服务 ↗</router-link>
-          </section>
-        </n-popover>
+        <span class="chat-title">云团</span>
         <span class="chat-head-spacer" />
         <button class="chat-details-trigger" aria-label="切换上下文面板" :aria-expanded="panelOpen" @click="panelOpen = !panelOpen">
           <yt-icon name="tune" :size="17" /><span>会话信息</span>
@@ -127,10 +106,36 @@
             <textarea ref="inputEl" v-model="input" class="chat-input" rows="1" maxlength="4000"
                       :disabled="!activeId || sending" placeholder="给云团发消息"
                       aria-label="消息输入框" @keydown="onKeydown" />
+            <div v-if="modelDirty" class="chat-draft-warning" role="status">模型设置未应用 <button @click="modelMenuOpen = true">继续设置</button></div>
             <div class="chat-composer-foot">
-              <span v-if="modelDirty" class="chat-draft-warning">模型设置未应用 <button @click="modelMenuOpen = true">继续设置</button></span>
-              <span v-else class="chat-composer-hint">{{ sending ? '正在发送…' : 'Enter 发送 · Shift + Enter 换行' }}</span>
-              <span class="chat-head-spacer" />
+              <div class="chat-composer-status">
+                <button class="chat-inline-metrics mono" @click="panelOpen = true" aria-label="查看生成统计">
+                  <span>{{ speed(latestCall?.tokens_per_second) }}</span>
+                  <span>上下文 {{ contextPercent != null ? contextPercent + '%' : '—' }}</span>
+                </button>
+                <n-popover v-model:show="modelMenuOpen" trigger="click" placement="top-start" :width="Math.min(340, viewportWidth - 32)" :show-arrow="false" :style="{ padding: '20px', borderRadius: '16px', maxHeight: 'min(480px, 70dvh)', overflowY: 'auto' }">
+                  <template #trigger>
+                    <button class="chat-model-trigger" aria-label="选择聊天模型" :aria-expanded="modelMenuOpen">
+                      <span class="chat-model-label">当前模型</span><span class="chat-live-model">{{ activeModel || '选择模型' }}</span>
+                      <svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>
+                    </button>
+                  </template>
+                  <section class="chat-model-menu model-workbench" :class="{ 'is-dark': ui.dark }">
+                    <div class="chat-panel-title">Chat 模型</div>
+                    <p class="metric-note">仅用于当前会话</p>
+                    <n-select aria-label="Chat 模型" :value="draftModel" :options="modelOptions" filterable clearable
+                              placeholder="跟随默认 Chat" :disabled="!runtime || modelSaving" @update:value="draftModel = $event" />
+                    <label class="context-label">上下文窗口 · tokens
+                      <n-input-number v-model:value="draftWindow" aria-label="上下文窗口" :min="16384" :max="2097152" :step="1024" clearable
+                                      placeholder="未知 / 不额外限制" :disabled="!runtime || modelSaving" />
+                    </label>
+                    <p class="metric-note">留空跟随默认设置；容量由你指定。</p>
+                    <n-button block secondary :loading="modelSaving" :disabled="!activeId || !runtime || !modelDirty || sending || thinking" @click="applyModel">应用到本会话</n-button>
+                    <p v-if="modelError" class="chat-error" role="alert">{{ modelError }}</p>
+                    <router-link to="/models" class="chat-panel-link">管理模型服务 ↗</router-link>
+                  </section>
+                </n-popover>
+              </div>
               <span v-if="input.length > 3000" class="chat-count mono">{{ input.length }} / 4000</span>
               <button class="chat-send" aria-label="发送" :disabled="!canSend" @click="send">
                 <svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
@@ -138,7 +143,7 @@
             </div>
           </div>
           <p v-if="sendError" class="chat-error" role="alert">{{ sendError }}</p>
-          <div class="chat-composer-caption"><span>云团也可能会出错，请核实重要信息。</span><button v-if="latestCall" class="chat-inline-metrics mono" @click="panelOpen = true" aria-label="查看生成统计">{{ speed(latestCall.tokens_per_second) }}<span v-if="contextPercent != null"> · 上下文 {{ contextPercent }}%</span></button></div>
+          <div class="chat-composer-caption">云团也可能会出错，请核实重要信息。</div>
         </footer>
       </div>
     </section>
@@ -618,10 +623,12 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
 .chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .chat-head { flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-height: 68px; padding: 12px 24px; }
 .chat-head-spacer { flex: 1; }
-.chat-model-trigger { display: inline-flex; align-items: center; gap: 9px; max-width: min(70%, 480px); min-width: 0; padding: 7px 10px; border: 0; border-radius: 9px; background: transparent; font-size: 18px; font-weight: 600; }
+.chat-title { padding: 7px 10px; font-size: 18px; font-weight: 600; }
+.chat-model-trigger { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; font-size: 11px; color: var(--chat-muted); }
 .chat-model-trigger > span:first-child { flex-shrink: 0; }
-.chat-live-model { font-size: 14px; font-weight: 400; color: var(--chat-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-model-trigger svg { width: 14px; height: 14px; color: var(--chat-muted); }
+.chat-live-model { font-size: 11px; color: var(--chat-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-model-trigger svg { width: 12px; height: 12px; flex-shrink: 0; color: var(--chat-muted); }
+.chat-model-trigger:hover { background: var(--chat-hover); }
 .chat-details-trigger { display: inline-flex; align-items: center; gap: 7px; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; font-size: 12px; color: var(--chat-muted); white-space: nowrap; }
 .chat-alert { width: calc(100% - 48px); max-width: 768px; margin: 0 auto 10px; flex-shrink: 0; }
 .chat-conversation { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -656,16 +663,17 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
 .chat-input::placeholder { color: var(--chat-muted); }
 .chat-input:disabled { opacity: .55; }
 .chat-composer-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-.chat-composer-hint { font-size: 10px; color: var(--chat-muted); }
+.chat-composer-status { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--chat-muted); }
 .chat-count { font-size: 10px; color: var(--chat-muted); }
 .chat-send { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border: 0; border-radius: 50%; background: var(--chat-ink); color: var(--chat-bg); }
 .chat-send:disabled { opacity: .18; }
 .chat-send:not(:disabled):hover { opacity: .8; }
 .chat-send svg { width: 21px; height: 21px; stroke-width: 2; }
 .chat-composer-caption { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px 14px; min-height: 26px; padding-top: 10px; font-size: 10px; color: var(--chat-muted); }
-.chat-inline-metrics { border: 0; padding: 0; background: none; color: inherit; font-size: 10px; }
+.chat-inline-metrics { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; border: 0; padding: 6px 0; background: none; color: inherit; font-size: 11px; text-align: left; }
+.chat-inline-metrics span { white-space: nowrap; }
 .chat-inline-metrics:hover { text-decoration: underline; }
-.chat-draft-warning { color: var(--yt-warning); font-size: 11px; }
+.chat-draft-warning { margin-top: 8px; color: var(--yt-warning); font-size: 11px; }
 .chat-draft-warning button { border: 0; background: none; color: inherit; text-decoration: underline; padding: 0; }
 .chat-error { font-size: 12px; overflow-wrap: anywhere; margin: 10px 0; }
 .chat-panel-block { border-bottom: 1px solid var(--chat-line); padding: 22px 0; }
@@ -695,8 +703,6 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
   .chat-layout { position: relative; }
   .chat-sessions { position: absolute; z-index: 20; inset: 0 auto 0 0; width: min(300px, 85vw); box-shadow: 10px 0 35px #0001; }
   .chat-head { min-height: 60px; padding: 8px 12px; gap: 4px; }
-  .chat-model-trigger { padding: 8px 6px; font-size: 16px; }
-  .chat-live-model { font-size: 12px; }
   .chat-details-trigger { padding: 9px; }
   .chat-details-trigger > span { display: none; }
   .chat-stream-inner { padding: 24px 20px 8px; }
@@ -705,7 +711,6 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
   .chat-row { margin-bottom: 26px; }
   .chat-composer-wrap { padding: 8px 12px max(10px, env(safe-area-inset-bottom)); }
   .chat-composer { padding: 14px 10px 8px 16px; border-radius: 23px; }
-  .chat-composer-hint { font-size: 9px; }
   .chat-welcome h1 { font-size: 25px; }
   .chat-alert { width: calc(100% - 24px); }
 }

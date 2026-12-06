@@ -73,6 +73,14 @@ jobs:
       - name: Web chat browser tests
         working-directory: webui-frontend
         run: npx playwright test chat-flow.spec.js
+      - name: Save chat UI screenshots for visual review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-ui-screenshots
+          path: data/artifacts/chat-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Platform connection browser tests
         working-directory: webui-frontend
         run: npx playwright test platforms-flow.spec.js
