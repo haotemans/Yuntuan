@@ -213,4 +213,7 @@ onMounted(load)
 .brief-head { align-items: center; }
 .brief-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .source { font-size: 12px; color: var(--yt-ink-3); }
+@media (max-width: 767px) {
+  .task-list { max-height: 340px; }
+}
 </style>

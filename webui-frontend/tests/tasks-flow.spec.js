@@ -42,11 +42,11 @@ for (const width of [1280, 390]) {
     await expect(page.getByText('1 条执行记录')).toBeVisible()
     fail = true
     await page.getByRole('button', { name: '刷新', exact: true }).click()
-    await expect(page.getByText('执行记录暂不可用', { exact: true })).toBeVisible()
+    await expect(page.locator('.list-error')).toContainText('执行记录暂不可用')
     await expect(page.locator('.task-row')).toHaveCount(1)
     fail = false
     await page.getByRole('button', { name: '重试', exact: true }).click()
-    await expect(page.getByText('执行记录暂不可用', { exact: true })).toHaveCount(0)
+    await expect(page.locator('.list-error')).toHaveCount(0)
     expect(writes).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
