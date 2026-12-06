@@ -1,24 +1,26 @@
 /* 云团管理控制台 · 全局设计系统（现代无衬线与等宽字体、统一模块栅格、中性石板灰与钴蓝配色） */
 
 :root {
-  --yt-bg: #f8fafc;
+  color-scheme: light dark;
+  --yt-bg: #f7f7f8;
+  --yt-sidebar-bg: #fafafa;
   --yt-surface: #ffffff;
-  --yt-soft-bg: #f1f5f9;
+  --yt-soft-bg: #f1f2f4;
   --yt-elevated: #f8fafc;
   --yt-header-bg: rgba(255, 255, 255, 0.88);
   --yt-card-border: #e2e8f0;
   --yt-card-border-hover: #cbd5e1;
-  --yt-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 1px 3px rgba(15, 23, 42, 0.02);
+  --yt-card-shadow: none;
   --yt-card-shadow-hover: 0 4px 12px -2px rgba(15, 23, 42, 0.06), 0 2px 4px -2px rgba(15, 23, 42, 0.03);
-  --yt-ink-1: #0f172a;
-  --yt-ink-2: #334155;
-  --yt-ink-3: #64748b;
+  --yt-ink-1: #202124;
+  --yt-ink-2: #4b5563;
+  --yt-ink-3: #626b75;
   --yt-text-dim: #64748b;
   --yt-canvas-bg: #f8fafc;
-  --yt-code-bg: #f1f5f9;
+  --yt-code-bg: #f1f2f4;
   --yt-tl-line: #e2e8f0;
   --yt-hover-bg: rgba(37, 99, 235, 0.05);
-  --yt-active-bg: rgba(37, 99, 235, 0.09);
+  --yt-active-bg: #eef0f2;
   --yt-ring: rgba(37, 99, 235, 0.24);
   --yt-primary: #2563eb;
   --yt-primary-soft: #60a5fa;
@@ -36,12 +38,12 @@
   --yt-cyan-ink: #0369a1;
 
   /* 状态色 */
-  --yt-ok: #10b981;
+  --yt-ok: #047857;
   --yt-ok-soft: rgba(16, 185, 129, 0.1);
   --yt-ok-ring: rgba(16, 185, 129, 0.2);
-  --yt-warning: #f59e0b;
+  --yt-warning: #a16207;
   --yt-warning-soft: rgba(245, 158, 11, 0.1);
-  --yt-danger: #ef4444;
+  --yt-danger: #dc2626;
   --yt-danger-soft: rgba(239, 68, 68, 0.1);
 
   /* 图表与语法高亮 */
@@ -61,24 +63,25 @@
 }
 
 html.dark {
-  --yt-bg: #0b0f17;
-  --yt-surface: #111827;
-  --yt-soft-bg: #1e293b;
-  --yt-elevated: #161f30;
-  --yt-header-bg: rgba(17, 24, 39, 0.88);
-  --yt-card-border: #1e293b;
-  --yt-card-border-hover: #334155;
-  --yt-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  --yt-bg: #18181b;
+  --yt-sidebar-bg: #1b1b1e;
+  --yt-surface: #202124;
+  --yt-soft-bg: #292b30;
+  --yt-elevated: #27292e;
+  --yt-header-bg: rgba(32, 33, 36, 0.96);
+  --yt-card-border: #3f4249;
+  --yt-card-border-hover: #62656e;
+  --yt-card-shadow: none;
   --yt-card-shadow-hover: 0 6px 16px -4px rgba(0, 0, 0, 0.4);
   --yt-ink-1: #f8fafc;
-  --yt-ink-2: #cbd5e1;
-  --yt-ink-3: #64748b;
-  --yt-text-dim: #64748b;
-  --yt-canvas-bg: #0f172a;
-  --yt-code-bg: #0d131f;
-  --yt-tl-line: #1e293b;
+  --yt-ink-2: #d1d5db;
+  --yt-ink-3: #a1a1aa;
+  --yt-text-dim: #a1a1aa;
+  --yt-canvas-bg: #18181b;
+  --yt-code-bg: #18181b;
+  --yt-tl-line: #3f4249;
   --yt-hover-bg: rgba(96, 165, 250, 0.08);
-  --yt-active-bg: rgba(96, 165, 250, 0.14);
+  --yt-active-bg: #303238;
   --yt-ring: rgba(96, 165, 250, 0.28);
   --yt-primary: #60a5fa;
   --yt-primary-soft: #93c5fd;
@@ -108,9 +111,12 @@ html.dark {
   --yt-jk-str: #6ee7b7;
   --yt-jk-num: #fbbf24;
   --yt-jk-bool: #f87171;
-  --yt-jk-null: #64748b;
+  --yt-jk-null: #a1a1aa;
   --yt-jk-punc: #94a3b8;
 }
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+:root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -161,7 +167,8 @@ pre,
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 24px 28px;
+  padding: clamp(20px, 2.5vw, 40px);
+  container-type: inline-size;
 }
 
 .yt-content.is-compact {
@@ -205,6 +212,7 @@ pre,
   gap: 10px;
   user-select: none;
 }
+button.yt-brand { border:0;padding:0;background:transparent;color:inherit;cursor:pointer; }
 
 .yt-brand-logo {
   width: 28px;
@@ -288,13 +296,17 @@ pre,
 }
 
 .yt-page-head-left {
+  min-width: 0;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
 .yt-page-title {
-  font-size: 20px;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: clamp(1.25rem, 1.1rem + .5vw, 1.5rem);
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--yt-ink-1);
@@ -305,7 +317,7 @@ pre,
   font-size: 12px;
   font-weight: 500;
   color: var(--yt-ink-3);
-  padding: 2px 8px;
+  padding: 3px 8px;
   border-radius: 6px;
   background: var(--yt-soft-bg);
 }
@@ -319,7 +331,7 @@ pre,
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--yt-card-border);
   border-radius: 10px;
   background: var(--yt-surface);
@@ -882,27 +894,46 @@ pre,
 }
 
 :focus-visible {
-  outline: 2px solid var(--yt-ring);
+  outline: 2px solid var(--yt-primary);
   outline-offset: 2px;
   border-radius: 6px;
 }
 
+* { scrollbar-width: thin; scrollbar-color: var(--yt-ink-3) transparent; }
+@supports not (scrollbar-color: auto) {
+* { scrollbar-width: auto; }
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.3);
+  background: var(--yt-ink-3);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.5);
+  background: var(--yt-ink-2);
 }
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+}
+
+.yt-location { display:flex;align-items:center;gap:10px;font-size:12px;color:var(--yt-ink-3); }
+.yt-location span:last-child { color:var(--yt-ink-1);font-weight:500; }
+.yt-skip-link { position:fixed;inset-block-start:8px;inset-inline-start:12px;transform:translateY(-200%);padding:10px 16px;z-index:10000;background:var(--yt-surface);color:var(--yt-ink-1);border:2px solid var(--yt-primary);border-radius:8px;text-decoration:none; }
+.yt-skip-link:focus { transform:none; }
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { scroll-behavior:auto !important;animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important; }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline-color:Highlight; }
+  .yt-rail-item[aria-current="page"] { outline:2px solid Highlight;outline-offset:-2px; }
+}
+@media (pointer: coarse) {
+  .yt-rail-item,.chat-icon-button,.chat-send { min-block-size:44px;min-inline-size:44px; }
 }
 
 @media (max-width: 860px) {

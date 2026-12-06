@@ -2,7 +2,7 @@
   <div class="yt-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">运行参数</span>
+        <h1 class="yt-page-title" tabindex="-1">运行参数</h1>
       </div>
       <n-space align="center" :size="10">
         <span v-if="text" :class="['save-msg', ok ? 'ok' : 'fail']">{{ text }}</span>

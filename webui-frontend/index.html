@@ -3,6 +3,15 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem('yt_theme')
+      const scheme = saved === 'light' || saved === 'dark' ? saved : 'light dark'
+      document.querySelector('meta[name="color-scheme"]').content = scheme
+      document.documentElement.classList.toggle('dark', scheme === 'dark' || (scheme === 'light dark' && matchMedia('(prefers-color-scheme: dark)').matches))
+    } catch { /* Default browser color scheme remains available. */ }
+  </script>
   <link rel="icon" type="image/png" href="/src/assets/mascot.png" />
   <title>云团 · 运维面板</title>
 </head>

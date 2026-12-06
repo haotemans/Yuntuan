@@ -39,20 +39,20 @@ function palette(dark) {
   const primary = dark ? '#60a5fa' : '#2563eb'
   const primaryHover = dark ? '#93c5fd' : '#1d4ed8'
   const primaryPressed = dark ? '#3b82f6' : '#1e40af'
-  const text = dark ? '#f8fafc' : '#0f172a'
-  const text2 = dark ? '#cbd5e1' : '#334155'
-  const muted = dark ? '#64748b' : '#64748b'
-  const body = dark ? '#0b0f17' : '#f8fafc'
-  const surface = dark ? '#111827' : '#ffffff'
-  const elevated = dark ? '#1e293b' : '#f1f5f9'
-  const border = dark ? '#1e293b' : '#e2e8f0'
+  const text = dark ? '#f8fafc' : '#202124'
+  const text2 = dark ? '#d1d5db' : '#4b5563'
+  const muted = dark ? '#a1a1aa' : '#626b75'
+  const body = dark ? '#18181b' : '#f7f7f8'
+  const surface = dark ? '#202124' : '#ffffff'
+  const elevated = dark ? '#292b30' : '#f1f2f4'
+  const border = dark ? '#3f4249' : '#e2e8f0'
 
   const colors = {
     primary,
     info: primary,
-    success: dark ? '#34d399' : '#10b981',
-    warning: dark ? '#fbbf24' : '#f59e0b',
-    error: dark ? '#f87171' : '#ef4444',
+    success: dark ? '#34d399' : '#047857',
+    warning: dark ? '#fbbf24' : '#a16207',
+    error: dark ? '#f87171' : '#dc2626',
   }
 
   const common = {
@@ -62,7 +62,7 @@ function palette(dark) {
     modalColor: surface,
     popoverColor: surface,
     tableColor: surface,
-    inputColor: dark ? '#0f172a' : '#ffffff',
+    inputColor: surface,
     textColorBase: text,
     textColor1: text,
     textColor2: text2,

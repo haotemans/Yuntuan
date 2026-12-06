@@ -99,3 +99,6 @@ READY/RESUMED明确记录已连接；服务端Op7正常轮换记为INFO并短延
 按[官方 WebSocket 续接顺序](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html)，Resume 的补发消息发生在最终 `RESUMED` 之前：携带已有会话和序号续接时立即处理补发业务事件并更新序号，持续补发会延长等待最终确认的期限，状态仍在 `RESUMED` 到达后才切为在线。首次 Identify 继续拒绝 `READY` 之前的业务事件。重复补发沿用原消息去重，不重复触发命令或创建人物；这项修复覆盖断线补发丢失，不作为当前真实免 @ 投递问题已解决的证明。网关回归通过模拟 WebSocket 的补发→入库→RESUMED→重复消息→心跳确认顺序验证。
 
 实现：[媒体预检与上传](../../../crates/adapter-qq/src/official/media.rs)。回归覆盖模拟群/私聊上传与发送、序号与来源、上传拒绝不发送、缺回执不重试、数据目录隔离、GIF原字节，以及READY→Op7→Resume→心跳ACK。真实客户端图像和动画展示仍需单独验收。
+
+
+页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。

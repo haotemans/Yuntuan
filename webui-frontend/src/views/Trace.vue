@@ -2,7 +2,7 @@
   <div class="yt-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">决策追踪</span>
+        <h1 class="yt-page-title" tabindex="-1">决策追踪</h1>
         <span class="yt-page-sub mono">{{ items.length }} 条记录</span>
       </div>
       <n-button size="small" secondary :loading="loading" @click="reset">刷新</n-button>
@@ -285,7 +285,7 @@ onUnmounted(() => { statusRequest++; eventsRequest?.abort(); off?.(); if (poll) 
 .decision-metric:hover { background: var(--yt-hover-bg); }
 .decision-metric:focus-visible { outline: 2px solid var(--yt-primary); outline-offset: 2px; }
 .tl-item:focus-visible { outline: none; }
-.tl-item:focus-visible .tl-card { outline: 2px solid var(--yt-ring); outline-offset: 2px; }
+.tl-item:focus-visible .tl-card { outline: 2px solid var(--yt-primary); outline-offset: 2px; }
 .decision-policy, .queue-head, .queue-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .decision-policy { margin: 2px 0 12px; }
 .trace-policy { color: var(--yt-ink-3); font-size: 12px; gap: 6px 16px; margin-bottom: 0; }

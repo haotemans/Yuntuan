@@ -2,7 +2,7 @@
   <div class="yt-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">人设设置</span>
+        <h1 class="yt-page-title" tabindex="-1">人设设置</h1>
         <span class="yt-page-sub mono">{{ versions.length }} 个版本</span>
       </div>
       <n-button size="small" secondary :disabled="saving || loading" @click="load()">刷新</n-button>

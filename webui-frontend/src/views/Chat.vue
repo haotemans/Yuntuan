@@ -50,7 +50,7 @@
                 :aria-expanded="compact ? listOpen : !sidebarHidden" @click="openSidebar">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></svg>
         </button>
-        <span class="chat-title">云团</span>
+        <h1 class="chat-title" tabindex="-1">云团</h1>
         <span class="chat-head-spacer" />
         <button class="chat-details-trigger" aria-label="切换上下文面板" :aria-expanded="panelOpen" @click="panelOpen = !panelOpen">
           <yt-icon name="tune" :size="17" /><span>会话信息</span>
@@ -67,7 +67,7 @@
           <div class="chat-stream-inner">
             <div v-if="!messages.length && !messagesLoading" class="chat-welcome">
               <img :src="mascot" class="chat-welcome-logo" alt="云团" />
-              <h1>今天想聊些什么？</h1>
+              <h2>今天想聊些什么？</h2>
               <p>{{ activeId ? '从一个想法开始，和云团一起聊聊。' : '新建一个会话，开始和云团对话。' }}</p>
               <n-button v-if="!activeId" secondary :loading="creating" @click="createSession">新建会话</n-button>
             </div>
@@ -578,16 +578,15 @@ onUnmounted(() => {
 
 <style scoped>
 .chat-layout, .chat-model-menu, .chat-panel {
-  --chat-bg: #fff;
-  --chat-side: #f9f9f9;
-  --chat-soft: #f3f3f3;
-  --chat-hover: #ececec;
-  --chat-line: #e7e7e7;
-  --chat-ink: #252525;
-  --chat-muted: #6d6d6d;
+  --chat-bg: var(--yt-surface);
+  --chat-side: var(--yt-sidebar-bg);
+  --chat-soft: var(--yt-soft-bg);
+  --chat-hover: var(--yt-active-bg);
+  --chat-line: var(--yt-card-border);
+  --chat-ink: var(--yt-ink-1);
+  --chat-muted: var(--yt-ink-3);
   color: var(--chat-ink);
 }
-.is-dark { --chat-bg: #212121; --chat-side: #171717; --chat-soft: #2f2f2f; --chat-hover: #303030; --chat-line: #3d3d3d; --chat-ink: #ececec; --chat-muted: #aaa; }
 .chat-layout { display: flex; height: 100%; min-height: 0; background: var(--chat-bg); }
 button, a, input, textarea { -webkit-tap-highlight-color: transparent; }
 button { color: inherit; font: inherit; cursor: pointer; }
@@ -623,7 +622,7 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
 .chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .chat-head { flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-height: 68px; padding: 12px 24px; }
 .chat-head-spacer { flex: 1; }
-.chat-title { padding: 7px 10px; font-size: 18px; font-weight: 600; }
+.chat-title { margin:0; padding: 7px 10px; font-size: 18px; font-weight: 600; }
 .chat-model-trigger { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; font-size: 11px; color: var(--chat-muted); }
 .chat-model-trigger > span:first-child { flex-shrink: 0; }
 .chat-live-model { font-size: 11px; color: var(--chat-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -651,9 +650,9 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
 @media (prefers-reduced-motion: reduce) { .chat-thinking span { animation: none; } }
 .chat-welcome { text-align: center; padding: 0 16px 28px; }
 .chat-welcome-logo { width: 52px; height: 52px; object-fit: cover; border-radius: 18px; margin-bottom: 16px; }
-.chat-welcome h1 { margin: 0 0 10px; font-size: 29px; line-height: 1.4; font-weight: 550; letter-spacing: -.5px; }
+.chat-welcome h2 { margin: 0 0 10px; font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); line-height: 1.4; font-weight: 550; letter-spacing: -.5px; }
 .chat-welcome p { margin: 0 0 18px; font-size: 13px; color: var(--chat-muted); }
-.is-empty { justify-content: center; padding-bottom: clamp(40px, 12vh, 140px); }
+.is-empty { justify-content: center; padding-bottom: clamp(40px, 12vh, 140px); padding-bottom: clamp(40px, 12dvh, 140px); }
 .is-empty .chat-stream { flex: 0 1 auto; }
 .is-empty .chat-stream-inner { padding-top: 20px; }
 .chat-composer-wrap { width: 100%; max-width: 816px; align-self: center; padding: 8px 24px max(12px, env(safe-area-inset-bottom)); flex-shrink: 0; }
@@ -711,7 +710,7 @@ svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColo
   .chat-row { margin-bottom: 26px; }
   .chat-composer-wrap { padding: 8px 12px max(10px, env(safe-area-inset-bottom)); }
   .chat-composer { padding: 14px 10px 8px 16px; border-radius: 23px; }
-  .chat-welcome h1 { font-size: 25px; }
+  .chat-welcome h2 { font-size: 25px; }
   .chat-alert { width: calc(100% - 24px); }
 }
 </style>

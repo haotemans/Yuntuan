@@ -5,7 +5,7 @@
     </div>
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">记忆库 · {{ currentPlatformTitle }}</span>
+        <h1 class="yt-page-title" tabindex="-1">记忆库 · {{ currentPlatformTitle }}</h1>
         <span class="yt-page-sub mono">{{ peopleTotal }} 位人物</span>
       </div>
       <n-button size="small" secondary :loading="loading || peopleLoading" @click="refresh">刷新</n-button>

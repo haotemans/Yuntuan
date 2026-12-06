@@ -2,7 +2,7 @@
   <div class="yt-page meme-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">表情图库</span>
+        <h1 class="yt-page-title" tabindex="-1">表情图库</h1>
         <span class="yt-page-sub mono">待审 {{ counts.pending }} · 已入库 {{ counts.active }}</span>
       </div>
       <n-button size="small" secondary :loading="loading" :disabled="busy" @click="load">刷新</n-button>

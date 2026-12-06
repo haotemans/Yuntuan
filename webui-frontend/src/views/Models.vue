@@ -2,7 +2,7 @@
   <div class="yt-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">模型服务</span>
+        <h1 class="yt-page-title" tabindex="-1">模型服务</h1>
         <span class="yt-page-sub mono">{{ loaded ? `${providerList.length} 个服务商` : (loading ? '加载中…' : '配置未加载') }}</span>
       </div>
       <n-space :size="10">

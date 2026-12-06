@@ -10,9 +10,11 @@
     </div>
 
     <div class="yt-rail-scroll">
-      <div v-for="group in groups" :key="group.label" class="yt-rail-group">
-        <div class="yt-rail-group-title">{{ group.label }}</div>
-        <IconHint v-for="item in group.items" :key="item.key" :label="item.label" :disabled="variant === 'drawer' || !collapsed" block v-slot="{descriptionId}">
+      <section v-for="group in groups" :key="group.label" class="yt-rail-group" :aria-label="group.label">
+        <h2 class="yt-rail-group-title">{{ group.label }}</h2>
+        <ul class="yt-rail-list">
+        <li v-for="item in group.items" :key="item.key">
+        <IconHint :label="item.label" :disabled="variant === 'drawer' || !collapsed" block v-slot="{descriptionId}">
         <router-link
           :to="{ name: item.key }"
           class="yt-rail-item"
@@ -26,7 +28,9 @@
           <span class="yt-rail-label">{{ item.label }}</span>
         </router-link>
         </IconHint>
-      </div>
+        </li>
+        </ul>
+      </section>
     </div>
   </nav>
 </template>
@@ -55,7 +59,7 @@ defineEmits(['home', 'navigate'])
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--yt-surface);
+  background: var(--yt-sidebar-bg);
   border-right: 1px solid var(--yt-card-border);
 }
 
@@ -94,7 +98,7 @@ defineEmits(['home', 'navigate'])
   overflow-y: auto;
   padding: 2px 8px 16px;
   scrollbar-width: thin;
-  scrollbar-color: var(--yt-card-border) transparent;
+  scrollbar-color: var(--yt-ink-3) transparent;
 }
 
 .yt-rail-group + .yt-rail-group {
@@ -102,6 +106,7 @@ defineEmits(['home', 'navigate'])
 }
 
 .yt-rail-group-title {
+  margin: 0;
   padding: 8px 12px 6px;
   text-align: left;
   font-size: 10.5px;
@@ -109,8 +114,10 @@ defineEmits(['home', 'navigate'])
   letter-spacing: 0.06em;
   color: var(--yt-ink-3);
 }
+.yt-rail-list { list-style:none; margin:0; padding:0; display:grid; gap:2px; }
 
 .yt-rail-item {
+  position: relative;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -137,9 +144,10 @@ defineEmits(['home', 'navigate'])
 
 .yt-rail-item.active {
   background: var(--yt-active-bg);
-  color: var(--yt-primary);
+  color: var(--yt-ink-1);
   font-weight: 600;
 }
+.yt-rail-item[aria-current="page"]::before { content:'';position:absolute;inset-inline-start:0;inset-block:11px;border-inline-start:2px solid currentColor; }
 
 .yt-rail-label {
   max-width: 100%;

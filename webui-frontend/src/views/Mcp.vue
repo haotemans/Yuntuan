@@ -2,7 +2,7 @@
   <div class="yt-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">MCP 服务</span>
+        <h1 class="yt-page-title" tabindex="-1">MCP 服务</h1>
         <span class="yt-page-sub mono">{{ servers.length }} 个服务</span>
       </div>
       <n-space align="center" :size="10">

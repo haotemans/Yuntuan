@@ -77,6 +77,14 @@ jobs:
       - name: Dashboard event stream browser tests
         working-directory: webui-frontend
         run: npx playwright test dashboard-flow.spec.js
+      - name: Upload modern workspace screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: modern-workspace-screenshots
+          path: data/artifacts/modern-workspace-*.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Runtime console browser tests
         working-directory: webui-frontend
         run: npx playwright test logs-flow.spec.js

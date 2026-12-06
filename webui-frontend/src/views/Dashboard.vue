@@ -2,7 +2,7 @@
   <div class="yt-page">
     <div class="yt-page-head">
       <div class="yt-page-head-left">
-        <span class="yt-page-title">总览</span>
+        <h1 class="yt-page-title" tabindex="-1">总览</h1>
         <span class="yt-page-sub mono" v-if="d.uptime_secs != null">运行 {{ fmtUptime(d.uptime_secs) }}</span>
       </div>
       <n-space align="center" :size="10">
@@ -15,8 +15,8 @@
 
     <n-alert v-if="loadError" type="warning" :bordered="false">{{ loadError }}</n-alert>
 
-    <n-grid cols="1 s:2 l:4" :x-gap="16" :y-gap="16" responsive="screen">
-      <n-gi v-for="s in statCards" :key="s.label">
+    <div class="dashboard-stats">
+      <template v-for="s in statCards" :key="s.label">
         <n-card class="stat-card" size="small">
           <div class="stat-label">
             <span class="stat-chip" :style="{ background: s.color }" />
@@ -30,8 +30,8 @@
             <Sparkline v-if="s.points.length > 1" :points="s.points" :color="s.color" />
           </div>
         </n-card>
-      </n-gi>
-    </n-grid>
+      </template>
+    </div>
 
     <div class="dashboard-columns">
       <div class="dashboard-main">
@@ -339,6 +339,7 @@ onUnmounted(() => { stopped = true; metricsRequest?.abort(); eventsRequest?.abor
 </script>
 
 <style scoped>
+.dashboard-stats { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 190px),1fr));gap:16px; }
 .dashboard-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
@@ -451,6 +452,9 @@ onUnmounted(() => { stopped = true; metricsRequest?.abort(); eventsRequest?.abor
   color: var(--yt-ink-1);
 }
 @media (max-width: 1080px) {
+  .dashboard-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 820px) {
   .dashboard-columns { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

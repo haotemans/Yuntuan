@@ -9,6 +9,76 @@ async function openAdminNavigation(page,preference){
   await page.goto('/dashboard')
 }
 
+for (const width of [1440, 960, 390]) {
+  test(`workspace landmarks, keyboard navigation and intrinsic layout at ${width}px`, async ({ page }) => {
+    const errors=[];page.on('pageerror',error=>errors.push(error.message))
+    await page.setViewportSize({width,height:1000})
+    await page.emulateMedia({reducedMotion:'reduce'})
+    await openAdminNavigation(page)
+    await expect(page.getByRole('heading',{level:1,name:'总览',exact:true})).toHaveCount(1)
+    await expect(page).toHaveTitle('总览 · 云团')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('link',{name:'跳到主要内容'})).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading',{level:1,name:'总览',exact:true})).toBeFocused()
+    const stats=page.locator('.stat-card')
+    await expect(stats).toHaveCount(4)
+    expect(await page.locator('.dashboard-stats').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+    if(width===960) {
+      // Viewport alone is not enough: expanding navigation narrows the content container.
+      await page.getByRole('button',{name:'切换导航栏'}).click()
+      const bounds=await page.locator('.dashboard-columns').evaluate(el=>Array.from(el.children).map(child=>child.getBoundingClientRect().toJSON()))
+      expect(bounds[1].top).toBeGreaterThanOrEqual(bounds[0].bottom)
+    }
+    fs.mkdirSync('../data/artifacts',{recursive:true})
+    await page.screenshot({path:`../data/artifacts/modern-workspace-${width}.png`})
+    if(width>=900) {
+      await page.getByRole('button',{name:'切换导航栏'}).click()
+      const nav=page.getByRole('navigation',{name:'主导航'})
+      await expect(nav.getByRole('region',{name:'接入与扩展'})).toBeVisible()
+      await nav.getByRole('link',{name:'知识库',exact:true}).click()
+      await expect(page).toHaveTitle('知识库 · 云团')
+      await expect(nav.locator('[aria-current="page"]')).toHaveAttribute('aria-label','知识库')
+      await expect(page.getByRole('heading',{level:1})).toHaveCount(1)
+    }
+    expect(errors).toEqual([])
+  })
+}
+
+test('system theme follows the OS until an explicit choice and survives reload',async({page})=>{
+  await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'})
+  await openAdminNavigation(page)
+  await expect(page.locator('html')).toHaveClass('dark')
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content','light dark')
+  await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'})
+  await expect(page.locator('html')).not.toHaveClass('dark')
+  await page.getByRole('button',{name:'切换主题',exact:true}).click()
+  await expect(page.locator('html')).toHaveClass('dark')
+  await page.emulateMedia({colorScheme:'dark'})
+  await page.emulateMedia({colorScheme:'light'})
+  await expect(page.locator('html')).toHaveClass('dark')
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass('dark')
+  await expect(page.locator('html')).toHaveCSS('color-scheme','dark')
+  fs.mkdirSync('../data/artifacts',{recursive:true})
+  await page.screenshot({path:'../data/artifacts/modern-workspace-dark.png'})
+  await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'})
+  await page.locator('.yt-rail-item[aria-current="page"]').focus()
+  await expect(page.locator('.yt-rail-item[aria-current="page"]')).toHaveCSS('outline-style','solid')
+  expect(await page.locator('.yt-rail-item').first().evaluate(el=>parseFloat(getComputedStyle(el).transitionDuration)<.001)).toBe(true)
+  await page.getByRole('button',{name:'切换主题',exact:true}).click()
+  expect(await page.evaluate(()=>localStorage.getItem('yt_theme'))).toBeNull()
+  await page.emulateMedia({colorScheme:'dark',forcedColors:'none'})
+  await expect(page.locator('html')).toHaveClass('dark')
+  // A different tab may pin the already-rendered scheme: metadata must update even without a color change.
+  await page.evaluate(()=>{
+    localStorage.setItem('yt_theme','dark')
+    window.dispatchEvent(new StorageEvent('storage',{key:'yt_theme',newValue:'dark'}))
+  })
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content','dark')
+})
+
 test('admin icons replace the legacy expanded preference and keep new explicit choices',async({page})=>{
   const errors=[];page.on('pageerror',error=>errors.push(error.message))
   await openAdminNavigation(page,'expanded')
