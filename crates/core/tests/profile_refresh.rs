@@ -26,6 +26,9 @@ impl Rig {
         Self::outputs(vec![output]).await
     }
     async fn outputs(outputs: Vec<String>) -> Self {
+        Self::with_writer(outputs, false).await
+    }
+    async fn with_writer(outputs: Vec<String>, hold_writer: bool) -> Self {
         let outputs = Arc::new(Mutex::new(std::collections::VecDeque::from(outputs)));
         let dir = std::env::temp_dir().join(format!(
             "yt-profile-refresh-{}-{}",
@@ -42,6 +45,7 @@ impl Rig {
         let live = Arc::new(AtomicUsize::new(0));
         let peak = Arc::new(AtomicUsize::new(0));
         let peak_seen = peak.clone();
+        let database_path = path.clone();
         let app = axum::Router::new().route(
             "/chat/completions",
             axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
@@ -49,6 +53,7 @@ impl Rig {
                 let seen = seen.clone();
                 let live = live.clone();
                 let peak = peak_seen.clone();
+                let database_path = database_path.clone();
                 async move {
                     peak.fetch_max(live.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
                     tokio::time::sleep(std::time::Duration::from_millis(15)).await;
@@ -62,6 +67,21 @@ impl Rig {
                             values.front().unwrap().clone()
                         }
                     };
+                    if hold_writer {
+                        // Simulate ingestion holding the writer when the model
+                        // returns. Deferred evidence reads would then fail on
+                        // their first write instead of honoring busy_timeout.
+                        let (ready, locked) = tokio::sync::oneshot::channel();
+                        tokio::spawn(async move {
+                            let mut conn = db::connect(&database_path).await.unwrap();
+                            let mut tx = conn.begin_immediate().await.unwrap();
+                            tx.execute("INSERT INTO state_kv(key,value,updated_at) VALUES('concurrent-ingestion','ok',1)",params![]).await.unwrap();
+                            ready.send(()).unwrap();
+                            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                            tx.commit().await.unwrap();
+                        });
+                        locked.await.unwrap();
+                    }
                     axum::Json(
                         json!({"choices":[{"message":{"content":output},"finish_reason":"stop"}]}),
                     )
@@ -85,6 +105,32 @@ impl Rig {
             server,
         }
     }
+}
+
+#[tokio::test]
+async fn portrait_waits_for_ingestion_without_repeating_the_model_or_losing_progress() {
+    let r = Rig::with_writer(vec![json!({"updates":[
+        {"field":"technical_preferences","value":"使用 Rust","evidence_msg_id":1,"evidence_quote":"我长期使用 Rust"}
+    ]}).to_string()], true).await;
+    let mut conn = db::connect(&r.path).await.unwrap();
+    conn.execute_batch("INSERT INTO persons(person_id,first_seen,last_seen) VALUES('a',1,1);
+      INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts) VALUES(1,'g','group','a','我长期使用 Rust',1);").await.unwrap();
+    let result = refresh::person(&r.path, &r.gw, "a", true).await;
+    // Let the simulated writer exit even when testing a broken implementation.
+    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+    let result = result.unwrap();
+    assert_eq!(result.status, "updated");
+    assert_eq!(result.updated_fields, 1);
+    assert_eq!(r.calls.lock().unwrap().len(), 1);
+    for table in ["person_profile_facts", "person_profile_versions", "portrait_coverage"] {
+        let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+            .fetch_one(&mut *conn).await.unwrap();
+        assert_eq!(count, 1, "{table}");
+    }
+    assert_eq!(memory::processing::cursor(&mut conn, &memory::processing::Scope::portrait("a")).await.unwrap(), 1);
+    let ingestion: String = sqlx::query_scalar("SELECT value FROM state_kv WHERE key='concurrent-ingestion'")
+        .fetch_one(&mut *conn).await.unwrap();
+    assert_eq!(ingestion, "ok");
 }
 impl Drop for Rig {
     fn drop(&mut self) {
