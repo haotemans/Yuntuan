@@ -138,6 +138,9 @@ pub async fn control(
     Path(id): Path<String>,
     Json(b): Json<Control>,
 ) -> Response {
+    if id.starts_with("skill_") {
+        return Err(error("技能直派仅提供回放，不支持 Agent 暂停、继续或重放"));
+    }
     let mut c = s.open_db().await.map_err(error)?;
     let r=sqlx::query("SELECT t.created_by_pid,t.chat_id,r.chat_type FROM tasks t JOIN task_runtime r USING(task_id) WHERE t.task_id=?").bind(&id).fetch_one(&mut *c).await.map_err(error)?;
     yuantuan_core::agent::runtime::control(
@@ -155,6 +158,20 @@ pub async fn control(
 }
 pub async fn task(State(s): State<AppState>, Path(id): Path<String>) -> Response {
     let mut conn = s.open_db().await.map_err(error)?;
+    if let Some(receipt_id)=crate::tasks_api::skill_id(&id) {
+        let row=crate::tasks_api::skill_receipt(&mut conn,receipt_id).await?
+            .ok_or_else(||(StatusCode::NOT_FOUND,Json(json!({"error":"技能执行记录不存在"}))))?;
+        let phase=match row["state"].as_str().unwrap_or("unknown") {
+            "succeeded"=>"finished",
+            "failed"|"rejected"=>"failed",
+            "cancelled"=>"cancelled",
+            "started" if row["finished_at"].is_null() && row["started_at"].as_i64().unwrap_or(0)>yuantuan_core::memory::processing::now()-600=>"executing",
+            _=>"unknown",
+        };
+        let status=if phase=="unknown" {"unknown"}else{row["state"].as_str().unwrap_or("unknown")};
+        let stop_reason=(phase=="unknown").then_some("执行结果待核实，历史回执不能证明当前进程仍在运行");
+        return Ok(Json(json!({"execution_kind":"skill","read_only":true,"runtime":{"root_id":id,"parent_id":null,"phase":phase,"delivery_state":"not_applicable","final_text":row["summary"],"stop_reason":stop_reason},"brief":null,"brief_versions":[],"invocations":[{"id":format!("capability_{receipt_id}"),"tool":row["name"],"state":row["state"],"status":status,"protocol":"skill","started_at":row["started_at"],"finished_at":row["finished_at"]}]})));
+    }
     let mut c = conn.transaction().await.map_err(error)?;
     let row = sqlx::query("SELECT * FROM task_runtime WHERE task_id=?")
         .bind(&id)

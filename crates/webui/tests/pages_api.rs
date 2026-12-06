@@ -135,6 +135,54 @@ async fn task_runtime_exposes_versioned_requirements_and_preserves_legacy_tasks(
     assert!(legacy["runtime"].is_null());
 }
 
+#[tokio::test]
+async fn unified_execution_replay_projects_skill_receipts_without_creating_or_replaying_tasks() {
+    let rig=start().await;
+    let mut c=db::connect(&rig.db_path).await.unwrap();
+    let tasks_before:i64=sqlx::query_scalar("SELECT COUNT(*) FROM tasks").fetch_one(&mut *c).await.unwrap();
+    let events_before:i64=sqlx::query_scalar("SELECT COUNT(*) FROM task_events").fetch_one(&mut *c).await.unwrap();
+    c.execute_batch("INSERT INTO capability_invocations(id,name,kind,chat_id,chat_type,actor,state,started_at,finished_at,summary) VALUES
+      (9001,'search.lookup','skill','g','group','p_2001','succeeded',200,201,'找到两条来源'),
+      (9002,'download.fetch','skill','g','group','p_2001','unknown',210,211,'外部结果需核实'),
+      (9003,'old.incomplete','skill','g','group','p_2001','started',1,NULL,NULL);").await.unwrap();
+    let (_,legacy)=rig.get("/api/tasks").await;
+    assert_eq!(legacy["total"],tasks_before);
+    let (status,first)=rig.get("/api/tasks?kind=all&limit=2&page=1").await;
+    assert_eq!(status,200);assert_eq!(first["total"],tasks_before+3);
+    assert_eq!(first["page_size"],2);assert_eq!(first["has_more"],true);
+    let (_,second)=rig.get("/api/tasks?kind=all&limit=2&page=2").await;
+    assert_eq!(second["page"],2);
+    for row in second["tasks"].as_array().unwrap() {
+        assert!(!first["tasks"].as_array().unwrap().iter().any(|r|r["task_id"]==row["task_id"]));
+    }
+    let (_,only)=rig.get("/api/tasks?kind=skill&state=finished").await;
+    assert_eq!(only["total"],1);assert_eq!(only["tasks"][0]["task_id"],"skill_9001");
+    assert_eq!(only["tasks"][0]["execution_kind"],"skill");
+    let (_,unknown)=rig.get("/api/tasks?kind=skill&state=unknown").await;
+    assert_eq!(unknown["total"],2);
+    let (_,exact)=rig.get("/api/tasks?kind=all&task_id=skill_9002").await;
+    assert_eq!(exact["tasks"].as_array().unwrap().len(),1);
+    let (_,events)=rig.get("/api/tasks/skill_9001/events").await;
+    assert_eq!(events["receipt_projection"],true);
+    assert_eq!(events["events"][0]["ts"],200);assert_eq!(events["events"][1]["ts"],201);
+    assert_eq!(events["events"][1]["payload"]["summary"],"找到两条来源");
+    let (_,unfinished)=rig.get("/api/tasks/skill_9003/events").await;
+    assert_eq!(unfinished["events"].as_array().unwrap().len(),1);
+    let (_,runtime)=rig.get("/api/tasks/skill_9003/runtime").await;
+    assert_eq!(runtime["read_only"],true);assert_eq!(runtime["runtime"]["phase"],"unknown");
+    assert_eq!(runtime["invocations"][0]["status"],"unknown");
+    assert_eq!(rig.post("/api/tasks/skill_9001/control",json!({"action":"resume"})).await.0,400);
+    for path in ["/api/tasks?kind=all","/api/tasks/skill_9001/events","/api/tasks/skill_9001/runtime"] {
+        assert_eq!(rig.http.get(format!("{}{path}",rig.base)).send().await.unwrap().status().as_u16(),401);
+    }
+    assert_eq!(rig.get("/api/tasks/skill_99999/events").await.0,404);
+    assert_eq!(rig.get("/api/tasks/skill_99999/runtime").await.0,404);
+    assert_eq!(rig.get("/api/tasks?kind=invalid").await.0,400);
+    assert_eq!(rig.get("/api/tasks?kind=all&page=0").await.0,400);
+    assert_eq!(tasks_before,sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM tasks").fetch_one(&mut *c).await.unwrap());
+    assert_eq!(events_before,sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM task_events").fetch_one(&mut *c).await.unwrap());
+}
+
 fn temp_dir(prefix: &str) -> PathBuf {
     // nanos + 进程 id + 原子序号：Windows 上 SystemTime 精度只到 ~100ns，同进程两测试并发起 start 可能撞值
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
