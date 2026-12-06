@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { mkdir } from 'node:fs/promises'
 
 const policy = { max_failures: 3, max_pending_age_secs: 600, group_interval_secs: 30, periodic_concurrency: 2, max_batch_messages: 40, max_batch_chars: 10000, direct_mode: 'immediate' }
 const counts = { pending: 3, deciding: 1, executing: 0, uncertain: 1, failed: 1, retry_waiting: 1 }
@@ -27,12 +28,56 @@ async function setup(page, fail = false, trace = null) {
           payload: { ...events[0].payload, reason: more ? '当天较晚的判断' : '当天较早的判断' } }
         return route.fulfill({ json: { events: [historical], has_more: more } })
       }
-      return route.fulfill({ json: { events, has_more: false } })
+      return route.fulfill({ json: { events: trace?.events || events, has_more: false } })
     }
     if (url.pathname === '/api/config') return route.fulfill({ json: req.method() === 'POST' ? { applied: ['reply'] } : { config: {} } })
     return route.fulfill({ json: {} })
   })
   return writes
+}
+
+for (const width of [1280, 960, 390]) {
+  test(`navigation and trace stay readable with expanded labels and long identifiers at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('yt_admin_navigation', 'expanded'))
+    const chatId = 'qq-official_group_1906510453_' + 'ABCDEF0123456789'.repeat(6)
+    const trace = { requests: [], events: events.map(e => ({ ...e, payload: { ...e.payload, chat_id: chatId, reason: '保留原话和来源，等待确认执行条件。'.repeat(4) } })) }
+    const writes = await setup(page, false, trace)
+    await page.goto('/trace')
+    await expect(page.locator('.tl-item')).toHaveCount(2)
+    await expect(page.locator('.trace-events')).not.toContainText(chatId)
+    await expect(page.locator('.trace-detail')).toContainText(chatId)
+    if (width >= 900) {
+      const nav = page.getByRole('navigation', { name: '主导航' })
+      await expect(nav).not.toHaveClass(/is-collapsed/)
+      for (const name of ['机器人管理', '运行控制台', '决策追踪']) {
+        const link = nav.getByRole('link', { name, exact: true })
+        expect(await link.evaluate(el => {
+          const text=el.querySelector('.yt-rail-label'),icon=el.querySelector('svg')
+          const t=text.getBoundingClientRect(),i=icon.getBoundingClientRect()
+          return text.scrollWidth<=text.clientWidth && i.right<t.left && Math.abs((i.top+i.height/2)-(t.top+t.height/2))<3
+        })).toBe(true)
+      }
+      // Selection is keyboard accessible without dispatching any work.
+      await page.locator('.tl-item').nth(1).focus()
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.tl-item').nth(1)).toHaveAttribute('aria-pressed', 'true')
+    }
+    for (const selector of ['.yt-content', '.trace-events', '.trace-detail']) {
+      expect(await page.locator(selector).evaluate(el => el.scrollWidth<=el.clientWidth+1)).toBe(true)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+    await mkdir('../data/artifacts', { recursive: true })
+    await page.screenshot({ path: `../data/artifacts/admin-layout-${width}.png` })
+    if (width===1280) {
+      await page.getByRole('button', { name: '切换主题', exact: true }).click()
+      await page.mouse.move(500, 100)
+      await expect(page.locator('.tl-card').first()).toHaveCSS('background-color', 'rgb(17, 24, 39)')
+      await expect(page.locator('.yt-rail-label').first()).toHaveCSS('color', 'rgb(203, 213, 225)')
+      await page.screenshot({ path: '../data/artifacts/admin-layout-dark.png' })
+    }
+    expect(writes).toEqual([])
+  })
 }
 
 test('source and queue show real author, batch and uncertainty without replay', async ({ page }) => {

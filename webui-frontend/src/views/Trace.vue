@@ -17,13 +17,13 @@
       </button>
     </div>
     <n-tabs v-model:value="view" type="line" size="small"><n-tab name="events">决策记录</n-tab><n-tab name="queue">消息处理</n-tab></n-tabs>
-    <div class="decision-policy" v-if="status?.policy">
-      <n-tag size="small" :bordered="false">群聊 {{ status.policy.group_interval_secs }} 秒</n-tag>
-      <n-tag size="small" :bordered="false">@ / 私聊即时</n-tag>
-      <n-tag size="small" :bordered="false">批次并发 {{ status.policy.periodic_concurrency }}</n-tag>
+    <div class="decision-policy trace-policy" v-if="status?.policy">
+      <span>群聊 {{ status.policy.group_interval_secs }} 秒</span>
+      <span>@ / 私聊即时</span>
+      <span>批次并发 {{ status.policy.periodic_concurrency }}</span>
       <span v-if="status.counts.retry_waiting" class="tl-chat">{{ status.counts.retry_waiting }} 条等待重试</span>
     </div>
-    <div class="yt-toolbar">
+    <div class="yt-toolbar trace-filters">
       <n-select v-if="view === 'events'" v-model:value="kind" :options="kindOptions" clearable placeholder="事件类型" size="small" style="width: 190px" @update:value="reset" />
       <n-select v-else v-model:value="queueState" :options="stateOptions" clearable placeholder="处理状态" size="small" style="width: 190px" @update:value="refreshStatus" />
       <label v-if="view === 'events'" class="trace-date">
@@ -52,7 +52,7 @@
     <div v-else class="trace-workspace">
       <section class="trace-events">
         <div v-if="items.length" class="tl">
-          <div v-for="e in items" :key="e.id ?? e._k" class="tl-item" :class="{ active: sel === e }" @click="sel = e">
+          <button v-for="e in items" :key="e.id ?? e._k" type="button" class="tl-item" :class="{ active: sel === e }" :aria-pressed="sel === e" @click="sel = e">
             <div class="tl-rail"><span class="tl-dot" :style="{ background: kindColor(e.kind) }" /></div>
             <div class="tl-card" :class="{ 'tl-decision': e.kind === 'DecisionMade' }"
                  :style="e.kind === 'DecisionMade' ? { '--action-c': actionColor(e.payload?.action) } : {}">
@@ -68,9 +68,9 @@
               </div>
               <div v-if="e.payload?.sender_name" class="tl-chat">{{ e.payload.sender_name }}</div>
               <div class="tl-text">{{ summary(e) }}</div>
-              <div v-if="e.payload?.chat_id" class="tl-chat">Chat {{ e.payload.chat_id }}</div>
+              <div v-if="e.payload?.chat_id" class="tl-chat trace-conversation" :title="e.payload.chat_id">{{ e.payload.chat_type === 'private' ? '私聊会话' : e.payload.chat_type === 'group' ? '群聊会话' : '会话' }}</div>
             </div>
-          </div>
+          </button>
         </div>
         <n-card v-else-if="!loading && !eventsError" size="small">
           <empty-state title="暂无匹配事件" />
@@ -152,7 +152,7 @@ const status = ref(null)
 const now = ref(Math.floor(Date.now() / 1000))
 const metrics = [{ key: 'pending', label: '待判断' }, { key: 'deciding', label: '已领取' }, { key: 'executing', label: '执行中' }, { key: 'uncertain', label: '待核实' }, { key: 'failed', label: '已停止重试' }]
 const stateOptions = metrics.map(m => ({ value: m.key, label: m.label }))
-function summary(e) { return e.kind === 'DecisionMade' ? [e.payload?.fallback ? '判断未完成' : actionLabel(e.payload?.action), e.payload?.reason].filter(Boolean).join(' · ') : eventSummary(e) }
+function summary(e) { return e.kind === 'DecisionMade' ? e.payload?.reason || (e.payload?.fallback ? '判断未完成' : actionLabel(e.payload?.action)) : eventSummary(e) }
 function replyModeLabel(mode) { return ({ answer: '答疑', social: '自然接话', clarify: '澄清', state_uncertainty: '说明不确定' })[mode] || mode }
 function memeScopeLabel(scope) { return ({ self: '云团专属', other: '其他图库', prefer_self: '优先云团' })[scope] || scope }
 function heatLabel(level) { return ({ quiet: '群聊安静', warming: '群聊渐热', lively: '群聊活跃', crowded: '群聊密集' })[level] || level }
@@ -279,12 +279,18 @@ onUnmounted(() => { statusRequest++; eventsRequest?.abort(); off?.(); if (poll) 
 </script>
 
 <style scoped>
-.decision-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-.decision-metric { border: 1px solid var(--yt-card-border); border-radius: 12px; background: var(--yt-surface); padding: 16px; text-align: left; color: var(--yt-ink-2); font: inherit; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.decision-metric strong { color: var(--yt-ink-1); font-size: 23px; }
-.decision-metric:hover { border-color: var(--yt-primary); }
+.decision-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px; background: var(--yt-surface); border: 1px solid var(--yt-card-border); border-radius: 12px; gap: 4px; }
+.decision-metric { border: 0; border-radius: 8px; background: transparent; padding: 10px 12px; text-align: left; color: var(--yt-ink-2); font: inherit; font-size: 12px; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.decision-metric strong { color: var(--yt-ink-1); font-size: 22px; line-height: 1.2; font-weight: 600; }
+.decision-metric:hover { background: var(--yt-hover-bg); }
+.decision-metric:focus-visible { outline: 2px solid var(--yt-primary); outline-offset: 2px; }
+.tl-item:focus-visible { outline: none; }
+.tl-item:focus-visible .tl-card { outline: 2px solid var(--yt-ring); outline-offset: 2px; }
 .decision-policy, .queue-head, .queue-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .decision-policy { margin: 2px 0 12px; }
+.trace-policy { color: var(--yt-ink-3); font-size: 12px; gap: 6px 16px; margin-bottom: 0; }
+.trace-policy .tl-chat { margin: 0; font: inherit; }
+.trace-filters { box-shadow: none; }
 .trace-date { display: inline-flex; align-items: center; gap: 6px; color: var(--yt-ink-2); font-size: 13px; }
 .trace-date input { min-height: 28px; padding: 2px 7px; border: 1px solid var(--yt-card-border); border-radius: 6px; background: var(--yt-surface); color: var(--yt-ink-1); font: inherit; }
 .queue-list { display: grid; gap: 12px; }
@@ -293,11 +299,11 @@ onUnmounted(() => { statusRequest++; eventsRequest?.abort(); off?.(); if (poll) 
 .queue-warning { margin-top: 10px; color: var(--yt-warn, #b7791f); font-size: 12px; }
 .decision-source { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; font-size: 12px; color: var(--yt-ink-3); }
 .decision-source strong { font-size: 15px; color: var(--yt-ink-1); }
-@media (max-width: 620px) { .decision-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .decision-metric { padding: 12px; } }
+@media (max-width: 620px) { .decision-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } .decision-metric { padding: 8px; } }
 
 .trace-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 440px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -315,7 +321,21 @@ onUnmounted(() => { statusRequest++; eventsRequest?.abort(); off?.(); if (poll) 
   align-items: center;
   justify-content: space-between;
   margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
+.tl { max-height: min(64vh, 760px); scrollbar-width: thin; }
+.tl-item { width: 100%; padding: 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; border-radius: 10px; }
+.tl-rail { width: 12px; }
+.tl-dot { width: 6px; height: 6px; }
+.tl-card { padding: 14px; margin-left: 6px; border-radius: 10px; }
+.tl-card.tl-decision { border-left-width: 1px; }
+.tl-item.active .tl-card { background: var(--yt-surface); border-color: var(--yt-primary); box-shadow: inset 2px 0 var(--yt-primary); }
+.tl-head { gap: 6px; }
+.tl-badge { font-family: inherit; font-weight: 500; border: 0 !important; padding: 1px 5px; }
+.tl-text { margin-top: 10px; line-height: 1.65; }
+.trace-conversation { font-family: inherit; margin-top: 8px; }
+.decision-source { overflow-wrap: anywhere; }
 @media (max-width: 1080px) {
   .trace-workspace { grid-template-columns: 1fr; }
 }

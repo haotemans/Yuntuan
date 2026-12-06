@@ -41,7 +41,7 @@ defineProps({
   groups: { type: Array, required: true },
   active: { type: String, default: '' },
   collapsed: { type: Boolean, default: false },
-  /** 'rail'：桌面窄主导航；'drawer'：窄屏抽屉内的完整列表 */
+  /** 'rail'：桌面可折叠导航；'drawer'：窄屏抽屉内的完整列表 */
   variant: { type: String, default: 'rail' },
 })
 
@@ -50,7 +50,7 @@ defineEmits(['home', 'navigate'])
 
 <style scoped>
 .yt-rail {
-  width: 84px;
+  width: 208px;
   flex: none;
   height: 100%;
   display: flex;
@@ -65,14 +65,14 @@ defineEmits(['home', 'navigate'])
 
 .yt-rail-top {
   flex: none;
-  padding: 14px 8px 10px;
+  padding: 16px 16px 12px;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .yt-rail .yt-brand {
-  flex-direction: column;
-  gap: 6px;
+  flex-direction: row;
+  gap: 10px;
   cursor: pointer;
   border: 0;
   padding: 0;
@@ -81,7 +81,7 @@ defineEmits(['home', 'navigate'])
 }
 
 .yt-rail .yt-brand-name {
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .yt-rail.is-collapsed .yt-brand-name {
@@ -92,16 +92,18 @@ defineEmits(['home', 'navigate'])
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 2px 6px 16px 8px;
+  padding: 2px 8px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--yt-card-border) transparent;
 }
 
 .yt-rail-group + .yt-rail-group {
-  margin-top: 8px;
+  margin-top: 14px;
 }
 
 .yt-rail-group-title {
-  padding: 5px 4px 3px;
-  text-align: center;
+  padding: 8px 12px 6px;
+  text-align: left;
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -110,15 +112,16 @@ defineEmits(['home', 'navigate'])
 
 .yt-rail-item {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 3px;
-  padding: 7px 4px;
-  border-radius: 10px;
+  gap: 10px;
+  min-height: 38px;
+  padding: 9px 12px;
+  border-radius: 8px;
   color: var(--yt-ink-2);
   text-decoration: none;
-  font-size: 11.5px;
-  line-height: 1.2;
+  font-size: 13px;
+  line-height: 20px;
   transition: background 0.14s ease, color 0.14s ease;
 }
 
@@ -144,6 +147,11 @@ defineEmits(['home', 'navigate'])
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.yt-rail-item :deep(svg) { flex: none; }
+.yt-rail.is-collapsed .yt-rail-top { padding: 16px 8px 12px; justify-content: center; }
+.yt-rail.is-collapsed .yt-rail-item { justify-content: center; padding: 10px 0; }
+.yt-rail.is-collapsed .yt-rail-scroll { padding-inline: 6px; }
 
 .yt-rail.is-collapsed .yt-rail-group-title {
   height: 10px;
