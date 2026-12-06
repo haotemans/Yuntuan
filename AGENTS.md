@@ -31,9 +31,10 @@
 - Run targeted tests, lint, and type checks before expensive full builds.
 - For documentation-only changes, validate documentation, mappings, and links; do not manually trigger optional application builds or packaging. Existing required CI checks must still pass.
 - Reuse dependencies, virtual environments, and incremental build caches.
-- Windows: Build and package locally; use `npm.cmd` when necessary.
-- Linux: Build and package via GitHub Actions, triggered using `gh`.
-- Never use Windows GitHub Actions runners for routine builds.
+- All compilation and packaging must run in GitHub Actions, managed using `gh`; do not compile on this workstation or the deployment server. This includes Rust builds/checks/tests that compile code, frontend builds/type checks/browser suites that start a build or dev server, and Docker image builds that compile application sources.
+- Local work is limited to editing, Git operations, lightweight documentation/static validation that does not compile, and transferring verified CI artifacts. Do not install local build toolchains or regenerate local build output without an explicit later user request.
+- Use Linux GitHub Actions runners for routine validation and release artifacts. Use a Windows GitHub Actions runner only when Windows-specific validation or packaging is explicitly required; do not run routine Windows builds.
+- Reuse GitHub Actions dependency/build caches. Download only the exact validated artifact needed for delivery, preferably directly to the server; avoid accumulating local artifact copies. Remove verified disposable local build outputs when freeing space, but preserve user data, unrelated files, useful dependencies/caches, and rollback evidence; never follow junctions or symlinks during cleanup.
 - Trigger expensive packaging only when required.
 - Do not claim platform-specific validation when the platform is unavailable.
 
