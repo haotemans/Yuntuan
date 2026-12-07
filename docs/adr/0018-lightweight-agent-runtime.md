@@ -160,3 +160,10 @@ flowchart TD
 ## V18 实现进展（2026-11-15）
 
 阶段二接入统一Tool契约、执行器及JSON/原生tool_calls适配，双协议同任务由本地mock回归；原生模式显式配置，不进行自动能力探测或协议回退。调用/结果编号配对、类型化错误、未知副作用停止、根预算和版本屏障共用原Runtime。来源、持久结构和验证边界以[任务功能](../features/core/tasks.md#v18-统一工具执行接口)为准。阶段三浏览器/文件桥接和真实Docker闭环、阶段五完整任务归档仍未实现；真实Provider执行与QQ交付不能由mock或构建通过代证。
+
+
+## 2026-12-07：参考 FreeHand 的渐进落地
+
+参考 [microsoft/FreeHand](https://github.com/microsoft/FreeHand) 的单Bash入口、模型可整理上下文及按需Skill/MCP发现。核对的prompt源码blob为 `b4af8931f984fed93caad3b2d1dcc92b593b649a`，usage说明blob为 `3d172210932c9dae8cf18a3749864aef8e724ebc`。其MCP命令先列服务/工具摘要，再读取单项Schema，再调用；其当前权限模型与云团多人渠道不同，云团继续由宿主独立核对发起人、会话、调用范围及副作用。
+
+第一阶段在现有CLI/Skill沙箱桥接基础上，给腾讯文档和共享HTTP MCP增加有界按需发现，分离连接探针与完整目录同步，具体实现与验证以[子衿主文档](../features/extensions/plugins/tencent-docs.md)为准。后续再实现沙箱到宿主的受权MCP命令网关、可编辑任务工作上下文与用量反馈；这些目标尚不能据第一阶段测试宣称完成。原始回执、身份、权限及长期人物记忆由宿主管理，不开放给模型任意改写。

@@ -533,7 +533,8 @@
       "doc": "docs/features/extensions/plugins/tencent-docs.md",
       "source": [
         "plugins/tencent-docs/src/lib.rs",
-        "crates/mcp-http/src/lib.rs"
+        "crates/mcp-http/src/lib.rs",
+        "crates/mcp-http/src/catalog.rs"
       ],
       "tests": [
         "plugins/tencent-docs/src/tests.rs",

@@ -27,6 +27,7 @@ struct Host {
     enabled: AtomicBool,
     choice: Mutex<Value>,
     checks: Mutex<Vec<String>>,
+    inputs: Mutex<Vec<Value>>,
 }
 #[async_trait]
 impl HostServices for Host {
@@ -39,7 +40,8 @@ impl HostServices for Host {
         ensure!(args.is_object(), "invalid object");
         Ok(())
     }
-    async fn chat(&self, _: &ToolCtx, _: &str, _: &str) -> Result<String> {
+    async fn chat(&self, _: &ToolCtx, _: &str, input: &str) -> Result<String> {
+        self.inputs.lock().unwrap().push(serde_json::from_str(input)?);
         Ok(self.choice.lock().unwrap().to_string())
     }
     async fn read_data(&self, _: &str) -> Result<Option<Value>> {
@@ -170,6 +172,7 @@ async fn skill_checks_catalog_and_chosen_tool_and_renders_real_content() {
         enabled: AtomicBool::new(false),
         choice: Mutex::new(json!({"name":"get_content","arguments":{"file_id":"known"}})),
         checks: Mutex::new(vec![]),
+        inputs: Mutex::new(vec![]),
     });
     let skill = DocsSkill {
         connector: connector.clone(),
@@ -186,6 +189,11 @@ async fn skill_checks_catalog_and_chosen_tool_and_renders_real_content() {
         .await
         .unwrap();
     assert_eq!(out.summary, "fixture 文档原文");
+    let inputs=host.inputs.lock().unwrap().clone();
+    assert_eq!(inputs.len(),2);
+    assert!(!inputs[0].to_string().contains("inputSchema"));
+    assert_eq!(inputs[1]["tool"]["name"],"get_content");
+    assert!(inputs[1]["tool"]["inputSchema"].is_object());
     assert_eq!(
         host.checks.lock().unwrap().last().unwrap(),
         "tencent-docs.read"
@@ -212,6 +220,7 @@ fn fake_host() -> Arc<Host> {
         enabled: AtomicBool::new(true),
         choice: Mutex::new(json!({})),
         checks: Mutex::new(vec![]),
+        inputs: Mutex::new(vec![]),
     })
 }
 #[tokio::test]
@@ -239,4 +248,30 @@ async fn non_owner_cannot_discover_or_read_the_connected_account() {
         .await
         .is_err());
     assert_eq!(remote.calls.load(Ordering::SeqCst), 0);
+}
+
+struct LargeRemote;
+#[async_trait]
+impl Remote for LargeRemote {
+    async fn catalog(&self)->Result<Vec<Value>> {
+        Ok((0..600).map(|n|json!({"name":format!("query_{n:04}"),"description":"查询记录","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","required":["file_id"],"properties":{"file_id":{"type":"string"}},"additionalProperties":false}})).collect())
+    }
+    async fn invoke(&self,_:&str,args:Value)->Result<Value>{Ok(args)}
+}
+#[tokio::test]
+async fn progressive_discovery_supports_large_accounts_and_keeps_execution_checks() {
+    let connector=Arc::new(Connector{host:fake_host(),remote:Arc::new(LargeRemote),allow_writes:false});
+    let tool=DocsTool{connector:connector.clone(),op:Op::Catalog};
+    let first=tool.call(&ctx("private"),json!({})).await.unwrap();
+    assert_eq!(first.data["total"],600);assert_eq!(first.data["tools"].as_array().unwrap().len(),20);
+    assert!(!first.data.to_string().contains("inputSchema"));
+    let detail=tool.call(&ctx("private"),json!({"name":"query_0599"})).await.unwrap();
+    assert!(detail.data["tool"]["inputSchema"].is_object());
+    let reader=DocsTool{connector,op:Op::Read};
+    assert!(reader.call(&ctx("private"),json!({"name":"query_0599","arguments":{}})).await.is_err());
+    let result=reader.call(&ctx("private"),json!({"name":"query_0599","arguments":{"file_id":"confirmed"}})).await.unwrap();
+    assert_eq!(result.data["file_id"],"confirmed");
+    assert!(tool.call(&ctx("private"),json!({"offset":-1})).await.is_err());
+    let other=ToolCtx{sender_pid:"p_other".into(),..ctx("private")};
+    assert!(tool.call(&other,json!({"name":"query_0599"})).await.is_err());
 }
