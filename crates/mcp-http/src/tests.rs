@@ -213,7 +213,7 @@ async fn chunked_response_is_bounded_before_collecting_an_unlimited_body() {
 #[test]
 fn large_catalog_discovery_is_paged_searchable_and_schema_is_explicit() {
     use crate::catalog::{catalog_view, validate_catalog};
-    let tools: Vec<_> = (0..600).map(|n| json!({"name":format!("fixture_{n:04}"),"description":format!("查询文档分组 {}", n%3),"inputSchema":{"type":"object","properties":{"private_schema":{"type":"string","description":"x".repeat(300)}}}})).collect();
+    let tools: Vec<_> = (0..600).map(|n| json!({"name":format!("fixture_{n:04}"),"description":format!("查询文档分组{}", ["甲","乙","丙"][n%3]),"inputSchema":{"type":"object","properties":{"private_schema":{"type":"string","description":"x".repeat(300)}}}})).collect();
     validate_catalog(&tools).unwrap();
     let first=catalog_view(&tools,&json!({})).unwrap();
     assert_eq!(first["total"],600);assert_eq!(first["tools"].as_array().unwrap().len(),20);
@@ -221,7 +221,7 @@ fn large_catalog_discovery_is_paged_searchable_and_schema_is_explicit() {
     assert!(first.to_string().len()<16_000);
     let second=catalog_view(&tools,&json!({"offset":20})).unwrap();
     assert_ne!(first["tools"][0]["name"],second["tools"][0]["name"]);
-    let found=catalog_view(&tools,&json!({"query":"分组 2","limit":40})).unwrap();
+    let found=catalog_view(&tools,&json!({"query":"分组丙","limit":40})).unwrap();
     assert_eq!(found["matched"],200);assert_eq!(found["tools"].as_array().unwrap().len(),40);
     let single=catalog_view(&tools,&json!({"name":"fixture_0599"})).unwrap();
     assert!(single["tool"]["inputSchema"]["properties"]["private_schema"].is_object());
