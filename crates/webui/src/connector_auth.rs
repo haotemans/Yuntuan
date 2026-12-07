@@ -207,11 +207,7 @@ pub async fn complete(
                     "https://docs.qq.com/openapi/mcp",
                     &token,
                 )?;
-                let catalog = client.list_tools().await?;
-                ensure!(
-                    !catalog.is_empty(),
-                    "腾讯文档未返回可用工具，请检查个人 Token"
-                );
+                client.probe_tools().await?;
                 let patch = json!({"token":token,"token_env":"","endpoint":"https://docs.qq.com/openapi/mcp"});
                 state
                     .extras

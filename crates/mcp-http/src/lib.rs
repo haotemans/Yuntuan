@@ -1,4 +1,5 @@
 //! Bounded Streamable HTTP MCP transport; no implicit retries, shells or credential export.
+pub mod catalog;
 use anyhow::{bail, ensure, Context, Result};
 use reqwest::{header, Client, Url};
 use serde_json::{json, Value};
@@ -170,23 +171,37 @@ impl HttpMcpClient {
     pub async fn list_tools(&self) -> Result<Vec<Value>> {
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
-        for _ in 0..8 {
+        let mut seen = std::collections::HashSet::new();
+        let mut bytes = 0;
+        for _ in 0..16 {
             let params = cursor.as_ref().map_or(json!({}), |c| json!({"cursor":c}));
             let result = self.call("tools/list", params).await?;
             let page = result["tools"].as_array().context("MCP 工具目录格式无效")?;
-            ensure!(tools.len() + page.len() <= 200, "MCP 工具目录超过 200 项");
+            ensure!(tools.len() + page.len() <= catalog::MAX_TOOLS, "MCP 工具目录超过 2048 项");
+            bytes += serde_json::to_vec(page)?.len();
+            ensure!(bytes <= catalog::MAX_CATALOG_BYTES, "MCP 工具目录超过 8 MiB");
             tools.extend(page.iter().cloned());
             let next = result["nextCursor"]
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
-            ensure!(next.is_none() || next != cursor, "MCP 工具目录重复分页游标");
+            if let Some(next) = &next {
+                ensure!(next.len() <= 4096 && seen.insert(next.clone()), "MCP 工具目录重复或无效分页游标");
+            }
             cursor = next;
             if cursor.is_none() {
                 return Ok(tools);
             }
         }
         bail!("MCP 工具目录分页超过限制")
+    }
+    /// Verify the authenticated tools endpoint without synchronizing the entire catalog.
+    /// A successful probe is not proof that all catalog pages or business calls work.
+    pub async fn probe_tools(&self) -> Result<()> {
+        let result = self.call("tools/list", json!({})).await?;
+        let page = result["tools"].as_array().context("MCP 工具目录格式无效")?;
+        ensure!(!page.is_empty(), "MCP 未返回可用工具，请检查账号权限");
+        catalog::validate_catalog(&page[..1])
     }
     /// Caller validates the discovered descriptor and permissions before invoking.
     pub async fn call_tool(&self, name: &str, arguments: Value) -> Result<Value> {
