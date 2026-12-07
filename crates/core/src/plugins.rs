@@ -306,6 +306,9 @@ struct Services {
 }
 #[async_trait]
 impl HostServices for Services {
+    fn data_directory(&self) -> Option<PathBuf> {
+        self.db_path.parent().map(|p| p.to_path_buf())
+    }
     fn account_owner_qq(&self) -> Option<u64> {
         let id = self.account_owner.load(Ordering::Acquire);
         (id > 0).then_some(id)

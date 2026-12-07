@@ -93,6 +93,17 @@ pub fn validate_script(path: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Discover an already prepared component without downloading or initiating login.
+pub fn installed_script(data_root: &Path) -> Result<PathBuf> {
+    let target = data_root.join("connectors/quark");
+    ensure!(!std::fs::symlink_metadata(&target)?.file_type().is_symlink(), "组件目录不能是符号链接");
+    let root = target.canonicalize()?;
+    ensure!(root.starts_with(data_root.canonicalize()?), "官方组件不能越出持久数据目录");
+    let script = validate_script(&root.join("scripts/quark-drive.cjs"))?;
+    ensure!(script.starts_with(&root), "官方组件脚本不能越出组件目录");
+    Ok(script)
+}
+
 /// A pinned release, no installer shell or system changes. Never overwrite an
 /// existing installation/account directory, including custom configured paths.
 pub async fn prepare(data_root: &Path, configured: &str) -> Result<PathBuf> {

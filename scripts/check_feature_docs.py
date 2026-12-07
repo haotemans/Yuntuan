@@ -26,6 +26,7 @@ def managed_sources() -> set[str]:
         *ROOT.glob("crates/webui/src/**/*.rs"),
         *ROOT.glob("crates/yuantuan/src/**/*.rs"),
         *ROOT.glob("crates/plugin-api/src/**/*.rs"),
+        *ROOT.glob("crates/mcp-http/src/**/*.rs"),
         *ROOT.glob("plugins/*/src/**/*.rs"),
         *ROOT.glob("webui-frontend/src/views/*.vue"),
     ]

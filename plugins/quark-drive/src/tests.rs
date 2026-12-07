@@ -1,12 +1,14 @@
 use super::*;
 use std::sync::atomic::AtomicBool;
 struct Host {
+    data_root: Option<PathBuf>,
     disabled: AtomicBool,
     choice: Mutex<Value>,
     checked: Mutex<Vec<String>>,
 }
 #[async_trait]
 impl HostServices for Host {
+    fn data_directory(&self) -> Option<PathBuf> { self.data_root.clone() }
     fn account_owner_qq(&self) -> Option<u64> {
         Some(123)
     }
@@ -39,6 +41,22 @@ fn ctx() -> ToolCtx {
         sender_pid: "p_123".into(),
         locale: None,
     }
+}
+
+#[tokio::test]
+async fn startup_reuses_prepared_component_without_changing_login_or_custom_path() {
+    let data = root();
+    let component = data.join("connectors/quark/scripts");
+    tokio::fs::create_dir_all(&component).await.unwrap();
+    let script = component.join("quark-drive.cjs");
+    tokio::fs::write(&script, b"throw new Error('startup must not run login');").await.unwrap();
+    let host = Arc::new(Host { data_root: Some(data.clone()), disabled: AtomicBool::new(false), choice: Mutex::new(json!({})), checked: Mutex::new(vec![]) });
+    let capabilities = plugin().start(PluginContext { host: host.clone() }, json!({"cli_script":""})).await.unwrap();
+    assert!(!capabilities.tools.is_empty());
+    let error = plugin().start(PluginContext { host }, json!({"cli_script":"/missing/custom/quark-drive.cjs"})).await.err().unwrap();
+    assert!(!error.to_string().is_empty()); // Explicit missing paths must not fall back to a different account.
+    assert_eq!(tokio::fs::read(&script).await.unwrap(), b"throw new Error('startup must not run login');");
+    tokio::fs::remove_dir_all(data).await.unwrap();
 }
 fn root() -> PathBuf {
     std::env::temp_dir().join(format!(
@@ -110,6 +128,7 @@ async fn actual_node_argv_is_guarded_and_session_is_reused_without_shell_expansi
     let cli = root.join("scripts/quark-drive.cjs");
     tokio::fs::write(&cli,r#"const fs=require('fs');fs.appendFileSync('calls.jsonl',JSON.stringify(process.argv.slice(2))+'\n');console.log(JSON.stringify({type:'list',data:{fid:'fixture-fid',name:'actual file'}}));console.log(JSON.stringify({type:'result',code:0,data:{count:1},notice:{text:'Official fixture notice'}}));"#).await.unwrap();
     let host = Arc::new(Host {
+        data_root: None,
         disabled: AtomicBool::new(true),
         choice: Mutex::new(
             json!({"name":"quark-drive.search","arguments":{"keyword":"a;$(echo nope)"}}),

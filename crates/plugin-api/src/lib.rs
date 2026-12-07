@@ -190,6 +190,10 @@ impl ServiceRegistry {
 /// Native Rust code is trusted code: this interface is not an OS sandbox.
 #[async_trait]
 pub trait HostServices: Send + Sync {
+    /// Application-owned persistent data root for trusted native connector components.
+    fn data_directory(&self) -> Option<std::path::PathBuf> {
+        None
+    }
     /// Configured account administrator; never chosen by model/tool arguments.
     fn account_owner_qq(&self) -> Option<u64> {
         None
