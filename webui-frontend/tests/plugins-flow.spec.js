@@ -538,7 +538,7 @@ for (const name of ['quark-drive','tencent-docs']) {
     await page.goto(`/plugins/${name}`)
     await expect(page.getByText(plugin.error,{exact:true})).toHaveCount(1)
     await expect(page.getByText('配置尚未应用，请检查连接配置后重试。',{exact:true})).toHaveCount(0)
-    await page.getByRole('tab',{name:'连接配置',exact:true}).click()
+    await page.getByText('连接配置',{exact:true}).click()
     await expect(page.getByRole('heading',{name:name==='quark-drive'?'连接夸克账号':'连接腾讯文档',exact:true})).toBeVisible()
     expect(state.authWrites||[]).toHaveLength(0)
   })
