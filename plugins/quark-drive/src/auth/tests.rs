@@ -2,6 +2,23 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn installed_component_discovery_is_read_only_and_confined() {
+    let fixture=Fixture::new();
+    assert!(installed_script(&fixture.0).is_err());
+    let target=fixture.0.join("connectors/quark/scripts");
+    std::fs::create_dir_all(&target).unwrap();
+    let script=target.join("quark-drive.cjs");
+    std::fs::write(&script,b"fixture").unwrap();
+    assert_eq!(installed_script(&fixture.0).unwrap(),script.canonicalize().unwrap());
+    #[cfg(unix)] {
+        std::fs::remove_file(&script).unwrap();
+        std::fs::write(fixture.script(),b"other account").unwrap();
+        std::os::unix::fs::symlink(fixture.script(),&script).unwrap();
+        assert!(installed_script(&fixture.0).is_err());
+    }
+}
+
+#[test]
 fn official_package_redirects_allow_only_https_quark_download_cdn() {
     for value in [
         "https://pdds.quark.cn/file.zip",

@@ -528,3 +528,18 @@ test('channel adapters and platform tools are separated from core plugins', asyn
   expect(await page.locator('.plugins-page').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
   await page.screenshot({path:'../data/artifacts/plugin-channel-categories-mobile.png',animations:'disabled',fullPage:true})
 })
+
+for (const name of ['quark-drive','tencent-docs']) {
+  test(`connector ${name} shows the actionable failure once`,async({page})=>{
+    const state=await openPlugins(page)
+    const plugin=state.plugins.find(p=>p.name===name)
+    plugin.loaded=false;plugin.pending_reload=true
+    plugin.error=name==='quark-drive'?'夸克官方组件尚未准备好，请到「连接配置」点击「开始授权登录」':'MCP 服务协议版本 2099-01-01 尚未支持，授权结果尚未保存'
+    await page.goto(`/plugins/${name}`)
+    await expect(page.getByText(plugin.error,{exact:true})).toHaveCount(1)
+    await expect(page.getByText('配置尚未应用，请检查连接配置后重试。',{exact:true})).toHaveCount(0)
+    await page.getByRole('tab',{name:'连接配置',exact:true}).click()
+    await expect(page.getByRole('heading',{name:name==='quark-drive'?'连接夸克账号':'连接腾讯文档',exact:true})).toBeVisible()
+    expect(state.authWrites||[]).toHaveLength(0)
+  })
+}

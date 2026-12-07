@@ -30,7 +30,7 @@ fn fields() -> Vec<ConfigField> {
     vec![
         ConfigField {
             key: "cli_script",
-            label: "官方 CLI 脚本的绝对路径（scripts/quark-drive.cjs）",
+            label: "官方 CLI 脚本绝对路径（留空自动查找已准备组件）",
             kind: ConfigKind::String,
             default: json!(""),
             secret: false,
@@ -86,20 +86,15 @@ impl Plugin for QuarkPlugin {
         Ok(())
     }
     async fn start(&self, ctx: PluginContext, config: Value) -> Result<Capabilities> {
-        let cli = config["cli_script"]
-            .as_str()
-            .filter(|v| !v.is_empty())
-            .context("请先安装夸克官方 Skill，并在插件配置中填写 CLI 脚本绝对路径")?;
-        let path = Path::new(cli);
-        if !path.is_absolute()
-            || path.file_name().and_then(|v| v.to_str()) != Some("quark-drive.cjs")
-        {
-            bail!("只接受官方 quark-drive.cjs 的绝对脚本路径");
-        }
-        let path = path.canonicalize().context("官方 CLI 脚本不存在")?;
-        if !path.is_file() {
-            bail!("官方 CLI 路径不是文件");
-        }
+        let configured = config["cli_script"].as_str().unwrap_or("").trim();
+        let path = if configured.is_empty() {
+            ctx.host
+                .data_directory()
+                .and_then(|root| auth::installed_script(&root).ok())
+                .context("夸克官方组件尚未准备好，请到「连接配置」点击「开始授权登录」；已有自定义安装可填写 CLI 绝对路径")?
+        } else {
+            auth::validate_script(Path::new(configured))?
+        };
         let connector = Arc::new(QuarkConnector {
             host: ctx.host.clone(),
             path,

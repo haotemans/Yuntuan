@@ -532,7 +532,8 @@
       "status": "已新增接入代码（真实授权与网络验证待完成）",
       "doc": "docs/features/extensions/plugins/tencent-docs.md",
       "source": [
-        "plugins/tencent-docs/src/lib.rs"
+        "plugins/tencent-docs/src/lib.rs",
+        "crates/mcp-http/src/lib.rs"
       ],
       "tests": [
         "plugins/tencent-docs/src/tests.rs",

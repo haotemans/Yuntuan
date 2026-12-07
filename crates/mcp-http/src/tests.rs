@@ -38,6 +38,19 @@ fn rejects_unsafe_endpoints_and_header_tokens() {
 }
 #[tokio::test]
 async fn real_http_handshake_session_pagination_and_call_are_correlated() {
+    for version in VERSIONS { negotiated_http_session(version).await; }
+}
+
+#[test]
+fn unsupported_or_missing_protocol_is_rejected_without_private_data() {
+    for value in [Value::Null, json!(42), json!("private-token"), json!("2099-01-01")] {
+        let error=protocol_index(&value).unwrap_err().to_string();
+        assert!(!error.contains("private-token"));
+    }
+    assert!(protocol_index(&json!("2099-01-01")).unwrap_err().to_string().contains("2099-01-01"));
+}
+
+async fn negotiated_http_session(version: &'static str) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
@@ -56,6 +69,9 @@ async fn real_http_handshake_session_pagination_and_call_are_correlated() {
                     assert!(head.contains("authorization: fixture-token"));
                     if step > 0 {
                         assert!(head.contains("mcp-session-id: session-one"));
+                        assert!(head.contains(&format!("mcp-protocol-version: {version}")));
+                    } else {
+                        assert!(!head.contains("mcp-protocol-version:"));
                     }
                     length = head
                         .lines()
@@ -89,7 +105,8 @@ async fn real_http_handshake_session_pagination_and_call_are_correlated() {
             let result = match step {
                 0 => {
                     assert_eq!(request["method"], "initialize");
-                    json!({"protocolVersion":VERSION})
+                    assert_eq!(request["params"]["protocolVersion"], VERSION);
+                    json!({"protocolVersion":version})
                 }
                 2 => json!({"tools":[{"name":"get_content"}],"nextCursor":"page-two"}),
                 3 => {

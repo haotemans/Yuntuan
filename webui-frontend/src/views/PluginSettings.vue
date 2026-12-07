@@ -20,7 +20,7 @@
         </div>
       </header>
       <n-alert v-if="detail.error" type="warning" :bordered="false">{{ detail.error }}</n-alert>
-      <n-alert v-if="detail.pending_reload" type="warning" :bordered="false">新配置尚未正常生效，请修正后重试。</n-alert>
+      <n-alert v-if="detail.pending_reload && !detail.error" type="warning" :bordered="false">配置尚未应用，请检查连接配置后重试。</n-alert>
       <n-alert v-if="detail.pending_restart" type="error" :bordered="false">插件无法安全停止，需要重启云团服务。</n-alert>
       <n-alert v-if="actionError" type="error" :bordered="false" closable @close="actionError = ''">{{ actionError }}</n-alert>
       <n-tabs v-model:value="activeTab" type="line" animated>

@@ -3,12 +3,14 @@ use anyhow::{bail, ensure, Context, Result};
 use reqwest::{header, Client, Url};
 use serde_json::{json, Value};
 use std::{
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
 use tokio::sync::Mutex;
 
 const VERSION: &str = "2025-06-18";
+// Only the bounded initialize / tools subset is implemented; no legacy SSE discovery.
+const VERSIONS: &[&str] = &[VERSION, "2025-03-26", "2024-11-05", "2025-11-25"];
 const RESPONSE_LIMIT: usize = 1024 * 1024;
 
 pub struct HttpMcpClient {
@@ -18,6 +20,7 @@ pub struct HttpMcpClient {
     session: Mutex<Option<String>>,
     next_id: AtomicU64,
     ready: AtomicBool,
+    protocol: AtomicUsize,
 }
 impl HttpMcpClient {
     pub fn new(endpoint: &str, token: &str) -> Result<Self> {
@@ -49,6 +52,7 @@ impl HttpMcpClient {
             session: Mutex::new(None),
             next_id: AtomicU64::new(1),
             ready: AtomicBool::new(false),
+            protocol: AtomicUsize::new(0),
         })
     }
     async fn exchange(
@@ -69,8 +73,13 @@ impl HttpMcpClient {
             .header(header::AUTHORIZATION, self.authorization.clone())
             .header(header::ACCEPT, "application/json, text/event-stream")
             .header(header::CONTENT_TYPE, "application/json")
-            .header("MCP-Protocol-Version", VERSION)
             .json(&payload);
+        if method != "initialize" {
+            request = request.header(
+                "MCP-Protocol-Version",
+                VERSIONS[self.protocol.load(Ordering::Acquire)],
+            );
+        }
         if let Some(session) = session {
             request = request.header("Mcp-Session-Id", session);
         }
@@ -144,10 +153,8 @@ impl HttpMcpClient {
                 false,
             )
             .await?;
-        ensure!(
-            init["protocolVersion"] == VERSION,
-            "MCP 服务返回了当前客户端不支持的协议版本"
-        );
+        let protocol = protocol_index(&init["protocolVersion"])?;
+        self.protocol.store(protocol, Ordering::Release);
         self.exchange("notifications/initialized", json!({}), sid.as_deref(), true)
             .await?;
         *guard = sid.clone();
@@ -193,6 +200,16 @@ impl HttpMcpClient {
         ensure!(result["isError"] != true, "MCP 工具返回错误");
         Ok(result)
     }
+}
+fn protocol_index(value: &Value) -> Result<usize> {
+    let version = value.as_str().context("MCP 初始化响应缺少有效协议版本")?;
+    if let Some(index) = VERSIONS.iter().position(|supported| *supported == version) {
+        return Ok(index);
+    }
+    if version.len() == 10 && version.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() }) {
+        bail!("MCP 服务协议版本 {version} 尚未支持，请升级客户端兼容性；授权结果尚未保存");
+    }
+    bail!("MCP 服务返回了无效协议版本，授权结果尚未保存")
 }
 fn decode(reply: Value, notification: bool, id: u64) -> Result<Value> {
     if notification {
