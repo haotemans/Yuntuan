@@ -251,8 +251,8 @@ fn request_failure(e: &anyhow::Error) -> DecisionFailure {
     }
 }
 
-const DIRECT_PRUNE_CHAR_BUDGET: usize = 8_000;
-const DECISION_MAX_CHARS: usize = 16_000;
+const DIRECT_DECISION_MAX_CHARS: usize = 8_000;
+const PERIODIC_DECISION_MAX_CHARS: usize = 16_000;
 
 /// 完整决策一次：组上下文 → 调模型 → 校验（重试一次）→ 副作用 + DecisionMade 事件
 pub async fn decide(
@@ -308,9 +308,8 @@ pub async fn decide(
         .rev()
         .map(|m| compact_message(m, 160))
         .collect::<Vec<_>>());
-    // 先将可选背景资料渐进压缩至 8,000 字符目标，并与周期入口对齐 16,000 硬上限；
-    // 模型 tokenizer 的完整 8192-token 契约仍待接入。
-    prune_direct_context(&mut ctx, snapshot, DIRECT_PRUNE_CHAR_BUDGET);
+    // 先限制结构化 state 的字符数，渐进裁剪所有可选背景资料；模型 tokenizer 的完整 8192-token 契约仍待接入。
+    prune_direct_context(&mut ctx, snapshot, DIRECT_DECISION_MAX_CHARS);
     let user_prompt = ctx.to_string();
     let visible_ids = visible_message_ids(&ctx);
     let catalog = if let Some(registry) = skills {
@@ -333,7 +332,7 @@ pub async fn decide(
         llm,
         &sys_prompt,
         &user_prompt,
-        DECISION_MAX_CHARS,
+        DIRECT_DECISION_MAX_CHARS,
         None,
         mood.get(),
     )
@@ -511,7 +510,7 @@ pub async fn decide_periodic(
     refresh_meme_context(&mut ctx, &snapshot);
     // Auxiliary material may shrink; pending_messages may never be silently
     // popped. They are exactly the prefix whose coverage will be committed.
-    while ctx.to_string().chars().count() > DECISION_MAX_CHARS
+    while ctx.to_string().chars().count() > PERIODIC_DECISION_MAX_CHARS
         && crate::tools::discovery::shrink(&mut ctx["tool_capabilities"])
     {}
     for key in [
@@ -522,7 +521,7 @@ pub async fn decide_periodic(
         "working_context",
         "task_context",
     ] {
-        while ctx.to_string().chars().count() > DECISION_MAX_CHARS {
+        while ctx.to_string().chars().count() > PERIODIC_DECISION_MAX_CHARS {
             if ctx[key].as_array_mut().is_none_or(|a| a.pop().is_none()) {
                 break;
             }
@@ -531,7 +530,9 @@ pub async fn decide_periodic(
             }
         }
     }
-    while ctx.to_string().chars().count() > DECISION_MAX_CHARS && prune_optional_tail(&mut ctx) {}
+    while ctx.to_string().chars().count() > PERIODIC_DECISION_MAX_CHARS
+        && prune_optional_tail(&mut ctx)
+    {}
     let catalog = if let Some(registry) = skills {
         crate::capabilities::visible_skills(
             db_path,
@@ -556,7 +557,7 @@ pub async fn decide_periodic(
         llm,
         &system,
         &ctx.to_string(),
-        DECISION_MAX_CHARS,
+        PERIODIC_DECISION_MAX_CHARS,
         Some(&ids),
         mood.get(),
     )
@@ -1048,6 +1049,12 @@ fn prune_optional_tail(ctx: &mut Value) -> bool {
     if ctx["meme_library"]["usage"]["recent"]
         .as_array_mut()
         .is_some_and(|a| a.pop().is_some())
+    {
+        return true;
+    }
+    if ctx["scene"]["recent_speakers"]
+        .as_array_mut()
+        .is_some_and(|a| a.len() > 2 && a.pop().is_some())
     {
         return true;
     }

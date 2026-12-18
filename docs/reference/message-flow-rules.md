@@ -179,7 +179,7 @@ Decision.profile_updates → person_profile_facts（本人原话校验）
 | Q59 | 同 chat 按窗口创建顺序进入发送队列 | 部分实现；已有队列按入队顺序发送，独立窗口调度约束未完整落实 | [bot.rs](../../crates/core/src/bot.rs)、[reply_engine.rs](../../crates/core/src/reply_engine.rs) |
 | Q60 | 保留指定窗口消息并限制输入 | 完整窗口消息筛选和预算约束未实现 | [window.rs](../../crates/core/src/window.rs)、[decision.rs](../../crates/core/src/decision.rs) |
 | Q61 | 普通消息合入等待窗口，独立请求另开 | 部分实现；普通消息合入与后续窗口已有回归测试，独立请求仍需处理 | [window.rs](../../crates/core/src/window.rs) |
-| Q62 | Decision 字符预算与 tokenizer 硬上限 | 定向入口可选背景按 8,000 字符目标渐进压缩，与周期入口共享 16,000 字符硬上限；完整模板/schema 的 tokenizer 校验未实现 | [decision.rs](../../crates/core/src/decision.rs) |
+| Q62 | Decision 字符预算与 tokenizer 硬上限 | 已限制结构化 state 为 8,000 字符（定向入口渐进裁剪群画像、人物归纳与背景图片等可选资料后核验必要证据上限，周期入口上限 16,000 字符）；完整模板/schema 的 tokenizer 校验未实现 | [decision.rs](../../crates/core/src/decision.rs) |
 | Q63 | 高优先级窗口优先获取全局 LLM 槽 | 未实现；普通 Semaphore 不等于业务优先级调度 | [llm.rs](../../crates/core/src/llm.rs) |
 | Q64 | 每窗口至多一次可配置失败提示 | 未实现完整契约；现有失败回退或日志不能视为该能力 | [decision.rs](../../crates/core/src/decision.rs)、[bot.rs](../../crates/core/src/bot.rs) |
 | Q65 | 通过 MCP 接入专用 decide 服务 | 原工作记录中暂缓，继续使用 OpenAI 兼容路径 | [后端工作记录](../changes/backend-hardening-workbench.md) |
