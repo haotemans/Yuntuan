@@ -1683,3 +1683,129 @@ async fn bare_attention_retains_unanswered_same_author_input_without_replacing_t
         "已经实际回复过的上一条不重复认领"
     );
 }
+
+#[tokio::test]
+async fn directed_mention_prunes_group_profile_person_memory_and_images_instead_of_aborting() {
+    use serde_json::json;
+    let rig = Rig::new().await;
+    let bot_reply = rig
+        .message("self", "123", "（云团专属表情：吸奶茶）", Some(9000), None)
+        .await;
+    let anchor = rig
+        .message("p_a", "123", "别喝了", Some(9001), Some(9000))
+        .await;
+    let mut snapshot =
+        capture_reply_snapshot(&rig.path, &anchor, anchor.msg_id, &ContextCfg::default())
+            .await
+            .unwrap();
+    let long_block = "群聊长期背景与人物画像记录".repeat(80);
+    snapshot.group_profile = (0..8)
+        .map(|i| json!({"id": i, "summary": format!("群画像 {i}: {long_block}")}))
+        .collect();
+    snapshot.person_memory = (0..4)
+        .map(|i| json!({"id": i, "summary": format!("人物归纳 {i}: {long_block}")}))
+        .collect();
+    snapshot.participants = vec![json!({
+        "person_id": "p_a",
+        "nickname": "云建国",
+        "trust": 0.8,
+        "familiar": 0.9,
+        "profile": [{"field": "interests", "value": long_block}],
+        "portrait": [{"summary": long_block}],
+    })];
+    snapshot.visual_context = vec![
+        json!({
+            "source_msg_id": bot_reply.msg_id,
+            "image_index": 0,
+            "reference_kind": "quoted_message",
+            "representation": "text",
+            "observation": {"summary": "云团吸奶茶表情".repeat(30), "visible_text": ""},
+        }),
+        json!({
+            "source_msg_id": 9991,
+            "image_index": 0,
+            "reference_kind": "recent_context",
+            "representation": "text",
+            "observation": {"summary": long_block, "visible_text": long_block},
+        }),
+        json!({
+            "source_msg_id": 9992,
+            "image_index": 0,
+            "reference_kind": "recent_context",
+            "representation": "text",
+            "observation": {"summary": long_block, "visible_text": long_block},
+        }),
+    ];
+    snapshot.dialogue["group_recent_replies"] = json!([
+        {"msg_id": 8881, "text": long_block},
+        {"msg_id": 8882, "text": long_block},
+    ]);
+    snapshot.meme_usage["recent"] = json!([
+        {"msg_id": 7771, "sent": "（云团专属表情：吸奶茶）", "ts": 99},
+    ]);
+
+    let anchor_id = anchor.msg_id;
+    let quote_id = bot_reply.msg_id;
+    let app = axum::Router::new().route(
+        "/chat/completions",
+        axum::routing::post(move |axum::Json(body): axum::Json<Value>| async move {
+            let raw = body["messages"][1]["content"].as_str().unwrap();
+            assert!(
+                raw.chars().count() <= 8_000,
+                "expected pruned direct context <= 8000 chars, got {}",
+                raw.chars().count()
+            );
+            let ctx: Value = serde_json::from_str(raw).unwrap();
+            assert_eq!(ctx["context_pruned"], true);
+            assert!(ctx["sender"].get("profile").is_none());
+            assert!(ctx["sender"].get("portrait").is_none());
+            assert_eq!(ctx["anchor"]["msg_id"], anchor_id);
+            assert_eq!(ctx["quoted_messages"][0]["msg_id"], quote_id);
+            let out = json!({
+                "action": "reply",
+                "mood": "happy",
+                "mention": false,
+                "reply_len": "short",
+                "reply_mode": "answer",
+                "reason": "用户直接@云团互动，正常回应",
+                "assessment": {
+                    "audience": "bot",
+                    "intent": "banter",
+                    "continuity": "continuing",
+                    "confidence": "high",
+                    "benefit": "high",
+                    "novelty": "new",
+                    "evidence": "sufficient",
+                    "evidence_msg_ids": [anchor_id, quote_id]
+                }
+            });
+            axum::Json(json!({"choices":[{"message":{"content":out.to_string()},"finish_reason":"stop"}]}))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let path = rig.dir.join("providers.toml");
+    std::fs::write(
+        &path,
+        format!("[provider.mock]\nbase_url=\"http://{addr}\"\napi_key_env=\"\"\n[roles]\ndecision={{provider=\"mock\",model=\"mock\"}}\n"),
+    )
+    .unwrap();
+    let gateway = yuantuan_core::llm::LlmGateway::load(&path).unwrap();
+    let out = yuantuan_core::decision::decide(
+        &rig.path,
+        &gateway,
+        &yuantuan_core::event::EventBus::default(),
+        &yuantuan_core::state::MoodState::default(),
+        &anchor,
+        None,
+        &snapshot,
+    )
+    .await;
+    assert!(out.failure.is_none(), "unexpected failure: {:?}", out.failure);
+    assert!(!out.fallback);
+    assert_eq!(out.output.action.as_str(), "reply");
+    server.abort();
+}

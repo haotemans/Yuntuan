@@ -251,6 +251,9 @@ fn request_failure(e: &anyhow::Error) -> DecisionFailure {
     }
 }
 
+const DIRECT_DECISION_MAX_CHARS: usize = 8_000;
+const PERIODIC_DECISION_MAX_CHARS: usize = 16_000;
+
 /// 完整决策一次：组上下文 → 调模型 → 校验（重试一次）→ 副作用 + DecisionMade 事件
 pub async fn decide(
     db_path: &Path,
@@ -305,31 +308,8 @@ pub async fn decide(
         .rev()
         .map(|m| compact_message(m, 160))
         .collect::<Vec<_>>());
-    // 先限制结构化 state 的字符数；模型 tokenizer 的完整 8192-token 契约仍待接入。
-    while ctx.to_string().chars().count() > 8000
-        && crate::tools::discovery::shrink(&mut ctx["tool_capabilities"])
-    {}
-    for key in [
-        "historical_messages",
-        "recent_messages",
-        "window_messages",
-        "memory_hints",
-        "person_profile",
-        "active_tasks",
-        "person_context",
-        "relationships",
-        "meme_categories",
-        "working_context",
-        "task_context",
-    ] {
-        while ctx.to_string().chars().count() > 8000 {
-            if ctx[key].as_array_mut().is_none_or(|a| a.pop().is_none()) {
-                break;
-            }
-            ctx["context_pruned"] = json!(true);
-            refresh_meme_context(&mut ctx, snapshot);
-        }
-    }
+    // 先限制结构化 state 的字符数，渐进裁剪所有可选背景资料；模型 tokenizer 的完整 8192-token 契约仍待接入。
+    prune_direct_context(&mut ctx, snapshot, DIRECT_DECISION_MAX_CHARS);
     let user_prompt = ctx.to_string();
     let visible_ids = visible_message_ids(&ctx);
     let catalog = if let Some(registry) = skills {
@@ -348,7 +328,15 @@ pub async fn decide(
     };
     let sys_prompt = build_system_prompt(&catalog);
 
-    let response = request_decision(llm, &sys_prompt, &user_prompt, 8000, None, mood.get()).await;
+    let response = request_decision(
+        llm,
+        &sys_prompt,
+        &user_prompt,
+        DIRECT_DECISION_MAX_CHARS,
+        None,
+        mood.get(),
+    )
+    .await;
     finish_decision(
         db_path,
         bus,
@@ -522,7 +510,7 @@ pub async fn decide_periodic(
     refresh_meme_context(&mut ctx, &snapshot);
     // Auxiliary material may shrink; pending_messages may never be silently
     // popped. They are exactly the prefix whose coverage will be committed.
-    while ctx.to_string().chars().count() > 16_000
+    while ctx.to_string().chars().count() > PERIODIC_DECISION_MAX_CHARS
         && crate::tools::discovery::shrink(&mut ctx["tool_capabilities"])
     {}
     for key in [
@@ -533,13 +521,18 @@ pub async fn decide_periodic(
         "working_context",
         "task_context",
     ] {
-        while ctx.to_string().chars().count() > 16_000 {
+        while ctx.to_string().chars().count() > PERIODIC_DECISION_MAX_CHARS {
             if ctx[key].as_array_mut().is_none_or(|a| a.pop().is_none()) {
                 break;
             }
-            refresh_meme_context(&mut ctx, &snapshot);
+            if key == "meme_categories" {
+                refresh_meme_context(&mut ctx, &snapshot);
+            }
         }
     }
+    while ctx.to_string().chars().count() > PERIODIC_DECISION_MAX_CHARS
+        && prune_optional_tail(&mut ctx)
+    {}
     let catalog = if let Some(registry) = skills {
         crate::capabilities::visible_skills(
             db_path,
@@ -564,7 +557,7 @@ pub async fn decide_periodic(
         llm,
         &system,
         &ctx.to_string(),
-        16_000,
+        PERIODIC_DECISION_MAX_CHARS,
         Some(&ids),
         mood.get(),
     )
@@ -989,6 +982,117 @@ fn fallback_output() -> DecisionOutput {
     }
 }
 
+fn prune_direct_context(
+    ctx: &mut Value,
+    snapshot: &crate::context_builder::ReplySnapshot,
+    budget: usize,
+) {
+    while ctx.to_string().chars().count() > budget
+        && crate::tools::discovery::shrink(&mut ctx["tool_capabilities"])
+    {
+        ctx["context_pruned"] = json!(true);
+    }
+    for key in [
+        "historical_messages",
+        "recent_messages",
+        "window_messages",
+        "memory_hints",
+        "person_profile",
+        "active_tasks",
+        "person_context",
+        "relationships",
+        "meme_categories",
+        "working_context",
+        "task_context",
+    ] {
+        while ctx.to_string().chars().count() > budget {
+            if ctx[key].as_array_mut().is_none_or(|a| a.pop().is_none()) {
+                break;
+            }
+            ctx["context_pruned"] = json!(true);
+            if key == "meme_categories" {
+                refresh_meme_context(ctx, snapshot);
+            }
+        }
+    }
+    while ctx.to_string().chars().count() > budget && prune_optional_tail(ctx) {
+        ctx["context_pruned"] = json!(true);
+    }
+}
+
+fn prune_optional_tail(ctx: &mut Value) -> bool {
+    if let Some(images) = ctx["images"].as_array_mut() {
+        if let Some(pos) = images
+            .iter()
+            .rposition(|img| img["reference_kind"].as_str() == Some("recent_context"))
+        {
+            images.remove(pos);
+            return true;
+        }
+    }
+    for (outer, inner) in [
+        ("dialogue", "group_recent_replies"),
+        ("dialogue", "pending_requests"),
+    ] {
+        if ctx[outer][inner]
+            .as_array_mut()
+            .is_some_and(|a| a.pop().is_some())
+        {
+            return true;
+        }
+    }
+    for key in ["group_profile", "person_memory"] {
+        if ctx[key].as_array_mut().is_some_and(|a| a.pop().is_some()) {
+            return true;
+        }
+    }
+    if ctx["meme_library"]["usage"]["recent"]
+        .as_array_mut()
+        .is_some_and(|a| a.pop().is_some())
+    {
+        return true;
+    }
+    if ctx["scene"]["recent_speakers"]
+        .as_array_mut()
+        .is_some_and(|a| a.len() > 2 && a.pop().is_some())
+    {
+        return true;
+    }
+    if ctx["execution_results"]
+        .as_array_mut()
+        .is_some_and(|a| a.len() > 1 && a.pop().is_some())
+    {
+        return true;
+    }
+    if let Some(images) = ctx["images"].as_array_mut() {
+        if images.len() > 1 {
+            images.pop();
+            return true;
+        }
+        if let Some(first) = images.first_mut() {
+            if let Some(summary) = first["observation"]["summary"].as_str().map(str::to_owned) {
+                if summary.chars().count() > 161 {
+                    first["observation"]["summary"] = json!(truncate_chars(&summary, 160));
+                    return true;
+                }
+            }
+            if let Some(text) = first["observation"]["visible_text"]
+                .as_str()
+                .map(str::to_owned)
+            {
+                if text.chars().count() > 121 {
+                    first["observation"]["visible_text"] = json!(truncate_chars(&text, 120));
+                    return true;
+                }
+            }
+        }
+        if images.pop().is_some() {
+            return true;
+        }
+    }
+    false
+}
+
 fn refresh_meme_context(ctx: &mut Value, snapshot: &crate::context_builder::ReplySnapshot) {
     let categories = ctx["meme_categories"]
         .as_array()
@@ -1353,7 +1457,14 @@ fn build_context(
         .participants
         .iter()
         .find(|p| p["person_id"].as_str() == Some(msg.sender_pid.as_str()))
-        .cloned()
+        .map(|p| {
+            json!({
+                "person_id": p["person_id"],
+                "nickname": p["nickname"],
+                "trust": p["trust"],
+                "familiar": p["familiar"],
+            })
+        })
         .unwrap_or_else(|| json!({"person_id":msg.sender_pid,"nickname":snapshot.anchor.nickname}));
     json!({
         "bot_identity":snapshot.bot_identity,"addressing":snapshot.addressing,
