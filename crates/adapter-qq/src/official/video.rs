@@ -10,8 +10,7 @@ use sha1::Sha1;
 use std::time::Duration;
 use tokio::{fs::File, io::{AsyncReadExt, AsyncSeekExt}};
 
-const CHUNK_THRESHOLD: usize = 5 * 1024 * 1024;
-const MAX_VIDEO: usize = 100 * 1024 * 1024;
+use yuantuan_plugin_api::platform::qq::{MAX_VIDEO_BYTES as MAX_VIDEO, VIDEO_CHUNK_THRESHOLD as CHUNK_THRESHOLD};
 // Exact prefix length used by the QQ SDK for md5_10m.
 const PREFIX_LEN: usize = 10_002_432;
 

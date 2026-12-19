@@ -175,6 +175,13 @@ impl Gate {
         Ok(out)
     }
 }
+fn require_channel(ctx: &ToolCtx, required: &[platform::Capability]) -> Result<()> {
+    if !platform::supports_all(&ctx.chat_id, required) {
+        return Err(ToolError::new(ToolErrorKind::Unavailable, "当前渠道不支持该插件所需的能力").into());
+    }
+    Ok(())
+}
+
 struct HostedTool {
     inner: Arc<dyn Tool>,
     owner: &'static str,
@@ -183,6 +190,9 @@ struct HostedTool {
 }
 #[async_trait]
 impl Tool for HostedTool {
+    fn required_capabilities(&self) -> &'static [platform::Capability] {
+        self.inner.required_capabilities()
+    }
     fn owner(&self) -> Option<&'static str> { Some(self.owner) }
     fn category(&self) -> PluginCategory { self.category }
     fn name(&self) -> &'static str {
@@ -202,6 +212,7 @@ impl Tool for HostedTool {
                 .allowed_chats
                 .as_ref()
                 .is_none_or(|a| a.contains(&ctx.chat_id))
+            && platform::supports_all(&ctx.chat_id, self.required_capabilities())
             && self.inner.available_in_chat(ctx)
     }
     fn policy(&self) -> yuantuan_plugin_api::ToolPolicy {
@@ -217,6 +228,7 @@ impl Tool for HostedTool {
         self.inner.artifact_retention()
     }
     async fn call(&self, ctx: &ToolCtx, args: Value) -> Result<ToolOutput> {
+        require_channel(ctx, self.required_capabilities())?;
         let result = self
             .gate
             .invoke(&ctx.chat_id, self.inner.call(ctx, args))
@@ -235,6 +247,9 @@ struct HostedSkill {
 }
 #[async_trait]
 impl Skill for HostedSkill {
+    fn required_capabilities(&self) -> &'static [platform::Capability] {
+        self.inner.required_capabilities()
+    }
     fn is_information_lookup(&self) -> bool {
         self.inner.is_information_lookup()
     }
@@ -246,17 +261,11 @@ impl Skill for HostedSkill {
                 .allowed_chats
                 .as_ref()
                 .is_none_or(|allowed| allowed.iter().any(|chat| chat == chat_id))
+            && platform::supports_all(chat_id, self.required_capabilities())
             && self.inner.available_in_chat(chat_id)
     }
     fn match_message(&self, ctx: &ToolCtx, text: &str) -> Option<Value> {
-        if !self.gate.active.load(Ordering::Acquire)
-            || self
-                .gate
-                .policy
-                .allowed_chats
-                .as_ref()
-                .is_some_and(|allowed| !allowed.contains(&ctx.chat_id))
-        {
+        if !self.available_in_chat(&ctx.chat_id) {
             return None;
         }
         self.inner.match_message(ctx, text)
@@ -277,6 +286,7 @@ impl Skill for HostedSkill {
         self.inner.artifact_retention()
     }
     async fn invoke(&self, ctx: &ToolCtx, slots: Value) -> Result<ToolOutput> {
+        require_channel(ctx, self.required_capabilities())?;
         let result = self
             .gate
             .invoke(&ctx.chat_id, self.inner.invoke(ctx, slots))
@@ -352,6 +362,9 @@ impl HostServices for Services {
             )
             .into());
         }
+        if ctx.inferred_platform() != protocol || protocol == "unknown" {
+            return Err(ToolError::new(ToolErrorKind::PermissionDenied, "禁止跨渠道调用协议服务").into());
+        }
         let gateway = self.services.protocol(protocol).ok_or_else(|| {
             ToolError::new(
                 ToolErrorKind::Unavailable,
@@ -399,9 +412,13 @@ impl HostServices for Services {
         if (self.id != "moderator" && self.id != "qq") || !self.uses_group_moderation {
             bail!("此插件不能管理好友或入群申请");
         }
-        self.services
-            .get::<dyn GroupModeration>()
-            .context("QQ申请审核服务未启用")?
+        let provider = if matches!(&action, MembershipAction::AutoPending)
+            && ctx.chat_id.is_empty() && ctx.sender_pid == "self" {
+            self.services.unique_provider::<dyn GroupModeration>()
+        } else {
+            self.services.get_for::<dyn GroupModeration>(ctx)
+        };
+        provider.context("当前渠道未启用申请审核服务")?
             .membership(
                 ctx,
                 action,
@@ -423,7 +440,7 @@ impl HostServices for Services {
             bail!("会话不在插件范围内");
         }
         self.services
-            .get::<dyn GroupModeration>()
+            .get_for::<dyn GroupModeration>(ctx)
             .context("插件未声明群管理能力或 QQ 适配器未启用")?
             .execute(ctx, action)
             .await
@@ -651,10 +668,10 @@ impl PluginManager {
     ) -> Result<Arc<Self>> {
         let mut services = ServiceRegistry::new();
         if let Some(m) = moderation {
-            services.register::<dyn GroupModeration>(m);
+            services.register_for::<dyn GroupModeration>(platform::qq::ONEBOT.id, m);
         }
         if let Some(q) = qzone {
-            services.register::<dyn QzoneService>(q);
+            services.register_for::<dyn QzoneService>(platform::qq::ONEBOT.id, q);
         }
         Self::load_with_registry(plugins, data_root, source_root, tools, skills, llm, services)
             .await

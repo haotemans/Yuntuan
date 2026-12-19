@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use yuantuan_plugin_api::*;
 
-const ONEBOT: &str = "onebot";
-const QQ_OFFICIAL: &str = "qq_official";
+const ONEBOT: &str = platform::qq::ONEBOT.id;
+const QQ_OFFICIAL: &str = platform::qq::OFFICIAL.id;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Op {
@@ -212,6 +212,8 @@ fn user_id_arg(args: &Value, ctx: &ToolCtx, required: bool) -> Result<u64> {
 impl Handler {
     async fn execute(&self, ctx: &ToolCtx, args: Value) -> Result<ToolOutput> {
         let platform = ctx.inferred_platform();
+        ensure!(matches!(platform, ONEBOT | QQ_OFFICIAL),
+            ToolError::new(ToolErrorKind::Unavailable, "当前渠道不是 QQ 通道"));
         match self.op {
             Op::ChannelStatus => {
                 if platform == QQ_OFFICIAL {
@@ -496,12 +498,14 @@ impl Tool for Handler {
 #[async_trait]
 impl Skill for Handler {
     fn available_in_chat(&self, chat_id: &str) -> bool {
-        if chat_id.starts_with("qq-official_") {
+        let Some(channel) = platform::channel(chat_id) else { return false };
+        if channel.id == QQ_OFFICIAL {
             return matches!(self.op, Op::ChannelStatus)
                 || (matches!(self.op, Op::GroupInfo)
                     && self.settings.allow_group_queries
                     && chat_id.starts_with("qq-official_group_"));
         }
+        if channel.id != ONEBOT { return false; }
         match self.op {
             Op::ChannelStatus => true,
             Op::GroupInfo | Op::MemberInfo | Op::UserInfo | Op::EssenceList => {

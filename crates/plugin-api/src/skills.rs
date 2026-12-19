@@ -34,6 +34,7 @@ pub struct SkillDef {
 /// 与 Tool 一样是 Send + Sync，Registry 在 tokio 多任务间共享。
 #[async_trait]
 pub trait Skill: Send + Sync {
+    fn required_capabilities(&self) -> &'static [crate::platform::Capability] { &[] }
     /// 返回 Skill 元数据
     fn def(&self) -> SkillDef;
 

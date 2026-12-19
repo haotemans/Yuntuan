@@ -32,7 +32,7 @@ pub(super) async fn execute(
     );
     let service = host
         .services
-        .get::<dyn QzoneService>()
+        .get_for::<dyn QzoneService>(ctx)
         .ok_or_else(|| ToolError::new(ToolErrorKind::Unavailable, "QQ空间适配器未启用"))?;
     if let QzoneAction::Publish { post, account_qq } = &mut action {
         post.validate()

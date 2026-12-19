@@ -37,6 +37,18 @@ Tool / Skill 名必须以 `<plugin_id>.` 开头，例如 `anysearch.search`、`n
 
 工具只返回 `ToolOutput`，由云团统一处理消息发送。Tool / Skill 的 `artifact_retention()` 默认返回 `Keep`；临时下载插件可声明 `DeleteAfterSend`，宿主收到含 message_id 的成功回执后清理单个插件附件。失败、重试、取消及仅下载未发送时均保留；普通图片素材仍默认保留。参数 JSON Schema 用于描述能力；插件仍需在 `call` 中校验实际参数。Skill 默认实现适用于确定性模板输出，需要模型的 Skill 应调用宿主 chat；模型不可用时应报错，不能拿提示词模板当业务结果。
 
+## 声明渠道需求
+
+默认情况下，文本工具和技能可在各渠道使用，现有账号和会话权限仍生效。业务插件通过 `ToolOutput` 返回正文和附件，由宿主选择原会话的发送通道。对于必须返回图片的能力，在 Tool 与 Skill 的实现中各声明一次需求。
+
+```rust
+fn required_capabilities(&self) -> &'static [yuantuan_plugin_api::platform::Capability] {
+    &[yuantuan_plugin_api::platform::Capability::Image]
+}
+```
+
+只声明不可缺少的能力。撤回原消息、合并转发等可选操作通过 `DeliveryPolicy` 表达。只有需要平台原生功能的插件才调用对应协议，不能用其他通道账号代发。新增渠道实现 [ChannelPlugin](../crates/core/src/platform.rs)，在应用装配时注册。示例见 [QQ 渠道插件](../crates/adapter-qq/src/channels.rs)。
+
 ## 宿主服务
 
 通过 `PluginContext.host` 获取：

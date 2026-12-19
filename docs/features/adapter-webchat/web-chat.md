@@ -2,6 +2,8 @@
 
 [Web 聊天渠道索引](README.md) · [独立记忆空间](../core/memory-spaces.md) · [QQ 接入](../adapter-qq/qq.md)
 
+Web 聊天也通过核心的 `ChannelPlugin` 接入，声明图片和视频能力。登录校验与媒体存储仍由 Web 适配器负责，QQ 群管及空间技能不会出现在 Web 会话中。
+
 ## 当前契约
 
 `yuantuan-adapter-webchat` 是与 OneBot、QQ 官方机器人并列的第三个渠道适配器，核心层只看到 `web-chat_private_<session>` 这种带前缀的 `chat_id` 与 `web-chat_user_admin` 人物标识，不含任何 QQ 标识。渠道标识 `web_chat`、前缀 `web-chat_` 与会话 ID 工具都由本适配器持有，`WebChat::new` 向核心渠道注册表登记前缀；核心层不内置任何渠道常量。渠道不实现判断、记忆或分泡逻辑：用户发言落 `messages` 并发布 `MessageReceived`，机器人回复仍由[回复引擎](../core/replies.md)分泡后经本渠道的发送出口返回。

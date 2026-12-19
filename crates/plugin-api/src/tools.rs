@@ -27,18 +27,9 @@ pub struct ToolCtx {
 }
 
 impl ToolCtx {
-    /// Resolve adapter-registered prefixes; only numeric legacy QQ sessions and
-    /// legacy official IDs have compatibility fallbacks. Unknown is not OneBot.
+    /// All plugin entry points resolve the same channel, including legacy private chats.
     pub fn inferred_platform(&self) -> &'static str {
-        if let Some(platform) = crate::platform::chat_platform(&self.chat_id) {
-            platform
-        } else if self.chat_id.starts_with("qq-official_") {
-            "qq_official"
-        } else if !self.chat_id.is_empty() && self.chat_id.bytes().all(|b| b.is_ascii_digit()) {
-            "onebot"
-        } else {
-            "unknown"
-        }
+        crate::platform::channel(&self.chat_id).map_or("unknown", |spec| spec.id)
     }
 }
 
@@ -54,6 +45,8 @@ mod context_tests {
         assert_eq!(context("future-chat_room").inferred_platform(), "unknown");
         assert_eq!(context("").inferred_platform(), "unknown");
         assert_eq!(context("42").inferred_platform(), "onebot");
+        assert_eq!(context("dm_42").inferred_platform(), "onebot");
+        assert_eq!(context("dm_42_fake").inferred_platform(), "unknown");
         assert_eq!(context("qq-official_private_123_openid").inferred_platform(), "qq_official");
     }
     #[test]
@@ -82,6 +75,9 @@ pub struct ToolOutput {
 /// send + sync 是因为 Registry 在 tokio 多任务间共享。
 #[async_trait]
 pub trait Tool: Send + Sync {
+    /// Only declare features essential to producing the result. Optional delivery
+    /// preferences (e.g. forward or recall) belong to DeliveryPolicy.
+    fn required_capabilities(&self) -> &'static [crate::platform::Capability] { &[] }
     fn category(&self) -> crate::PluginCategory { crate::PluginCategory::Core }
     fn owner(&self) -> Option<&'static str> { None }
     /// 工具名（稳定 ID，Registry 用这个名字索引；命令与 Agent 都用同一份）

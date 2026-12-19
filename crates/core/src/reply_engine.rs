@@ -1000,8 +1000,10 @@ async fn process_plugin_result(
             return;
         }
     }
-    let platform = crate::platform::chat_platform(&job.chat_id);
-    if platform.is_none() && policy.recall_source && !artifacts.is_empty() && job.chat_type == ChatType::Group {
+    use crate::platform::{channel, Capability};
+    let channel = channel(&job.chat_id);
+    let supports = |feature| channel.is_some_and(|c| c.supports(feature));
+    if supports(Capability::RecallSource) && policy.recall_source && !artifacts.is_empty() && job.chat_type == ChatType::Group {
         if let Err(error) = recall_source(eng, job).await {
             warn!(chat_id=%job.chat_id, %error, "原分享消息撤回失败，继续发送下载结果");
             eng.bus.publish(Event::BubbleSent(BubbleSentPayload {
@@ -1014,7 +1016,7 @@ async fn process_plugin_result(
         }
     }
     if !artifacts.is_empty()
-        && platform.is_none()
+        && supports(Capability::Forward)
         && policy
             .forward_threshold
             .is_some_and(|n| artifacts.len() >= n.max(1))
@@ -1091,7 +1093,7 @@ async fn process_plugin_result(
         [path] => media_kind(path).ok(),
         _ => None,
     };
-    if let Some(kind) = single.filter(|k| *k == "image" || platform == Some("qq_official")) {
+    if let Some(kind) = single.filter(|k| *k == "image" || supports(Capability::VideoCaption)) {
         let delivery = process_media_caption(
             eng,
             job,
@@ -1117,7 +1119,7 @@ async fn process_plugin_result(
                 }],
             )
             .await;
-        } else if delivery == MediaDelivery::Unconfirmed && platform.is_none() {
+        } else if delivery == MediaDelivery::Unconfirmed && channel.is_none_or(|c| c.prefix.is_empty()) {
             process_bubbles(
                 eng,
                 job,
@@ -1299,7 +1301,7 @@ async fn process_media_caption_with_file(
             if crate::platform::chat_platform(&job.chat_id).is_some() && !confirmed {
                 eng.bus.publish(Event::BubbleSent(BubbleSentPayload {
                     chat_id:job.chat_id.clone(),bubble_index:0,total:1,ok:false,
-                    note:Some("QQ 官方媒体未返回消息回执，送达待确认，保留文件且不自动重发".into()),
+                    note:Some("当前渠道未返回媒体消息回执，送达待确认，保留文件且不自动重发".into()),
                 }));
                 return MediaDelivery::Unconfirmed;
             }
@@ -1613,7 +1615,7 @@ async fn insert_self_message_with_image(
             VALUES(?1,?2,'self','云团',?3,'[]',0,?4,?5,?6,
             (SELECT msg_id FROM messages WHERE msg_id=?7 AND chat_id=?1 AND chat_type=?2 AND sender_pid!='self')) RETURNING msg_id")
             .bind(&job.chat_id).bind(kind).bind(text).bind(has_image as i64).bind(now).bind(external_msg_id).bind(job.anchor_msg_id).fetch_one(&mut *tx).await?;
-        if let Some(data) = receipt.filter(|_| crate::platform::chat_platform(&job.chat_id) == Some("qq_official")) {
+        if let Some(data) = receipt.filter(|_| crate::platform::supports(&job.chat_id, crate::platform::Capability::IndexedQuotes)) {
             if let Some(key) = data["platform_message_id"].as_str().filter(|s| !s.is_empty() && s.len() <= 512) {
                 sqlx::query("INSERT INTO platform_quote_keys(msg_id,message_key,msg_idx) VALUES(?,?,?)")
                     .bind(id).bind(key).bind(data["platform_ref_idx"].as_str())
@@ -1877,7 +1879,8 @@ pub(crate) fn route_conversation(
         "private" => ChatType::Private,
         other => return Err(anyhow!("未知 chat_type: {other}")),
     };
-    if crate::platform::chat_platform(chat_id).is_some() {
+    let channel = crate::platform::channel(chat_id).context("无法识别消息所属渠道")?;
+    if !channel.prefix.is_empty() {
         return Ok((chat_type, 0, None));
     }
     let sender_qq = actor
@@ -1901,6 +1904,12 @@ pub(crate) fn route_conversation(
 mod tests {
     use super::*;
     use sqlx::Row;
+
+    #[test]
+    fn unknown_private_chat_cannot_reuse_a_numeric_sender_as_a_route() {
+        assert!(route_conversation("private", "unregistered_42", "p_42").is_err());
+        assert_eq!(route_conversation("private", "dm_42", "p_42").unwrap().1, 42);
+    }
 
     #[tokio::test]
     async fn mixed_reply_keeps_text_and_one_meme_even_when_bubbles_are_merged() {

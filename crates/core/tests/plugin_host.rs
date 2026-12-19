@@ -901,6 +901,69 @@ async fn skill_catalog_tracks_chat_scope_and_plugin_lifecycle() {
 }
 
 #[tokio::test]
+async fn media_requirements_apply_to_discovery_matching_and_direct_calls() {
+    use yuantuan_plugin_api::platform::{register_channel, Capability, ChannelSpec};
+    struct MediaPlugin;
+    struct Media;
+
+    #[async_trait]
+    impl Tool for Media {
+        fn name(&self) -> &'static str { "media.picture" }
+        fn description(&self) -> &'static str { "image" }
+        fn required_capabilities(&self) -> &'static [Capability] { &[Capability::Image] }
+        fn parameters_schema(&self) -> Value { json!({"type":"object"}) }
+        async fn call(&self, _: &ToolCtx, _: Value) -> Result<ToolOutput> {
+            panic!("unsupported channel must never start the tool")
+        }
+    }
+
+    #[async_trait]
+    impl Skill for Media {
+        fn required_capabilities(&self) -> &'static [Capability] { &[Capability::Image] }
+        fn def(&self) -> SkillDef {
+            SkillDef { name:"media.picture", description:"image", prompt_template:String::new(),
+                tools: vec!["media.picture"], role_hint:None }
+        }
+        fn match_message(&self, _: &ToolCtx, _: &str) -> Option<Value> { Some(json!({})) }
+        async fn invoke(&self, _: &ToolCtx, _: Value) -> Result<ToolOutput> {
+            panic!("unsupported channel must never start the skill")
+        }
+    }
+
+    #[async_trait]
+    impl Plugin for MediaPlugin {
+        fn metadata(&self) -> PluginMeta {
+            PluginMeta { id:"media", name:"media", version:"1", description:"test", api_version:API_VERSION }
+        }
+        async fn start(&self, _: PluginContext, _: Value) -> Result<Capabilities> {
+            Ok(Capabilities { tools:vec![Arc::new(Media)], skills:vec![Arc::new(Media)] })
+        }
+    }
+
+    register_channel(ChannelSpec { id:"text-only", prefix:"text-only_", capabilities:&[] });
+    let fixture = Fixture::new();
+    fixture.settings("media", enabled());
+    let tools = Registry::new();
+    let skills = SkillRegistry::new();
+    let manager = fixture.load(vec![Arc::new(MediaPlugin)], tools.clone(), skills.clone()).await;
+    let tool = tools.get("media.picture").unwrap();
+    let skill = skills.get("media.picture").unwrap();
+    for chat in ["42", "dm_42", "qq-official_group_123_room", "qq-official_private_123_member", "text-only_1"] {
+        let ctx = ToolCtx { task_id: None, chat_id: chat.into(), chat_type:"private".into(),
+            sender_pid:"p_1".into(), locale:None };
+        let enabled = chat != "text-only_1";
+        assert_eq!(tool.available_in_chat(&ctx), enabled);
+        assert_eq!(!skills.describe_for_chat(chat).is_empty(), enabled);
+        assert_eq!(skill.match_message(&ctx, "picture").is_some(), enabled);
+        if !enabled {
+            assert!(tool.call(&ctx, json!({})).await.is_err());
+            assert!(skill.invoke(&ctx, json!({})).await.is_err());
+        }
+    }
+    manager.shutdown().await;
+}
+
+#[tokio::test]
 async fn membership_service_is_restricted_to_declared_moderator_and_receives_applied_scope() {
     struct Service(AtomicUsize);
     #[async_trait]
@@ -1097,7 +1160,7 @@ async fn protocol_gateway_routes_actions_and_enforces_chat_scope() {
     f.settings(
         "proto",
         PluginSettings {
-            allowed_chats: Some(vec!["42".into()]),
+            allowed_chats: Some(vec!["42".into(), "qq-official_group_123_room".into()]),
             ..enabled()
         },
     );
@@ -1128,6 +1191,13 @@ async fn protocol_gateway_routes_actions_and_enforces_chat_scope() {
     let out = tool.call(&ok_ctx, json!({"x": 1})).await.unwrap();
     assert_eq!(out.data["action"], "get_login_info");
     assert_eq!(gw.0.load(Ordering::Relaxed), 1);
+
+    let cross_channel = ToolCtx {
+        chat_id: "qq-official_group_123_room".into(),
+        ..ok_ctx.clone()
+    };
+    assert!(tool.call(&cross_channel, json!({})).await.is_err());
+    assert_eq!(gw.0.load(Ordering::Relaxed), 1, "a chat allow-list cannot grant cross-channel access");
 
     let denied_ctx = ToolCtx {
         chat_id: "99".into(),

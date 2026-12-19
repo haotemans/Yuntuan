@@ -289,6 +289,9 @@ impl Handler {
 }
 #[async_trait]
 impl Tool for Handler {
+    fn required_capabilities(&self) -> &'static [yuantuan_plugin_api::platform::Capability] {
+        &[yuantuan_plugin_api::platform::Capability::GroupModeration]
+    }
     fn name(&self) -> &'static str {
         self.name()
     }
@@ -317,8 +320,11 @@ impl Tool for Handler {
 }
 #[async_trait]
 impl Skill for Handler {
+    fn required_capabilities(&self) -> &'static [yuantuan_plugin_api::platform::Capability] {
+        &[yuantuan_plugin_api::platform::Capability::GroupModeration]
+    }
     fn available_in_chat(&self, chat_id: &str) -> bool {
-        !chat_id.starts_with("qq-official_")
+        yuantuan_plugin_api::platform::channel(chat_id).is_some_and(|channel| channel == yuantuan_plugin_api::platform::qq::ONEBOT)
     }
 
     fn def(&self) -> SkillDef {

@@ -458,6 +458,10 @@ fn build_image_request(
 
 #[async_trait]
 impl Tool for Generator {
+    fn required_capabilities(&self) -> &'static [yuantuan_plugin_api::platform::Capability] {
+        use yuantuan_plugin_api::platform::Capability::*;
+        &[Image]
+    }
     fn name(&self) -> &'static str {
         "nai-image.generate"
     }
@@ -498,6 +502,10 @@ impl Tool for Generator {
 
 #[async_trait]
 impl Skill for Generator {
+    fn required_capabilities(&self) -> &'static [yuantuan_plugin_api::platform::Capability] {
+        use yuantuan_plugin_api::platform::Capability::*;
+        &[Image]
+    }
     fn commands(&self) -> &'static [&'static str] {
         &["/image", "/画"]
     }

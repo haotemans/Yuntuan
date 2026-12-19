@@ -165,7 +165,7 @@ async fn quoted(
     before: i64,
 ) -> Result<Option<ContextMessage>> {
     let columns = MESSAGE_COLUMNS.replacen("msg_id,", "MIN(msg_id) AS msg_id,", 1);
-    let source = if crate::platform::chat_platform(chat) == Some("qq_official") {
+    let source = if crate::platform::supports(chat, crate::platform::Capability::IndexedQuotes) {
         "msg_id=?3 AND EXISTS(SELECT 1 FROM platform_quote_keys q WHERE q.msg_id=messages.msg_id)"
     } else {
         "external_msg_id=?3"
@@ -529,7 +529,7 @@ pub async fn capture_reply_snapshot(
         "basis":if anchor.chat_type=="private" {"private"} else if only_bot {"protocol_bot_mention"} else {"context"},
         "quoted_author_person_id":quotes.first().map(|q|q.person_id.as_str()),
         "quoted_message_id":quotes.first().map(|q|q.msg_id)});
-    if crate::platform::chat_platform(&anchor.chat_id) == Some("qq_official") && quotes.is_empty() {
+    if crate::platform::supports(&anchor.chat_id, crate::platform::Capability::IndexedQuotes) && quotes.is_empty() {
         let preview: Option<String> = sqlx::query_scalar("SELECT q.quote_preview FROM platform_quote_keys q
             JOIN messages m USING(msg_id) WHERE q.msg_id=? AND m.chat_id=? AND m.chat_type=? AND q.quote_preview IS NOT NULL")
             .bind(anchor.msg_id).bind(&anchor.chat_id).bind(&anchor.chat_type).fetch_optional(&mut *tx).await?;

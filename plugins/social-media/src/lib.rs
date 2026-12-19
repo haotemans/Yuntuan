@@ -249,6 +249,10 @@ impl Downloader {
 }
 #[async_trait]
 impl Tool for Downloader {
+    fn required_capabilities(&self) -> &'static [yuantuan_plugin_api::platform::Capability] {
+        use yuantuan_plugin_api::platform::Capability::*;
+        &[Image, Video]
+    }
     fn name(&self) -> &'static str {
         "social-media.download"
     }
@@ -271,6 +275,10 @@ impl Tool for Downloader {
 }
 #[async_trait]
 impl Skill for Downloader {
+    fn required_capabilities(&self) -> &'static [yuantuan_plugin_api::platform::Capability] {
+        use yuantuan_plugin_api::platform::Capability::*;
+        &[Image, Video]
+    }
     fn match_message(&self, ctx: &ToolCtx, text: &str) -> Option<Value> {
         if !self.auto_parse || ctx.chat_type != "group" || text.len() > 8192 {
             return None;

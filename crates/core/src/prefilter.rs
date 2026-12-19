@@ -87,9 +87,9 @@ pub enum Verdict {
     Drop(&'static str),
 }
 
-pub(crate) async fn official_reply_to_self(path: &Path, msg: &MessageReceivedPayload) -> bool {
+pub(crate) async fn indexed_reply_to_self(path: &Path, msg: &MessageReceivedPayload) -> bool {
     let Some(id) = msg.reply_to else { return false };
-    if crate::platform::chat_platform(&msg.chat_id) != Some("qq_official") {
+    if !crate::platform::supports(&msg.chat_id, crate::platform::Capability::IndexedQuotes) {
         return false;
     }
     let Ok(mut c) = crate::db::connect(path).await else { return false };
@@ -121,8 +121,8 @@ pub async fn check(
     }
     // R4：回复/引用我的消息 必放行
     if let Some(rt) = msg.reply_to {
-        let to_self = if crate::platform::chat_platform(&msg.chat_id) == Some("qq_official") {
-            official_reply_to_self(db_path, msg).await
+        let to_self = if crate::platform::supports(&msg.chat_id, crate::platform::Capability::IndexedQuotes) {
+            indexed_reply_to_self(db_path, msg).await
         } else {
             self_ids.contains(rt)
         };

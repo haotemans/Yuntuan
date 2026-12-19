@@ -44,6 +44,7 @@
       "status": "已接入（需真实 QQ 验收）",
       "doc": "docs/features/adapter-qq/qq.md",
       "source": [
+        "crates/adapter-qq/src/channels.rs",
         "crates/adapter-qq/src/client.rs",
         "crates/adapter-qq/src/delivery.rs",
         "crates/adapter-qq/src/ingest.rs",
@@ -59,6 +60,7 @@
         "webui-frontend/src/views/Platform.vue"
       ],
       "tests": [
+        "crates/core/src/platform.rs",
         "crates/adapter-qq/tests/ingest.rs",
         "crates/adapter-qq/tests/reply.rs",
         "crates/adapter-qq/tests/delayed_delivery.rs",
@@ -246,6 +248,7 @@
         "crates/plugin-api/src/skills.rs",
         "crates/plugin-api/src/tools.rs",
         "crates/plugin-api/src/platform.rs",
+        "crates/plugin-api/src/platform/qq.rs",
         "crates/webui/src/plugins_api.rs",
         "webui-frontend/src/views/Plugins.vue",
         "crates/plugin-api/src/membership.rs",

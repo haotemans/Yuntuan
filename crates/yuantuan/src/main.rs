@@ -11,7 +11,7 @@ include!(concat!(env!("OUT_DIR"), "/plugins.rs"));
 use anyhow::Result;
 use std::sync::{Arc, RwLock};
 use tracing::{info, warn};
-use yuantuan_core::{platform::PlatformStatus, reply_engine::SendFn};
+use yuantuan_core::platform::Channels;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -176,37 +176,19 @@ async fn main() -> Result<()> {
     let official = official.ok();
     // Web 聊天渠道：面板登录用户直接对话，与 OneBot / QQ 官方并列。
     let web_chat = yuantuan_adapter_webchat::WebChat::new(db_path.clone(), bus.clone());
-    let mut transports = std::collections::HashMap::<&str, SendFn>::new();
-    if let Some(handle) = &adapter {
-        transports.insert(
-            yuantuan_adapter_qq::ONEBOT_ID,
-            yuantuan_adapter_qq::send_fn(handle.clone()),
-        );
-    }
-    transports.insert(
-        yuantuan_adapter_webchat::WEB_CHAT_ID,
-        web_chat.send_fn(),
-    );
-    if let Some(handle) = &official {
-        let handle = handle.clone();
-        transports.insert(
-            yuantuan_adapter_qq::QQ_OFFICIAL_ID,
-            Arc::new(move |request| {
-                let handle = handle.clone();
-                Box::pin(async move { handle.send(request).await })
-            }),
-        );
-    }
-    let send: SendFn = Arc::new(move |request| {
-        let id = request
-            .platform_reply
-            .as_ref()
-            .map_or(yuantuan_adapter_qq::ONEBOT_ID, |route| route.platform);
-        let transport = transports.get(id).cloned();
-        Box::pin(async move {
-            transport.ok_or_else(|| anyhow::anyhow!("消息平台 {id} 未接入"))?(request).await
-        })
-    });
+    let mut channels = Channels::default();
+    channels.install(yuantuan_adapter_qq::OneBotChannel {
+        handle: adapter.clone(),
+        db_path: db_path.clone(),
+        owner: cfg.security.super_admin_qq,
+    })?;
+    channels.install(yuantuan_adapter_qq::OfficialChannel {
+        handle: official.clone(),
+        error: official_error,
+    })?;
+    channels.install(web_chat.clone())?;
+    let channels = Arc::new(channels);
+    let send = channels.sender();
     let reply_engine = yuantuan_core::reply_engine::ReplyEngine::new(
         db_path.clone(),
         bus.clone(),
@@ -238,29 +220,13 @@ async fn main() -> Result<()> {
     tools_registry.register_arc(diagnostics.clone());
     skill_registry.register_arc(diagnostics);
     let llm_slot: yuantuan_core::bot::SharedLlm = Arc::new(RwLock::new(llm.clone()));
-    let mut backend_services = yuantuan_plugin_api::ServiceRegistry::new();
-    if let Some(h) = adapter.as_ref() {
-        let super_admin = cfg.security.super_admin_qq;
-        if let Some(qq) = super_admin {
-            info!(
-                super_admin_qq = qq,
-                "已启用管理员分级：仅超级管理员可使用主理人"
-            );
+    let backend_services = channels.services();
+    if adapter.is_some() {
+        if let Some(qq) = cfg.security.super_admin_qq {
+            info!(super_admin_qq = qq, "已启用管理员分级：仅超级管理员可使用主理人");
         } else {
             info!("未配置超级管理员，群管理退回兼容模式（群主/管理员可用）");
         }
-        backend_services.register_protocol(yuantuan_adapter_qq::onebot_gateway(h.clone()));
-        backend_services.register::<dyn yuantuan_plugin_api::GroupModeration>(
-            yuantuan_adapter_qq::moderation_service(h.clone(), db_path.clone(), super_admin),
-        );
-        backend_services.register::<dyn yuantuan_plugin_api::QzoneService>(
-            yuantuan_adapter_qq::qzone_service(h.clone(), super_admin),
-        );
-    }
-    if let Some(official_handle) = official.as_ref() {
-        backend_services.register_protocol(yuantuan_adapter_qq::official_gateway(
-            official_handle.clone(),
-        ));
     }
     let extensions = yuantuan_core::extensions::Extensions::new(cfg.sandbox.clone(), data_root.clone(), tools_registry.clone(), skill_registry.clone());
     let mut all_plugins = compiled_plugins();
@@ -526,40 +492,7 @@ async fn main() -> Result<()> {
         } else {
             vec![]
         },
-        platform_status: {
-            let onebot = adapter.clone();
-            let official = official.clone();
-            let web_chat = web_chat.clone();
-            Arc::new(move || {
-                let onebot_state = match &onebot {
-                    Some(handle) if handle.is_connected() => "online",
-                    Some(_) => "offline",
-                    None => "disabled",
-                };
-                vec![
-                    PlatformStatus {
-                        id: yuantuan_adapter_qq::ONEBOT_ID,
-                        state: onebot_state,
-                        account: onebot
-                            .as_ref()
-                            .map(|h| h.self_qq())
-                            .filter(|id| *id != 0)
-                            .map(|id| id.to_string()),
-                        detail: None,
-                    },
-                    official
-                        .as_ref()
-                        .map(|h| h.status())
-                        .unwrap_or_else(|| PlatformStatus {
-                            id: yuantuan_adapter_qq::QQ_OFFICIAL_ID,
-                            state: "error",
-                            account: None,
-                            detail: official_error.clone(),
-                        }),
-                    web_chat.status(),
-                ]
-            })
-        },
+        platform_status: Arc::new(move || channels.statuses()),
         backup_cfg: backup_cfg_slot.clone(),
         avatar_resolver: Some(yuantuan_adapter_qq::avatar_resolver()),
         config_validators: vec![Arc::new(
