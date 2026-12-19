@@ -616,6 +616,65 @@ impl yuantuan_core::tools::Tool for HelloToolForTest {
     }
 }
 
+#[tokio::test]
+async fn child_question_returns_to_parent_instead_of_blocking_it() {
+    let (url, calls) = spawn_mock_responses(vec![
+        r#"{"action":"delegate","children":["核对文档"]}"#.into(),
+        r#"{"action":"wait_input","text":"文档编号是什么？"}"#.into(),
+        r#"{"action":"done","text":"缺少编号，无法核对"}"#.into(),
+    ]).await;
+    let (_guard, path) = temp_db().await;
+    let bus = EventBus::new(64);
+    let mut rx = bus.subscribe();
+    let runner = agent::spawn_runner(test_deps(&path, &url, &bus, Registry::new()));
+    let id = agent::create_task(&path, &bus, "42", "p_owner", "核对").await.unwrap();
+    let finished = wait_finished(&mut rx, &id).await;
+    assert_eq!(finished.final_state.as_deref(), Some("finished"));
+    let mut c = yuantuan_core::db::connect(&path).await.unwrap();
+    let reason: String = sqlx::query_scalar("SELECT stop_reason FROM task_runtime WHERE parent_id=? AND phase='failed' AND delivery_state='none'")
+        .bind(&id).fetch_one(&mut *c).await.unwrap();
+    assert!(reason.contains("文档编号"));
+    let cp = agent::runtime::load(&path, &id).await.unwrap().unwrap();
+    assert!(serde_json::to_string(&cp.history).unwrap().contains("文档编号"));
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    runner.abort();
+}
+
+#[tokio::test]
+async fn daily_question_does_not_block_next_run_or_replay_stranded_work() {
+    use yuantuan_core::scheduler::agents::{self, Draft};
+    let (url, calls) = spawn_mock_responses(vec![
+        r#"{"action":"wait_input","text":"请提供日期"}"#.into(),
+        r#"{"action":"done","text":"后续执行完成"}"#.into(),
+    ]).await;
+    let (_guard, path) = temp_db().await;
+    let tools = Registry::new();
+    tools.register(HelloToolForTest);
+    let bus = EventBus::new(64);
+    let mut rx = bus.subscribe();
+    let schedule = agents::register(&path, &tools, "p_owner", Draft {
+        title: "日报".into(), goal: "汇总".into(), daily_time: "09:00".into(),
+        allowed_tools: vec!["hello".into()], max_calls: 5, timeout_secs: 60,
+    }).await.unwrap();
+    let legacy = agents::trigger(&path, &tools, &bus, schedule, true, true).await.unwrap();
+    let mut c = yuantuan_core::db::connect(&path).await.unwrap();
+    sqlx::query("UPDATE task_runtime SET phase='waiting_input',delivery_state='pending',final_text='旧问题' WHERE task_id=?")
+        .bind(&legacy).execute(&mut *c).await.unwrap();
+    agent::runtime::wake_parents(&path).await.unwrap();
+    assert!(agents::history(&path, schedule).await.unwrap()[0]["error"].as_str().unwrap().contains("旧问题"));
+    let runner = agent::spawn_runner(test_deps(&path, &url, &bus, tools.clone()));
+    let first = agents::trigger(&path, &tools, &bus, schedule, true, true).await.unwrap();
+    let failed = wait_finished(&mut rx, &first).await;
+    assert_eq!(failed.final_state.as_deref(), Some("failed"));
+    assert!(failed.error.unwrap().contains("请提供日期"));
+    sqlx::query("UPDATE agent_schedules SET next_run_at=0 WHERE id=?")
+        .bind(schedule).execute(&mut *c).await.unwrap();
+    let next = agents::trigger(&path, &tools, &bus, schedule, false, true).await.unwrap();
+    assert_eq!(wait_finished(&mut rx, &next).await.final_state.as_deref(), Some("finished"));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    runner.abort();
+}
+
 #[tokio::test(flavor="multi_thread",worker_threads=2)]
 async fn scheduled_agent_runs_existing_loop_and_retains_admin_provenance() {
     use yuantuan_core::scheduler::agents::{self,Draft};

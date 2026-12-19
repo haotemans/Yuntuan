@@ -46,6 +46,14 @@ pub struct Checkpoint {
     pub deadline: i64,
 }
 
+impl Checkpoint {
+    pub(crate) fn remaining(&self) -> Option<std::time::Duration> {
+        let end = std::time::Duration::from_secs(self.deadline.try_into().ok()?);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        end.checked_sub(now).filter(|duration| !duration.is_zero())
+    }
+}
+
 pub async fn load(path: &Path, id: &str) -> Result<Option<Checkpoint>> {
     let mut c = crate::db::connect(path).await?;
     let r=sqlx::query("SELECT r.*,t.created_by_pid FROM task_runtime r JOIN tasks t USING(task_id) WHERE r.task_id=?")
@@ -171,9 +179,10 @@ async fn begin_invocation_inner(
     );
     let mut c = crate::db::connect(path).await?;
     let mut tx = c.begin_immediate().await?;
-    let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM task_runtime WHERE task_id=?1 AND revision=?2 AND phase='executing')")
+    let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM task_runtime r JOIN task_runtime root ON root.task_id=r.root_id
+        WHERE r.task_id=?1 AND r.revision=?2 AND r.phase='executing' AND r.deadline>unixepoch() AND root.deadline>unixepoch())")
         .bind(id).bind(s.revision).fetch_one(&mut *tx).await?;
-    ensure!(valid, "任务已停止或改变");
+    ensure!(valid && s.remaining().is_some(), "任务已停止、改变或时间预算用完");
     if let Some((ctx, _, _, _)) = meta {
         let scoped:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM tasks t JOIN task_runtime r USING(task_id) WHERE t.task_id=?1 AND t.chat_id=?2 AND t.created_by_pid=?3 AND r.chat_type=?4)").bind(id).bind(&ctx.chat_id).bind(&ctx.sender_pid).bind(&ctx.chat_type).fetch_one(&mut *tx).await?;
         ensure!(scoped, "工具调用来源与原任务不一致");
@@ -439,6 +448,21 @@ pub async fn children(
 pub async fn wake_parents(path: &Path) -> Result<()> {
     let mut c = crate::db::connect(path).await?;
     let mut tx = c.begin_immediate().await?;
+    // Older runners could leave children and unattended schedules waiting forever.
+    // Recover without repeating a model call or any prior tool invocation.
+    let stranded = sqlx::query("SELECT r.task_id,r.final_text FROM task_runtime r JOIN tasks t USING(task_id)
+        WHERE r.phase='waiting_input' AND t.state='running' AND (r.parent_id IS NOT NULL
+          OR EXISTS(SELECT 1 FROM agent_schedule_runs a WHERE a.task_id=r.task_id)) LIMIT 16")
+        .fetch_all(&mut *tx).await?;
+    for row in stranded {
+        let id: String = row.try_get("task_id")?;
+        let question = row.try_get::<Option<String>, _>("final_text")?.unwrap_or_default();
+        let error = format!("任务无法直接追问，请补充任务要求：{question}");
+        tx.execute("UPDATE tasks SET state='failed',finished_at=unixepoch() WHERE task_id=?1", params![id]).await?;
+        tx.execute("UPDATE task_runtime SET phase='failed',delivery_state='none',final_text=NULL,stop_reason=?2,updated_at=unixepoch() WHERE task_id=?1",
+            params![id,error]).await?;
+        record_event_static(&mut tx, &id, "failed", json!({"error":error})).await?;
+    }
     let rows=sqlx::query("SELECT p.task_id,p.history FROM task_runtime p WHERE p.phase='waiting_children' AND NOT EXISTS(SELECT 1 FROM task_runtime r JOIN tasks t USING(task_id) WHERE r.parent_id=p.task_id AND t.state='running') LIMIT 16")
         .fetch_all(&mut *tx).await?;
     for r in rows {
