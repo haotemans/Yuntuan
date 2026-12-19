@@ -1213,6 +1213,16 @@ async fn protocol_gateway_routes_actions_and_enforces_chat_scope() {
         ..denied_ctx
     };
     let owner_out = tool.call(&owner_ctx, json!({})).await.unwrap();
-    assert_eq!(owner_out.data["is_owner"], true);
+    assert_eq!(owner_out.data["is_owner"], false, "an official PID cannot confer ownership on OneBot");
+    let mut official = ToolCtx { chat_type: "private".into(),
+        chat_id: "qq-official_private_123_OWNER".into(), ..owner_ctx };
+    assert!(manager.is_official_owner(&official));
+    official.chat_type = "group".into();
+    official.chat_id = "qq-official_group_123_room".into();
+    assert!(!manager.is_official_owner(&official));
+    manager.set_owner_identities(vec!["qq-official_group_123_room/OWNER".into()]);
+    assert!(manager.is_official_owner(&official));
+    official.chat_id.push('2');
+    assert!(!manager.is_official_owner(&official));
     manager.shutdown().await;
 }

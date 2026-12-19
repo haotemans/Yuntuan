@@ -3,6 +3,7 @@ mod abogus_johnserf;
 mod douyin;
 mod http;
 mod parse;
+mod pages;
 mod websign;
 use anyhow::{bail, Result};
 use async_trait::async_trait;
@@ -298,11 +299,18 @@ impl Skill for Downloader {
     fn def(&self) -> SkillDef {
         SkillDef{name:"social-media.download",description:"用户明确要求解析或下载 B站、抖音、小红书、X 的分享链接时，下载视频及图文并返回附件。",prompt_template:String::new(),tools:vec![],role_hint:None}
     }
-    async fn invoke(&self, _ctx: &ToolCtx, slots: Value) -> Result<ToolOutput> {
+    async fn invoke(&self, ctx: &ToolCtx, slots: Value) -> Result<ToolOutput> {
         let input = slot_text(&slots, &["url", "user_text"])
             .filter(|s| s.len() <= 8192)
             .ok_or_else(|| anyhow::anyhow!("缺少有效分享链接"))?;
-        self.execute(input).await
+        if slots["explicit_command"] == true {
+            if let Some(code) = input.strip_prefix("继续 ") {
+                let empty = ToolOutput { summary:String::new(), artifacts:vec![], data:json!({}) };
+                return pages::deliver(self.host.as_ref(), ctx, empty, Some(code.trim())).await;
+            }
+        }
+        let output = self.execute(input).await?;
+        pages::deliver(self.host.as_ref(), ctx, output, None).await
     }
 }
 

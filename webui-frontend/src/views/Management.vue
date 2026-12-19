@@ -6,9 +6,21 @@
     <div class="management-grid">
       <n-card title="主人身份" size="small">
         <p class="management-note">主人拥有聊天管理和应用重启权限。群主、群管理员和记忆库身份关联不授予机器人管理权限；聊天管理仅在 QQ 私聊开放。</p>
-        <n-tag :type="policy.owner_qq ? 'success' : 'warning'" size="small" :bordered="false">{{ policy.owner_qq ? `当前主人 ${policy.owner_qq}` : '尚未设置主人，聊天管理已关闭' }}</n-tag>
+        <n-tag :type="policy.owner_qq ? 'success' : 'warning'" size="small" :bordered="false">{{ policy.owner_qq ? `当前主人 ${policy.owner_qq}` : '尚未设置 OneBot 主人' }}</n-tag>
         <n-alert v-if="policy.configured_owner_qq && policy.configured_owner_qq !== policy.owner_qq" type="warning" :bordered="false" class="block-gap">新主人 {{ policy.configured_owner_qq }} 已保存，重启云团后生效。</n-alert>
         <n-form label-placement="top" :show-feedback="false" class="block-gap" @submit.prevent="saveOwner"><n-form-item label="主人 QQ ID"><n-input v-model:value="owner" :input-props="{'aria-label':'主人 QQ ID',inputmode:'numeric'}" placeholder="填写完整 QQ 号" /></n-form-item><n-button attr-type="submit" size="small" secondary :loading="savingOwner" :disabled="!/^\d+$/.test(owner)">保存主人 ID</n-button></n-form>
+        <n-divider />
+        <strong>QQ 官方机器人</strong>
+        <p class="management-note">在对应私聊或群聊中发送 /我的身份，复制自己的完整绑定标识。每行一个，私聊与各群分开授权。私聊主人可管理插件和重启应用，群身份仅在对应群内使用。请勿粘贴他人的标识。</p>
+        <n-input v-model:value="official" type="textarea" :autosize="{minRows:2,maxRows:5}" :input-props="{'aria-label':'官方主人绑定标识'}" placeholder="粘贴完整标识，清空后保存可解除绑定" />
+        <div class="management-actions">
+          <n-popconfirm positive-text="确认保存" negative-text="取消" @positive-click="saveOfficial">
+            <template #trigger><n-button size="small" secondary :loading="savingOwner" :disabled="!officialChanged || savingOwner">保存官方身份</n-button></template>
+            确认用这 {{ officialKeys.length }} 个身份替换官方主人列表？重启后生效。
+          </n-popconfirm>
+          <n-text depth="3">当前生效 {{ (policy.official_owners || []).length }} 个</n-text>
+        </div>
+        <n-alert v-if="officialPending" type="warning" :bordered="false" class="block-gap">官方身份已保存，重启云团后生效。</n-alert>
         <p class="management-note">网页管理员会话拥有主人级管理权限，请仅由可信人员使用。</p>
       </n-card>
       <n-card title="运行维护" size="small">
@@ -46,6 +58,19 @@ import { onMounted,onUnmounted,reactive,ref,computed,watch } from 'vue'
 import { api } from '../api'
 const policy=ref({owner_qq:null,configured_owner_qq:null,grants:[],restart_supported:false}),plugins=ref([]),history=ref([]),grants=ref([]),owner=ref('')
 const error=ref(''),notice=ref(''),loading=ref(false),savingOwner=ref(false),savingGrants=ref(false),restarting=ref(false),dirty=ref(false)
+const official=ref('')
+const officialKeys=computed(()=>official.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))
+const officialChanged=computed(()=>JSON.stringify(officialKeys.value)!==JSON.stringify(policy.value.configured_official_owners || []))
+const officialPending=computed(()=>JSON.stringify(policy.value.official_owners || [])!==JSON.stringify(policy.value.configured_official_owners || []))
+async function saveOfficial(){
+  savingOwner.value=true;error.value='';notice.value=''
+  try{
+    await api.post('/management/owner',{official_owners:officialKeys.value})
+    notice.value='官方主人配置已保存'
+    await load()
+  }catch(e){error.value=e.response?.data?.error || '保存官方身份失败'}
+  finally{savingOwner.value=false}
+}
 const busy=reactive(new Set())
 const pluginOptions=computed(()=>plugins.value.map(p=>({label:p.display_name || p.name,value:p.name})))
 const time=ts=>new Date(ts*1000).toLocaleString('zh-CN',{hour12:false})
@@ -59,7 +84,7 @@ async function load(initial=false){
   try{
     const {data}=await api.get('/management',{signal:controller.signal});if(stopped)return
     policy.value=data.policy || {};plugins.value=data.plugins || [];history.value=data.history || []
-    if(!initialized || initial===true){grants.value=JSON.parse(JSON.stringify(policy.value.grants || []));owner.value=policy.value.configured_owner_qq || policy.value.owner_qq || '';dirty.value=false;initialized=true}
+    if(!initialized || initial===true){official.value=(policy.value.configured_official_owners || []).join('\n');grants.value=JSON.parse(JSON.stringify(policy.value.grants || []));owner.value=policy.value.configured_owner_qq || policy.value.owner_qq || '';dirty.value=false;initialized=true}
   }catch(e){if(!stopped)error.value=e.response?.data?.error || '无法读取机器人管理状态'}finally{loading.value=false}
 }
 function addGrant(){grants.value.push({qq:'',plugins:[],configure:false,toggle:false,reload:false});dirty.value=true}

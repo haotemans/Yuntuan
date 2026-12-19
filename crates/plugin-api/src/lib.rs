@@ -1,7 +1,7 @@
 //! Stable source-level contract for compiled Rust plugins; not a dynamic-library ABI.
 mod account;
 pub mod platform;
-pub use account::require_account_access;
+pub use account::{require_account_access, require_host_account_access};
 mod membership;
 mod qzone;
 mod schema;

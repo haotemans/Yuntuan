@@ -97,7 +97,7 @@ struct Connector {
 }
 impl Connector {
     async fn catalog(&self, ctx: &ToolCtx) -> Result<Vec<Value>> {
-        require_account_access(ctx, self.host.account_owner_qq(), true)?;
+        require_host_account_access(ctx, self.host.as_ref(), true)?;
         let tools = self.remote.catalog().await?;
         validate_catalog(&tools)?;
         Ok(tools)
@@ -110,7 +110,7 @@ impl Connector {
         catalog: &[Value],
         read_route: bool,
     ) -> Result<Value> {
-        require_account_access(ctx, self.host.account_owner_qq(), read_route)?;
+        require_host_account_access(ctx, self.host.as_ref(), read_route)?;
         let descriptor = catalog
             .iter()
             .find(|t| t["name"].as_str() == Some(name))
@@ -293,9 +293,9 @@ struct DocsTool {
 #[async_trait]
 impl Tool for DocsTool {
     fn available_in_chat(&self, ctx: &ToolCtx) -> bool {
-        require_account_access(
+        require_host_account_access(
             ctx,
-            self.connector.host.account_owner_qq(),
+            self.connector.host.as_ref(),
             !matches!(self.op, Op::Write),
         )
         .is_ok()

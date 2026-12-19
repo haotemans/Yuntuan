@@ -219,6 +219,17 @@ pub async fn post_config(
         {
             requires_restart.push("security.super_admin_qq 账号操作人（重启生效）".into());
         }
+        let owner_path = "/security/qq_official_owners";
+        if let Some(keys) = cfg_clean.pointer(owner_path) {
+            let keys: Vec<String> = serde_json::from_value(keys.clone())
+                .map_err(|_| err("官方主人身份必须是字符串列表"))?;
+            yuantuan_core::platform::qq::validate_owners(
+                cfg_clean.pointer("/qq_official/app_id").and_then(Value::as_str).unwrap_or(""), &keys,
+            ).map_err(|e| err(&e.to_string()))?;
+        }
+        if cfg_clean.pointer(owner_path) != orig.pointer(owner_path) {
+            requires_restart.push("security.qq_official_owners 官方主人（重启生效）".into());
+        }
         std::fs::write(&state.extras.config_path, &toml_text)
             .map_err(|e| err(&format!("写 config.toml 失败: {e}")))?;
 

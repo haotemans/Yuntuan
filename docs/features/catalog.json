@@ -50,6 +50,7 @@
         "crates/adapter-qq/src/ingest.rs",
         "crates/adapter-qq/src/lib.rs",
         "crates/adapter-qq/src/official.rs",
+        "crates/adapter-qq/src/official/group.rs",
         "crates/adapter-qq/src/official/gateway.rs",
         "crates/adapter-qq/src/official/ingest.rs",
         "crates/adapter-qq/src/official/media.rs",
@@ -467,10 +468,13 @@
         "plugins/social-media/src/douyin.rs",
         "plugins/social-media/src/http.rs",
         "plugins/social-media/src/lib.rs",
+        "plugins/social-media/src/pages.rs",
         "plugins/social-media/src/parse.rs",
         "plugins/social-media/src/websign.rs"
       ],
-      "tests": [],
+      "tests": [
+        "plugins/social-media/src/pages.rs"
+      ],
       "module": "extensions/plugins"
     },
     {
@@ -523,6 +527,7 @@
       "source": [
         "plugins/qq/src/lib.rs",
         "plugins/qq/src/channel.rs",
+        "plugins/qq/src/official.rs",
         "plugins/qq/src/tools.rs"
       ],
       "tests": [

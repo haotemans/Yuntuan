@@ -263,9 +263,9 @@ fn session_id() -> String {
 }
 impl QuarkConnector {
     async fn run(&self, ctx: &ToolCtx, op: Op, input: Value) -> Result<Value> {
-        require_account_access(
+        require_host_account_access(
             ctx,
-            self.host.account_owner_qq(),
+            self.host.as_ref(),
             !matches!(op, Op::CreateShare),
         )?;
         if matches!(op, Op::CreateShare)
@@ -359,9 +359,9 @@ struct QuarkTool {
 #[async_trait]
 impl Tool for QuarkTool {
     fn available_in_chat(&self, ctx: &ToolCtx) -> bool {
-        require_account_access(
+        require_host_account_access(
             ctx,
-            self.connector.host.account_owner_qq(),
+            self.connector.host.as_ref(),
             !matches!(self.op, Op::CreateShare),
         )
         .is_ok()
@@ -417,7 +417,7 @@ impl Skill for QuarkSkill {
         }
     }
     async fn invoke(&self, ctx: &ToolCtx, slots: Value) -> Result<ToolOutput> {
-        require_account_access(ctx, self.connector.host.account_owner_qq(), true)?;
+        require_host_account_access(ctx, self.connector.host.as_ref(), true)?;
         let text =
             slot_text(&slots, &["user_text", "prompt", "query"]).context("缺少网盘操作请求")?;
         let prompt = "根据用户原话选择一个夸克工具，只输出 JSON {\"name\":\"quark-drive.search\",\"arguments\":{\"keyword\":\"...\"}}。可选工具：quark-drive.account ({}), quark-drive.search ({keyword}), quark-drive.inspect_share ({url}), quark-drive.share_updates ({}), quark-drive.updated_files ({url}), quark-drive.create_share ({fids,expired_type,private_share})。禁止凭空编造 FID 或链接；无法确定时 name 为空。只选择一步，不擅自创建或轮换链接。";

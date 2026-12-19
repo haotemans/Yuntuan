@@ -27,6 +27,14 @@ pub struct ToolCtx {
 }
 
 impl ToolCtx {
+    /// Maximum passive replies to one inbound message, when bounded by the transport.
+    pub fn reply_limit(&self) -> Option<usize> {
+        use crate::platform::qq;
+        (self.inferred_platform() == qq::OFFICIAL.id).then_some(
+            (if self.chat_type == "group" { qq::GROUP_LIMIT } else { qq::PRIVATE_LIMIT }) as usize
+        )
+    }
+
     /// All plugin entry points resolve the same channel, including legacy private chats.
     pub fn inferred_platform(&self) -> &'static str {
         crate::platform::channel(&self.chat_id).map_or("unknown", |spec| spec.id)

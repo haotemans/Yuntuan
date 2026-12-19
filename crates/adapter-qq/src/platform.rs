@@ -11,11 +11,7 @@ pub const QQ_OFFICIAL_ID: &str = yuantuan_plugin_api::platform::qq::OFFICIAL.id;
 pub const QQ_OFFICIAL_PREFIX: &str = yuantuan_plugin_api::platform::qq::OFFICIAL.prefix;
 
 pub fn valid_openid(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    yuantuan_plugin_api::platform::qq::valid_openid(id)
 }
 
 pub fn official_person_id(app_id: &str, openid: &str) -> String {

@@ -8,6 +8,8 @@
 
 [OneBotChannel 与 OfficialChannel](../../../crates/adapter-qq/src/channels.rs) 分别提供发送、状态和协议服务。两者共享[渠道注册接口](../../../crates/core/src/platform.rs)。OneBot 的数字群号与 `dm_<QQ号>` 私聊均解析为同一通道，官方会话按其前缀路由。
 
+[官方群接口](../../../crates/adapter-qq/src/official/group.rs)从会话确定 AppID 和群，校验成员、引用及申请来源。[鸿雁](../extensions/plugins/qq.md)负责命令和开关。群提醒从原始消息读取发送者，仅在单附件确认后另发 Markdown，依赖平台权限。模拟服务测试不能证明线上授权。
+
 ## 实际行为
 
 渠道前缀与 `PlatformStatus` 类型统一由 plugin-api 提供，核心 `platform` 重导出旧接口，适配器登记入口不变。ToolCtx 读取同一渠道注册表，未知渠道不再当作 OneBot。QQ 官方和 OneBot 状态也在插件目录 `channels` 中展示，实际配置与重启要求不变，见[扩展宿主](../extensions/host.md)。

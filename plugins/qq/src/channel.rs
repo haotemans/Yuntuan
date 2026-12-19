@@ -140,7 +140,8 @@ impl Handler {
         let (summary, data) = match self.op {
             Op::CurrentIdentity => {
                 let summary = if official {
-                    format!("当前官方身份：OpenID {}，AppID {}；这是当前消息的身份标识，不是 QQ 号，也不授予管理权限。", identity["user_openid"].as_str().unwrap_or_default(), identity["app_id"].as_str().unwrap_or_default())
+                    let key = qq::official_owner_key(ctx).ok_or_else(|| unavailable("官方身份与会话不匹配"))?;
+                    format!("当前官方身份 OpenID {}，AppID {}。绑定标识仅用于当前会话，查询不会授权。\n{key}", identity["user_openid"].as_str().unwrap_or_default(), identity["app_id"].as_str().unwrap_or_default())
                 } else {
                     format!(
                         "当前 OneBot 身份：QQ {}，会话 {}。",
@@ -191,7 +192,7 @@ impl Handler {
                 let tools: Vec<Value> = self.tools.iter().map(|t| json!({"name": t.name(), "implemented_in_chat": t.available_in_chat(ctx)}))
                     .chain(OPS.into_iter().map(|op| json!({"name": op.name(), "implemented_in_chat": true}))).collect();
                 let summary = if official {
-                    "QQ 官方通道：支持状态、机器人资料、当前身份与有限群上下文查询；被动回复支持文字或单张图片/表情（8MiB以内）。当前未接入戳一戳、精华、群公告、禁言、撤回、好友/入群审核和QQ空间。接口权限仍以腾讯账号授权及真实请求结果为准。"
+                    "QQ 官方通道支持状态、机器人资料、当前身份、群和成员查询。被动回复支持文字、图片/表情（8 MiB）、MP4（100 MiB），群聊每条最多回复 5 次，私聊 4 次。官方群管需单独开启并绑定本群主人。戳一戳、精华、群公告、好友审核和 QQ 空间仅限 OneBot。实际可用性取决于腾讯授权。"
                 } else {
                     "OneBot 通道：提供状态、机器人资料、身份、群成员、精华、戳一戳、群管审核与QQ空间能力。具体执行仍受插件开关、会话范围、操作者权限及协议端支持约束。"
                 };

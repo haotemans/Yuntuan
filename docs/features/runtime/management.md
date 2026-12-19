@@ -8,8 +8,8 @@
 
 新增「机器人管理」页 `/management`，统一查询插件加载状态、授权运维管理员、按版本启停/重载、查看带日期的管理记录，并在已配置进程守护时请求应用重启。网页会话仍是现有管理员密码认证，不是多账号网页 RBAC；运维授权仅约束 QQ 聊天工具。
 
-- 主人沿用启动配置 `security.super_admin_qq`。网页可保存主人 QQ，重启生效；未配置时拒绝所有聊天管理。群主、群管理员、昵称、QQ 官方 OpenID 或记忆关联均不获得主人权限。
-- 聊天管理仅在 OneBot QQ 私聊开放，主体使用适配器注入的 `p_<QQ>`。主人可维护全部内置插件；运维管理员只可查看授权插件，并分别授予常规配置、启停、重载权限。普通用户无法看到或调用管理工具。
+- OneBot 主人使用 `security.super_admin_qq`。QQ 官方主人单独保存到 `security.qq_official_owners`，默认留空。在目标会话运行 `/我的身份`，将自己完整的绑定标识逐行填入机器人管理页，确认保存后重启应用。昵称、群角色、记忆关联和另一个渠道的权限都不能授予主人身份。
+- 管理插件和重启只向已授权私聊开放。官方私聊标识 `qq-official_user_<AppID>_<OpenID>` 必须与私聊和发送人一致。群标识 `qq-official_group_<AppID>_<群OpenID>/<成员OpenID>` 只在该群内用于允许群聊的账号操作，不开放私聊管理功能。OneBot 运维管理员仍按插件分别授权。
 - 管理员授权存入现有 `state_kv` 的 `management.grants.v1`，保存后立即影响下一次管理调用，重启恢复。不增加数据库版本。授权不改变普通插件使用权限、能力会话范围或账号连接所有者。
 - `management.plugins_status` 返回实际加载、启停、应用中、待重载、需重启和是否出错，并给出不透明 revision。`management.plugins_apply` 要求先读 revision，再指定 configure/enable/disable/reload；实际执行器仍检查调用身份与任务归属。
 - 聊天配置仅开放插件声明为非密钥的 boolean/integer/choice 字段；凭据、地址与文件路径使用原插件配置页。不返回密钥、地址、数据目录或原始供应商错误；错误详情留在插件管理页。修改通过宿主字段补丁保留旧密钥、允许会话和限额。
@@ -30,7 +30,7 @@
 全部接口复用现有管理员 Session，未认证返回401：
 
 - `GET /api/management`：当前/已保存主人、权限、插件投影、审计与运行维护支持情况。
-- `POST /api/management/owner {qq}`：通过原配置写回接口只修改 security.super_admin_qq，返回需重启列表。
+- `POST /api/management/owner` 每次只接受 `{qq}` 或 `{official_owners}`，保留另一渠道。官方列表最多 32 项，禁止重复，空数组解除全部官方绑定。接口区分已保存列表和当前生效列表。
 - `POST /api/management/permissions {grants}`：最多64名管理员，每条含 qq、plugins、configure、toggle、reload；拒绝重复 QQ、主人重复授权、未知插件。
 - `POST /api/management/plugins {plugin,operation,revision,patch?}`：和 Agent 共用的版本化插件维护入口。
 

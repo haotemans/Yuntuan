@@ -531,6 +531,15 @@ impl EngineHandle {
         policy: DeliveryPolicy,
         mention_qq: Option<u64>,
     ) -> Result<()> {
+        self.enqueue_plugin_delivery(chat_id, chat_type, target, anchor_msg_id, text, artifacts,
+            retention, policy, mention_qq, false)
+    }
+
+    pub(crate) fn enqueue_plugin_delivery(
+        &self, chat_id: String, chat_type: ChatType, target: u64, anchor_msg_id: i64,
+        text: String, artifacts: Vec<String>, retention: ArtifactRetention, policy: DeliveryPolicy,
+        mention_qq: Option<u64>, mention_source: bool,
+    ) -> Result<()> {
         anyhow::ensure!(artifacts.len() <= 30, "附件数量超过 30");
         let artifacts: Vec<PathBuf> = artifacts.into_iter().map(PathBuf::from).collect();
         for path in &artifacts {
@@ -543,7 +552,7 @@ impl EngineHandle {
                 chat_type,
                 target,
                 anchor_msg_id,
-                mention: mention_qq.is_some(),
+                mention: mention_source || mention_qq.is_some(),
                 mention_qq,
                 kind: JobKind::PluginResult {
                     text,
@@ -1104,6 +1113,22 @@ async fn process_plugin_result(
             Some(text),
         )
         .await;
+        if delivery == MediaDelivery::Sent && job.mention && job.mention_qq.is_none()
+            && job.chat_type == ChatType::Group && supports(Capability::MentionSource)
+        {
+            let req = job.send_request(SendOperation::Message, json!([{"type":"mention_source"}]));
+            match send_with_retry(eng, job, &req).await {
+                Ok(data) => insert_self_message_with_image(
+                    &eng.db_path, job, "附件已发送。", false, None, None, Some(&data),
+                ).await,
+                Err(_) => {
+                    eng.bus.publish(Event::BubbleSent(BubbleSentPayload {
+                        chat_id: job.chat_id.clone(), bubble_index: 0, total: 1, ok: false,
+                        note: Some("附件已发送，提醒原发送者未获确认，未重发附件".into()),
+                    }));
+                }
+            }
+        }
         if delivery == MediaDelivery::Failed {
             process_bubbles(
                 eng,

@@ -410,19 +410,20 @@ async fn request_flow(
     };
     stages.push(json!({"stage":"tool","label":"工具与 Bash","state":"recorded",
         "description":tool_description,"records":tool_records}));
-    let sent: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE reply_anchor_id=?1 AND chat_id=?2 AND chat_type=?3 AND sender_pid='self'")
+    let (sent, numeric, indexed): (i64, i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COUNT(m.external_msg_id), COUNT(NULLIF(q.message_key,'')) FROM messages m
+         LEFT JOIN platform_quote_keys q ON q.msg_id=m.msg_id
+         WHERE m.reply_anchor_id=?1 AND m.chat_id=?2 AND m.chat_type=?3 AND m.sender_pid='self'")
         .bind(id).bind(&ctx.chat_id).bind(&ctx.chat_type).fetch_one(&mut *db).await?;
-    let receipts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE reply_anchor_id=?1 AND chat_id=?2 AND chat_type=?3 AND sender_pid='self' AND external_msg_id IS NOT NULL")
-        .bind(id).bind(&ctx.chat_id).bind(&ctx.chat_type).fetch_one(&mut *db).await?;
-    let (delivery_state, delivery_description) = if receipts > 0 {
+    let (delivery_state, delivery_description) = if numeric > 0 || indexed > 0 {
         ("receipt_recorded", "已保存回复及平台消息编号")
     } else if sent > 0 {
-        ("reply_recorded", "已保存发送后的回复记录，平台数字消息编号未记录")
+        ("reply_recorded", "已保存回复记录，未记录平台消息编号")
     } else {
         ("unconfirmed", "尚无该原消息关联的发送回执")
     };
     stages.push(json!({"stage":"delivery","label":"消息交付","state":delivery_state,
-        "description":delivery_description,"sent_replies":sent,"numeric_receipts":receipts}));
+        "description":delivery_description,"sent_replies":sent,"numeric_receipts":numeric,"indexed_receipts":indexed}));
     Ok(Some(json!({"message_id":id,"stages":stages})))
 }
 
@@ -543,6 +544,15 @@ mod tests {
         let delivered = tool.call(&ctx,json!({"message_id":1})).await.unwrap();
         assert_eq!(delivered.data["flow"]["stages"][5]["state"], "receipt_recorded");
         assert_eq!(delivered.data["flow"]["stages"][5]["numeric_receipts"], 1);
+        db.execute_batch("UPDATE messages SET external_msg_id=NULL WHERE external_msg_id=77;
+            INSERT INTO platform_quote_keys(msg_id,message_key) SELECT msg_id,'opaque-secret'
+            FROM messages WHERE sender_pid='self' AND reply_anchor_id=1 AND text='reply';").await.unwrap();
+        let indexed = tool.call(&ctx,json!({"message_id":1})).await.unwrap();
+        let stage = &indexed.data["flow"]["stages"][5];
+        assert_eq!(stage["state"], "receipt_recorded");
+        assert_eq!(stage["indexed_receipts"], 1);
+        assert_eq!(stage["numeric_receipts"], 0);
+        assert!(!indexed.data.to_string().contains("opaque-secret"));
         for args in [json!({"minutes":0}), json!({"limit":100}), json!({"chat_id":"43"}), json!({"message_id":-1})] {
             assert!(tool.call(&ctx, args).await.is_err());
         }

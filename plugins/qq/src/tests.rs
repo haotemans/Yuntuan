@@ -350,6 +350,7 @@ async fn unsupported_official_operations_fail_before_any_onebot_service_call() {
                 "qq.channel_status",
                 "qq.current_identity",
                 "qq.group_info",
+                "qq.member_info",
             ]
         } else {
             vec![
@@ -376,6 +377,25 @@ async fn unsupported_official_operations_fail_before_any_onebot_service_call() {
         }
     }
     assert!(host.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn official_queries_use_member_openids_and_numeric_owner_cannot_moderate() {
+    let host = Arc::new(MockHost::new(Some(10001)));
+    let caps = plugin().start(PluginContext { host:host.clone() },
+        json!({"official_group_admin":true})).await.unwrap();
+    let ctx = official_ctx("group");
+    let member = caps.tools.iter().find(|t| t.name()=="qq.member_info").unwrap();
+    assert!(member.available_in_chat(&ctx));
+    assert!(member.call(&ctx,json!({"user_id":10001})).await.is_err());
+    let out = member.call(&ctx,json!({"member_openid":"member_A-1"})).await.unwrap();
+    assert!(out.summary.contains("群友小团"));
+    let admin = caps.skills.iter().find(|s| s.def().name=="qq.official_admin").unwrap();
+    assert!(!admin.available_in_chat(&official_ctx("private").chat_id));
+    assert!(admin.invoke(&ctx,json!({"explicit_command":true,"original_user_text":"/官方群管 解禁 member"})).await.is_err());
+    let calls = host.calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0], ("qq_official".into(), "get_group_member_info".into(), json!({"member_openid":"member_A-1"})));
 }
 
 fn group_ctx(sender: &str) -> ToolCtx {

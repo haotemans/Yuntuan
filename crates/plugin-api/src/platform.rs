@@ -14,6 +14,7 @@ pub enum Capability {
     Forward,
     IndexedQuotes,
     DirectMention,
+    MentionSource,
     GroupModeration,
     SocialFeed,
 }

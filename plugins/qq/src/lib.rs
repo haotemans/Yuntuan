@@ -7,6 +7,7 @@ use tokio::task::JoinHandle;
 use yuantuan_plugin_api::*;
 
 mod channel;
+mod official;
 pub mod moderator;
 pub mod qzone;
 #[cfg(test)]
@@ -100,6 +101,14 @@ impl Plugin for QqPlatformPlugin {
     fn config_fields(&self) -> Vec<ConfigField> {
         let mut fields = vec![
             ConfigField {
+                key: "official_group_admin",
+                label: "允许已绑定的官方群主人使用 /官方群管 命令（需要腾讯接口权限）",
+                kind: ConfigKind::Boolean,
+                default: json!(false),
+                secret: false,
+                options: vec![],
+            },
+            ConfigField {
                 key: "allow_poke",
                 label: "允许使用戳一戳（send_poke）",
                 kind: ConfigKind::Boolean,
@@ -163,6 +172,12 @@ impl Plugin for QqPlatformPlugin {
 
         qzone::register_qzone_capabilities(&ctx, &config, &mut caps)?;
         let worker = moderator::register_moderator_capabilities(&ctx, &config, &mut caps)?;
+        if config["official_group_admin"] == true {
+            caps.skills.push(Arc::new(official::Admin {
+                host: ctx.host.clone(),
+                max_minutes: config["max_ban_minutes"].as_u64().unwrap_or(1440),
+            }));
+        }
         channel::register(ctx.host.clone(), &mut caps);
         if let Some(previous) = self.moderator_worker.lock().unwrap().replace(worker) {
             previous.abort();

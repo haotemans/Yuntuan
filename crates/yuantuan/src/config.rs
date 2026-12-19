@@ -263,12 +263,15 @@ pub struct SecurityConfig {
     /// 群主 / 群管理员不再拥有主理人权限。0 / 留空则退回原兼容模式（群主/管理员可用）。
     #[serde(deserialize_with = "de_opt_u64_nonzero")]
     pub super_admin_qq: Option<u64>,
+    /// Explicit owner identities, scoped to an AppID and private chat or group member.
+    pub qq_official_owners: Vec<String>,
 }
 
 impl Default for SecurityConfig {
     fn default() -> Self {
         Self {
             super_admin_qq: None,
+            qq_official_owners: Vec::new(),
         }
     }
 }
@@ -385,6 +388,8 @@ keep_days = 7
 # 群主 / 群管理员不再拥有主理人权限，防止越权访问 / 信息泄露。
 # 去掉该行或留空则退回原兼容模式：群主 / 群管理员仍可使用主理人。
 super_admin_qq = 0
+# 从 /我的身份 复制完整官方绑定标识，私聊和每个群分别授权
+qq_official_owners = []
 
 [sandbox]
 # Linux Docker 开发沙箱；先按 docs/reference/agent-sandbox.md 构建镜像并接通 Docker。
