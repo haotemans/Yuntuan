@@ -1256,6 +1256,83 @@ async fn group_heat_and_public_continuity_use_typed_immutable_snapshot_end() {
 }
 
 #[tokio::test]
+async fn official_direct_banter_recovers_after_truncation_without_authorizing_actions() {
+    use serde_json::json;
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    use yuantuan_core::{decision, event, llm, state};
+    let rig = Rig::new().await;
+    yuantuan_core::platform::register("qq-official_", "qq_official");
+    let chat = "qq-official_group_123_room";
+    let original = rig.message("self", chat, "要不要我帮你试试？", None, None).await;
+    let mut c = db::connect(&rig.path).await.unwrap();
+    sqlx::query("INSERT INTO platform_quote_keys(msg_id,message_key,msg_idx) VALUES(?,'opaque','idx')")
+        .bind(original.msg_id).execute(&mut *c).await.unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let app = axum::Router::new().route("/chat/completions", axum::routing::post(
+        move |axum::Json(body): axum::Json<Value>| {
+            let counter = counter.clone();
+            async move {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                let user: Value = serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+                assert_eq!(user["quoted_messages"][0]["person_id"], "self");
+                let text = user["anchor"]["text"].as_str().unwrap();
+                if n == 0 || text == "连续截断" {
+                    return axum::Json(json!({"choices":[{"finish_reason":"length","message":{
+                        "content":r#"{"action":"start_task","task_goal":"不可执行"}"#}}]}));
+                }
+                if n == 1 {
+                    assert!(body["messages"][0]["content"].as_str().unwrap().contains("上次输出达到长度上限"));
+                }
+                let mut out = json!({"action":"ignore","mood":"calm","mention":false,"reply_len":"short",
+                    "reason":"调侃性称呼，没有实质问题"});
+                if text == "你个原批" {
+                    out["skill_name"] = json!("discard");
+                    out["task_goal"] = json!("discard");
+                    out["memory_write"] = json!("discard");
+                }
+                if text == "到此为止" { out["silence_reason"] = json!("stop"); }
+                axum::Json(json!({"choices":[{"finish_reason":"stop","message":{"content":out.to_string()}}]}))
+            }
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let providers = rig.dir.join("providers.toml");
+    std::fs::write(&providers, format!("[provider.mock]\nbase_url=\"http://{addr}\"\n[roles]\ndecision={{provider=\"mock\",model=\"mock\"}}\n")).unwrap();
+    let gateway = llm::LlmGateway::load(&providers).unwrap();
+    for (text, mentions, expected) in [
+        ("你个原批", json!(["self"]), "reply"),
+        ("别回复了", json!(["self"]), "ignore"),
+        ("到此为止", json!(["self"]), "ignore"),
+        ("大家来看看", json!(["self","other"]), "ignore"),
+        ("连续截断", json!(["self"]), "ignore"),
+    ] {
+        let m = rig.message("member", chat, text, None, Some(original.msg_id)).await;
+        sqlx::query("UPDATE messages SET mentions=?,at_me=1 WHERE msg_id=?")
+            .bind(mentions.to_string()).bind(m.msg_id).execute(&mut *c).await.unwrap();
+        let snapshot = capture_reply_snapshot(&rig.path, &m, m.msg_id, &ContextCfg::default()).await.unwrap();
+        let out = decision::decide(&rig.path, &gateway, &event::EventBus::default(),
+            &state::MoodState::default(), &m, None, &snapshot).await;
+        assert_eq!(out.output.action.as_str(), expected, "{text}");
+        assert!(out.output.task_goal.is_none() && out.output.skill_name.is_none() && out.output.memory_write.is_none());
+        if text == "连续截断" {
+            let failure = out.failure.unwrap();
+            assert!(failure.terminal && failure.reason.contains("截断"));
+            assert_eq!(out.retries, 1);
+        } else {
+            assert!(!out.fallback);
+            if expected == "reply" {
+                assert_eq!(out.retries, 1);
+                assert_eq!(out.policy.suggested_action, "ignore");
+            }
+        }
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 7);
+    server.abort();
+}
+
+#[tokio::test]
 async fn protocol_bot_mention_and_quote_material_do_not_become_another_addressee() {
     use serde_json::json;
     use std::sync::{

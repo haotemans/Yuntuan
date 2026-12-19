@@ -848,6 +848,16 @@ impl LlmGateway {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct OutputTruncated;
+
+impl fmt::Display for OutputTruncated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("provider 输出被长度限制截断，拒绝使用不完整回答")
+    }
+}
+impl std::error::Error for OutputTruncated {}
+
 fn response_text(v: &Value) -> Result<String> {
     let choice = v.pointer("/choices/0").context("LLM 响应缺 choices[0]")?;
     let message = &choice["message"];
@@ -861,7 +871,7 @@ fn response_text(v: &Value) -> Result<String> {
         bail!("provider 返回了未授权的工具调用（已请求 tool_choice=none），未执行；请检查模型路由");
     }
     if choice["finish_reason"] == "length" {
-        bail!("provider 输出被长度限制截断，拒绝使用不完整回答");
+        return Err(OutputTruncated.into());
     }
     if message["refusal"]
         .as_str()

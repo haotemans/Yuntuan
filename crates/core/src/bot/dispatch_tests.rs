@@ -548,7 +548,7 @@ async fn diagnostics_command_uses_records_without_a_model() {
     let failed = message(&deps, true, "p_1", "图片为何失败").await;
     db.execute("UPDATE messages SET decision_state='failed',decision_error='Decision角色未配置' WHERE msg_id=?1",params![failed.msg_id]).await.unwrap();
     let command = message(&deps, false, "p_1", "/自检").await;
-    assert!(is_immediate(&deps, &command));
+    assert!(is_immediate(&deps, &command).await);
     assert!(handle_inner(&deps, &command, command.msg_id).await.is_none());
     assert!(engine.shutdown(Duration::from_secs(10)).await);
     assert!(model.inputs.lock().unwrap().is_empty());

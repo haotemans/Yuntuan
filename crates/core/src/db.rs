@@ -455,6 +455,18 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V0.27 渠道原生记忆与 Web 聊天会话", include_str!("db/native_channels_v27.sql")),
     ("V0.28 Web 聊天媒体附件", include_str!("db/web_chat_media_v28.sql")),
     ("V0.29 会话模型与调用指标", include_str!("db/chat_models_v29.sql")),
+    ("V0.30 渠道引用索引", r#"
+        CREATE TABLE IF NOT EXISTS platform_quote_keys (
+            msg_id INTEGER PRIMARY KEY REFERENCES messages(msg_id) ON DELETE CASCADE,
+            message_key TEXT NOT NULL,
+            msg_idx TEXT,
+            quote_preview TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_quote_key ON platform_quote_keys(message_key);
+        CREATE INDEX IF NOT EXISTS idx_quote_idx ON platform_quote_keys(msg_idx) WHERE msg_idx IS NOT NULL;
+        INSERT OR IGNORE INTO platform_quote_keys(msg_id,message_key)
+            SELECT msg_id,message_key FROM platform_messages WHERE platform='qq_official';
+    "#),
 ];
 
 pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {

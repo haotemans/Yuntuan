@@ -87,6 +87,18 @@ pub enum Verdict {
     Drop(&'static str),
 }
 
+pub(crate) async fn official_reply_to_self(path: &Path, msg: &MessageReceivedPayload) -> bool {
+    let Some(id) = msg.reply_to else { return false };
+    if crate::platform::chat_platform(&msg.chat_id) != Some("qq_official") {
+        return false;
+    }
+    let Ok(mut c) = crate::db::connect(path).await else { return false };
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM messages m JOIN platform_quote_keys q USING(msg_id)
+        WHERE m.msg_id=? AND m.chat_id=? AND m.chat_type=? AND m.sender_pid='self' AND m.msg_id<?)")
+        .bind(id).bind(&msg.chat_id).bind(&msg.chat_type).bind(msg.msg_id)
+        .fetch_one(&mut *c).await.unwrap_or(false)
+}
+
 /// 顺序短路判定。self_pid 形如 "p_<bot QQ>"，未知时为 None（此时 R1 仅凭 sender_pid == "self"）。
 pub async fn check(
     cfg: &Config,
@@ -109,7 +121,12 @@ pub async fn check(
     }
     // R4：回复/引用我的消息 必放行
     if let Some(rt) = msg.reply_to {
-        if self_ids.contains(rt) {
+        let to_self = if crate::platform::chat_platform(&msg.chat_id) == Some("qq_official") {
+            official_reply_to_self(db_path, msg).await
+        } else {
+            self_ids.contains(rt)
+        };
+        if to_self {
             return Verdict::Pass;
         }
     }

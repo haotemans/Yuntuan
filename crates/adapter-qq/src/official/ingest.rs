@@ -105,6 +105,21 @@ fn group_notice(adapter: &OfficialQq, event: &str, data: &Value) -> Result<()> {
     Ok(())
 }
 
+fn scene_index<'a>(data: &'a Value, prefix: &str) -> Option<&'a str> {
+    // ext also contains authentication material. Only read the requested index.
+    let mut entries = data["message_scene"]["ext"].as_array()?.iter()
+        .filter_map(|v| v.as_str()?.strip_prefix(prefix));
+    let value = entries.next()?;
+    (entries.next().is_none() && !value.is_empty() && value.len() <= 512).then_some(value)
+}
+
+fn quote_preview(data: &Value, reference: &str) -> Option<String> {
+    let mut matches = data["msg_elements"].as_array()?.iter()
+        .filter(|v| v["msg_idx"].as_str() == Some(reference));
+    let text = matches.next()?["content"].as_str()?.trim();
+    (matches.next().is_none() && !text.is_empty()).then(|| text.chars().take(300).collect())
+}
+
 pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> Result<()> {
     let (kind, sender, recipient) = match event {
         "GROUP_MSG_RECEIVE" | "GROUP_MSG_REJECT" | "GROUP_ADD_ROBOT" | "GROUP_DEL_ROBOT" => {
@@ -261,9 +276,28 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
         .execute(&mut *tx)
         .await?;
     let has_image = !image_urls.is_empty();
+    let reference = scene_index(data, "ref_msg_idx=").or_else(|| {
+        data["message_reference"]["message_id"].as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 512)
+    });
+    let mut reply_to = None;
+    let mut preview = None;
+    if let Some(reference) = reference {
+        // The app ID and recipient are part of chat_id. Never infer authorship
+        // from a text match, a nearby message, or an unscoped numeric ID.
+        let found: Vec<i64> = sqlx::query_scalar(
+            "SELECT q.msg_id FROM platform_quote_keys q JOIN messages m USING(msg_id)
+             WHERE (q.msg_idx=?1 OR q.message_key=?1) AND m.chat_id=?2 AND m.chat_type=?3 LIMIT 2")
+            .bind(reference).bind(&chat_id).bind(kind).fetch_all(&mut *tx).await?;
+        if let [id] = found.as_slice() {
+            reply_to = Some(*id);
+        } else {
+            preview = quote_preview(data, reference);
+        }
+    }
     let msg_id: i64 = sqlx::query_scalar(
-        "INSERT INTO messages(chat_id,chat_type,sender_pid,nickname,text,mentions,at_me,has_image,ts)
-         VALUES(?,?,?,?,?,?,?,?,?) RETURNING msg_id",
+        "INSERT INTO messages(chat_id,chat_type,sender_pid,nickname,text,mentions,at_me,has_image,ts,reply_to)
+         VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING msg_id",
     )
     .bind(&chat_id)
     .bind(kind)
@@ -274,8 +308,12 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
     .bind(at_me)
     .bind(has_image)
     .bind(ts)
+    .bind(reply_to)
     .fetch_one(&mut *tx)
     .await?;
+    sqlx::query("INSERT INTO platform_quote_keys(msg_id,message_key,msg_idx,quote_preview) VALUES(?,?,?,?)")
+        .bind(msg_id).bind(key).bind(scene_index(data, "msg_idx=")).bind(&preview)
+        .execute(&mut *tx).await?;
     sqlx::query(
         "INSERT INTO platform_messages(msg_id,platform,account,message_key,recipient) VALUES(?,?,?,?,?)",
     )
@@ -301,6 +339,8 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
         chat_type = kind,
         at_me,
         has_image,
+        quote_resolved = reply_to.is_some(),
+        quote_preview = preview.is_some(),
         "QQ 官方消息已入库"
     );
     adapter
@@ -314,7 +354,7 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
             text,
             at_me,
             has_image,
-            reply_to: None,
+            reply_to,
             sender_bot: false,
             image_urls,
             ts,

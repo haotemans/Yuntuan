@@ -66,7 +66,7 @@ async fn verify_task_outbox(chat: &'static str, actor: &str, platform: Option<&'
             if let Some(route) = request.platform_reply {
                 assert_eq!(route.chat_id, chat);
                 assert_eq!(route.anchor_msg_id, 1);
-                Ok(json!({"platform_message_id":"reply!opaque"}))
+                Ok(json!({"platform_message_id":"reply!opaque","platform_ref_idx":"reply-index"}))
             } else {
                 assert_eq!(request.target, 42);
                 Ok(json!({"message_id":9}))
@@ -126,6 +126,10 @@ async fn verify_task_outbox(chat: &'static str, actor: &str, platform: Option<&'
     .await
     .unwrap();
     assert_eq!(bot, 1);
+    let mapped: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_quote_keys q JOIN messages m USING(msg_id)
+        WHERE m.sender_pid='self' AND q.message_key='reply!opaque' AND q.msg_idx='reply-index'")
+        .fetch_one(&mut *conn).await.unwrap();
+    assert_eq!(mapped, i64::from(platform.is_some()));
     conn.execute(
         "UPDATE task_runtime SET revision=2,phase='cancelled' WHERE task_id=?1",
         params![id],
