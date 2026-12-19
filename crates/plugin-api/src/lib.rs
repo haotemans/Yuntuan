@@ -151,6 +151,7 @@ pub trait ProtocolGateway: Send + Sync {
 pub struct ServiceRegistry {
     protocols: BTreeMap<String, Arc<dyn ProtocolGateway>>,
     extensions: HashMap<TypeId, Arc<dyn Any + Send + Sync>>,
+    scoped: BTreeMap<&'static str, HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
 impl ServiceRegistry {
@@ -170,6 +171,26 @@ impl ServiceRegistry {
 
     pub fn protocols(&self) -> impl Iterator<Item = (&str, &Arc<dyn ProtocolGateway>)> {
         self.protocols.iter().map(|(k, v)| (k.as_str(), v))
+    }
+
+    pub fn register_for<T: ?Sized + Send + Sync + 'static>(
+        &mut self, channel: &'static str, service: Arc<T>,
+    ) -> &mut Self {
+        self.scoped.entry(channel).or_default().insert(TypeId::of::<Arc<T>>(), Arc::new(service));
+        self
+    }
+
+    /// For a host-owned background job with no conversation, require a unique provider.
+    pub fn unique_provider<T: ?Sized + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        let mut providers = self.scoped.values().filter_map(|m| m.get(&TypeId::of::<Arc<T>>()));
+        let first = providers.next()?;
+        if providers.next().is_some() { return None; }
+        first.downcast_ref::<Arc<T>>().cloned()
+    }
+
+    pub fn get_for<T: ?Sized + Send + Sync + 'static>(&self, ctx: &ToolCtx) -> Option<Arc<T>> {
+        let id = ctx.inferred_platform();
+        self.scoped.get(id)?.get(&TypeId::of::<Arc<T>>())?.downcast_ref::<Arc<T>>().cloned()
     }
 
     pub fn register<T: ?Sized + Send + Sync + 'static>(&mut self, service: Arc<T>) -> &mut Self {

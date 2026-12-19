@@ -4,11 +4,11 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// OneBot/NapCat 渠道标识（会话 ID 无前缀）。
-pub const ONEBOT_ID: &str = "onebot";
+pub const ONEBOT_ID: &str = yuantuan_plugin_api::platform::qq::ONEBOT.id;
 /// QQ 官方机器人渠道标识。
-pub const QQ_OFFICIAL_ID: &str = "qq_official";
+pub const QQ_OFFICIAL_ID: &str = yuantuan_plugin_api::platform::qq::OFFICIAL.id;
 /// QQ 官方机器人会话/人物标识前缀。
-pub const QQ_OFFICIAL_PREFIX: &str = "qq-official_";
+pub const QQ_OFFICIAL_PREFIX: &str = yuantuan_plugin_api::platform::qq::OFFICIAL.prefix;
 
 pub fn valid_openid(id: &str) -> bool {
     !id.is_empty()

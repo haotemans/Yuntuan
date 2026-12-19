@@ -993,7 +993,7 @@ fn should_answer_mention(
 ) -> bool {
     use crate::engagement::{Audience, Continuity, Intent, Novelty};
     if out.action != DecisionAction::Ignore || !msg.at_me || msg.sender_bot || msg.sender_pid == "self"
-        || msg.chat_type != "group" || crate::platform::chat_platform(&msg.chat_id) != Some("qq_official")
+        || msg.chat_type != "group" || !crate::platform::supports(&msg.chat_id, crate::platform::Capability::DirectMention)
         || snapshot.addressing["explicit_target"] != "bot"
         || snapshot.delivery_task.is_some() || snapshot.execution_request.is_some()
         || !snapshot.execution_results.is_empty()

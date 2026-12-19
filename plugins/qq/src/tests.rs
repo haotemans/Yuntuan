@@ -146,6 +146,9 @@ async fn official_channel_tools_preserve_scoped_identity_and_do_not_claim_provid
         assert!(out.data.get("user_id").is_none());
         let out = capabilities.call(&ctx, json!({})).await.unwrap();
         assert_eq!(out.data["provider_permissions"], "not_queried");
+        assert_eq!(out.data["reply_constraints"]["max_video_bytes"], 100 * 1024 * 1024);
+        assert!(out.data["channel_capabilities"].as_array().unwrap().contains(&json!("video")));
+        assert!(!out.data["channel_capabilities"].as_array().unwrap().contains(&json!("forward")));
         assert_eq!(
             out.data["reply_constraints"]["per_source_limit"],
             if kind == "group" { 5 } else { 4 }
@@ -331,6 +334,14 @@ async fn unsupported_official_operations_fail_before_any_onebot_service_call() {
         )
         .await
         .unwrap();
+    for chat in ["web-chat_private_demo", "future-channel_123", ""] {
+        assert!(caps.skills.iter().all(|s| !s.available_in_chat(chat)));
+        let ctx = ToolCtx { chat_id: chat.into(), ..official_ctx("private") };
+        for tool in &caps.tools {
+            assert!(!tool.available_in_chat(&ctx));
+            assert!(tool.call(&ctx, json!({})).await.is_err());
+        }
+    }
     for kind in ["group", "private"] {
         let expected = if kind == "group" {
             vec![

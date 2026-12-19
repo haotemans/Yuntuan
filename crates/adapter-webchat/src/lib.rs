@@ -155,10 +155,22 @@ fn sniff_mime(kind: &str, bytes: &[u8]) -> Result<&'static str> {
     bail!("图片须为 PNG、JPEG、GIF 或 WebP");
 }
 
+const WEB_CHANNEL: yuantuan_core::platform::ChannelSpec = yuantuan_core::platform::ChannelSpec {
+    id: WEB_CHAT_ID,
+    prefix: WEB_CHAT_PREFIX,
+    capabilities: &[yuantuan_core::platform::Capability::Image, yuantuan_core::platform::Capability::Video],
+};
+
+impl yuantuan_core::platform::ChannelPlugin for WebChat {
+    fn spec(&self) -> yuantuan_core::platform::ChannelSpec { WEB_CHANNEL }
+    fn sender(&self) -> Option<SendFn> { Some(self.send_fn()) }
+    fn status(&self) -> PlatformStatus { WebChat::status(self) }
+}
+
 impl WebChat {
     pub fn new(db_path: PathBuf, bus: EventBus) -> Self {
         // 渠道归属由适配器登记，核心层不再内置任何渠道前缀。
-        yuantuan_core::platform::register(WEB_CHAT_PREFIX, WEB_CHAT_ID);
+        yuantuan_core::platform::register_channel(WEB_CHANNEL);
         Self(Arc::new(Inner {
             db_path,
             bus,

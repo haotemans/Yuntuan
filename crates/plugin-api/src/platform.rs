@@ -1,39 +1,80 @@
-//! 渠道注册表：核心层不包含任何具体渠道的名字、配置或标识。
-//! 适配器在构造时登记「chat_id 前缀 → 渠道标识」，核心只按前缀判定会话归属。
+//! Channel declarations shared by adapters, the host and business plugins.
+pub mod qq;
 
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::RwLock;
 
-static PREFIXES: Mutex<Vec<(&'static str, &'static str)>> = Mutex::new(Vec::new());
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    Image,
+    Video,
+    VideoCaption,
+    RecallSource,
+    Forward,
+    IndexedQuotes,
+    DirectMention,
+    GroupModeration,
+    SocialFeed,
+}
 
-/// 登记一个渠道前缀。同一前缀重复登记以最后一次为准；前缀须非空。
-pub fn register(prefix: &'static str, platform: &'static str) {
-    if prefix.is_empty() || platform.is_empty() {
-        return;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChannelSpec {
+    pub id: &'static str,
+    /// Nonempty for anchored routes. The empty prefix is reserved for legacy numeric targets.
+    pub prefix: &'static str,
+    pub capabilities: &'static [Capability],
+}
+
+impl ChannelSpec {
+    pub fn supports(self, capability: Capability) -> bool {
+        self.capabilities.contains(&capability)
     }
-    let mut guard = PREFIXES.lock().unwrap_or_else(|e| e.into_inner());
-    guard.retain(|(known, _)| *known != prefix);
-    guard.push((prefix, platform));
 }
 
-/// 会话所属渠道：按最长已登记前缀匹配；未命中即「无前缀会话」，由默认路由处理。
-pub fn chat_platform(id: &str) -> Option<&'static str> {
-    let guard = PREFIXES.lock().unwrap_or_else(|e| e.into_inner());
-    guard
-        .iter()
-        .filter(|(prefix, _)| id.starts_with(prefix))
-        .max_by_key(|(prefix, _)| prefix.len())
-        .map(|(_, platform)| *platform)
+static CHANNELS: RwLock<Vec<ChannelSpec>> = RwLock::new(Vec::new());
+
+pub fn register_channel(spec: ChannelSpec) {
+    if spec.id.is_empty() || spec.prefix.is_empty() { return; }
+    let mut channels = CHANNELS.write().unwrap_or_else(|e| e.into_inner());
+    channels.retain(|known| known.prefix != spec.prefix);
+    channels.push(spec);
 }
 
-/// 当前已登记的渠道前缀（诊断与测试用）。
+/// Compatibility for adapters that previously registered only an ID and prefix.
+pub fn register(prefix: &'static str, platform: &'static str) {
+    let spec = if (prefix, platform) == (qq::OFFICIAL.prefix, qq::OFFICIAL.id) {
+        qq::OFFICIAL
+    } else {
+        ChannelSpec { id: platform, prefix, capabilities: &[] }
+    };
+    register_channel(spec);
+}
+
+pub fn channel(chat: &str) -> Option<ChannelSpec> {
+    CHANNELS.read().unwrap_or_else(|e| e.into_inner()).iter()
+        .filter(|spec| chat.starts_with(spec.prefix))
+        .max_by_key(|spec| spec.prefix.len()).copied()
+        .or_else(|| chat.starts_with(qq::OFFICIAL.prefix).then_some(qq::OFFICIAL))
+        .or_else(|| qq::numeric_chat(chat).then_some(qq::ONEBOT))
+}
+
+/// The old routing API returns only anchored channels.
+pub fn chat_platform(chat: &str) -> Option<&'static str> {
+    channel(chat).filter(|spec| !spec.prefix.is_empty()).map(|spec| spec.id)
+}
+
+pub fn supports(chat: &str, capability: Capability) -> bool {
+    channel(chat).is_some_and(|spec| spec.supports(capability))
+}
+
+pub fn supports_all(chat: &str, required: &[Capability]) -> bool {
+    required.is_empty() || channel(chat).is_some_and(|spec| required.iter().all(|c| spec.supports(*c)))
+}
+
 pub fn registered() -> Vec<(&'static str, &'static str)> {
-    PREFIXES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .copied()
-        .collect()
+    CHANNELS.read().unwrap_or_else(|e| e.into_inner()).iter()
+        .map(|c| (c.prefix, c.id)).collect()
 }
 
 #[derive(Clone, Serialize)]
@@ -47,6 +88,21 @@ pub struct PlatformStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_plugins_are_portable_but_native_services_are_scoped() {
+        use Capability::*;
+        for id in ["42", "dm_42", "qq-official_group_123_room", "qq-official_private_123_member"] {
+            assert!(supports_all(id, &[Image, Video]));
+            assert_eq!(supports(id, GroupModeration), qq::numeric_chat(id));
+            assert_eq!(supports(id, SocialFeed), qq::numeric_chat(id));
+            assert_eq!(supports(id, VideoCaption), !qq::numeric_chat(id));
+        }
+        assert!(!supports_all("unregistered_room", &[Image]));
+        assert!(supports_all("unregistered_room", &[]));
+        assert!(!supports("dm_42_extra", GroupModeration));
+        assert!(!supports("0", SocialFeed));
+    }
 
     #[test]
     fn prefixes_resolve_by_longest_match_and_ignore_unknown_chats() {

@@ -83,7 +83,7 @@ async fn is_immediate(deps: &PipelineDeps, m: &MessageReceivedPayload) -> bool {
     is_direct_message(m, &deps.self_ids)
         || is_image_command(&m.text)
         || matches!(match_plugin_message(deps, m), Ok(Some(_)))
-        || crate::prefilter::official_reply_to_self(&deps.db_path, m).await
+        || crate::prefilter::indexed_reply_to_self(&deps.db_path, m).await
 }
 
 async fn dispatch_direct(
@@ -275,7 +275,7 @@ fn decision_ready(llm: &SharedLlm) -> bool {
 fn is_direct_message(m: &MessageReceivedPayload, self_ids: &SelfMsgIds) -> bool {
     m.at_me
         || m.chat_type == "private"
-        || m.reply_to.is_some_and(|id| crate::platform::chat_platform(&m.chat_id) != Some("qq_official") && self_ids.contains(id))
+        || m.reply_to.is_some_and(|id| !crate::platform::supports(&m.chat_id, crate::platform::Capability::IndexedQuotes) && self_ids.contains(id))
         || m.text.trim_start().starts_with("云团")
         || crate::decision::is_reply_attention_request(&m.text)
 }
@@ -397,7 +397,7 @@ async fn handle_inner(
                 }
             };
             if let Some(anchor_id) = unresolved_question_anchor(m, &snapshot) {
-                // Official QQ replies need the current event as their platform anchor.
+                // Anchored transports need the current event as their reply source.
                 let anchor_id = if crate::platform::chat_platform(&m.chat_id).is_some() {
                     m.msg_id
                 } else {

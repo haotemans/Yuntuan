@@ -24,7 +24,7 @@ use crate::platform::{valid_openid, OfficialQqConfig, QQ_OFFICIAL_ID, QQ_OFFICIA
 
 const TOKEN_URL: &str = "https://api.bot.qq.com/app/getAppAccessToken";
 const API_ROOT: &str = "https://api.bot.qq.com";
-const REPLY_TTL_SECONDS: i64 = 3600;
+use yuantuan_plugin_api::platform::qq::{GROUP_LIMIT, PRIVATE_LIMIT, REPLY_TTL_SECONDS};
 
 #[derive(Clone)]
 pub struct OfficialQq(Arc<Inner>);
@@ -178,8 +178,8 @@ impl OfficialQq {
         // Validate the complete payload before token requests, sequence allocation or uploads.
         let prepared = media::prepare(&self.0.db_path, &req.segments).await?;
         let (scope, kind, limit) = match req.chat_type {
-            ChatType::Group => ("groups", "group", 5_i64),
-            ChatType::Private => ("users", "private", 4_i64),
+            ChatType::Group => ("groups", "group", GROUP_LIMIT),
+            ChatType::Private => ("users", "private", PRIVATE_LIMIT),
         };
         let token = self.token().await?;
         let mut c = db::connect(&self.0.db_path).await?;

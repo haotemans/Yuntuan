@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use yuantuan_plugin_api::*;
+use yuantuan_plugin_api::platform::qq;
 
 const OPS: [Op; 3] = [Op::BotInfo, Op::CurrentIdentity, Op::Capabilities];
 
@@ -201,7 +202,14 @@ impl Handler {
                         "tools": tools, "availability_scope": "implementation_and_plugin_config",
                         "provider_permissions": "not_queried", "runtime_authorization_required": true,
                         "identity_kind": identity["identity_kind"],
-                        "reply_constraints": if official { json!({"passive_only":true,"ttl_seconds":3600,"per_source_limit":if ctx.chat_type=="group"{5}else{4},"max_images":1,"max_image_bytes":8*1024*1024}) } else { Value::Null },
+                        "channel_capabilities": platform::channel(&ctx.chat_id).map(|c| c.capabilities),
+                        "reply_constraints": if official { json!({
+                            "passive_only":true, "ttl_seconds":qq::REPLY_TTL_SECONDS,
+                            "per_source_limit":if ctx.chat_type=="group"{qq::GROUP_LIMIT}else{qq::PRIVATE_LIMIT},
+                            "max_images":1, "max_image_bytes":qq::MAX_IMAGE_BYTES,
+                            "max_videos":1, "max_video_bytes":qq::MAX_VIDEO_BYTES,
+                            "video_chunk_threshold":qq::VIDEO_CHUNK_THRESHOLD,
+                        }) } else { Value::Null },
                     }),
                 )
             }
@@ -244,6 +252,9 @@ impl Tool for Handler {
 
 #[async_trait]
 impl Skill for Handler {
+    fn available_in_chat(&self, chat_id: &str) -> bool {
+        platform::channel(chat_id).is_some_and(|c| c.id == qq::ONEBOT.id || c.id == qq::OFFICIAL.id)
+    }
     fn def(&self) -> SkillDef {
         SkillDef { name:self.op.name(), description:self.op.description(), prompt_template:String::new(), tools:vec![self.op.name()], role_hint:Some("严格区分当前上下文、实现能力和腾讯实际授权；OpenID与QQ号不可互相推断，记忆关联不授予权限。") }
     }

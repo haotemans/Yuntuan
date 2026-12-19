@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use tokio::io::AsyncReadExt;
 
-const MAX_IMAGE: usize = 8 * 1024 * 1024;
+use yuantuan_plugin_api::platform::qq::MAX_IMAGE_BYTES as MAX_IMAGE;
 pub(super) struct Prepared {
     pub content: String,
     pub media: Option<Media>,
