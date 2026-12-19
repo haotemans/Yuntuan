@@ -79,10 +79,11 @@ fn is_self_message(deps: &PipelineDeps, m: &MessageReceivedPayload) -> bool {
         || self_pid(deps).as_deref() == Some(m.sender_pid.as_str())
 }
 
-fn is_immediate(deps: &PipelineDeps, m: &MessageReceivedPayload) -> bool {
+async fn is_immediate(deps: &PipelineDeps, m: &MessageReceivedPayload) -> bool {
     is_direct_message(m, &deps.self_ids)
         || is_image_command(&m.text)
         || matches!(match_plugin_message(deps, m), Ok(Some(_)))
+        || crate::prefilter::official_reply_to_self(&deps.db_path, m).await
 }
 
 async fn dispatch_direct(
@@ -167,7 +168,7 @@ fn spawn_pipeline_with_period(deps: PipelineDeps, period: std::time::Duration) -
                     Ok(Event::MessageReceived(m)) => {
                         if is_self_message(&deps, &m) {
                             mark_processed(&deps.db_path, m.msg_id).await;
-                        } else if is_immediate(&deps, &m) {
+                        } else if is_immediate(&deps, &m).await {
                             dispatch_direct(&deps, &mut lanes, &mut workers, m).await;
                         }
                         // Ordinary messages were persisted by ingest. No timer
@@ -188,7 +189,7 @@ fn spawn_pipeline_with_period(deps: PipelineDeps, period: std::time::Duration) -
                     for mut batch in batches {
                         let mut ordinary = vec![];
                         for m in batch.messages {
-                            if is_immediate(&deps, &m) {
+                            if is_immediate(&deps, &m).await {
                                 // On restart never automatically replay commands
                                 // with external effects whose prior receipt is unknown.
                                 if m.msg_id <= startup_cutoff && (is_image_command(&m.text) || matches!(match_plugin_message(&deps,&m),Ok(Some(_)))) {
@@ -274,7 +275,7 @@ fn decision_ready(llm: &SharedLlm) -> bool {
 fn is_direct_message(m: &MessageReceivedPayload, self_ids: &SelfMsgIds) -> bool {
     m.at_me
         || m.chat_type == "private"
-        || m.reply_to.is_some_and(|id| self_ids.contains(id))
+        || m.reply_to.is_some_and(|id| crate::platform::chat_platform(&m.chat_id) != Some("qq_official") && self_ids.contains(id))
         || m.text.trim_start().starts_with("云团")
         || crate::decision::is_reply_attention_request(&m.text)
 }

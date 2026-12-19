@@ -88,3 +88,7 @@ V20 新增 SQLite 表 \`scheduled_tools\` 与待执行索引，记录工具、�
 [迁移 SQL](../../../crates/core/src/db/scheduled_agents_v23.sql) 追加计划与运行关联表，当前数据库版本23。原 scheduled_tools、任务、人物/消息/记忆及插件配置不改写。删除计划仅使历史的 schedule_id 置空，任务和工具回执保留。创建任务与触发收据/下一次时间使用同一写事务，失败整体回滚。规则见[定时任务](scheduler.md)。
 
 [V0.24 迁移 SQL](../../../crates/core/src/db/memory_identity_v24.sql) 新增平台无关的 `memory_identity_links`、`memory_aliases` 与 `memory_directory`，自动回填既有 `qq_memory_links` 并通过触发器保持向后兼容，当时数据库版本24。V27 已删除跨渠道关联表并把两个视图重建为渠道原生。
+
+## V30 渠道引用索引
+
+新增 platform_quote_keys，以消息外键关联渠道消息 ID、可选引用索引及未核实的引用预览。删除消息时联动清理。升级从 platform_messages 回填官方入站消息 ID，保留原发送序号；旧版未保存的出站索引和引用不补猜。官方渠道的 messages.reply_to 仅记录已解析的同会话本地消息编号。迁移和备份回归按版本30校验。

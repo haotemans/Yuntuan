@@ -71,7 +71,7 @@ async fn official_gateway_and_passive_replies_keep_namespaces_and_receipts() {
                     assert_eq!(recipient, "member");
                     assert_eq!(body["msg_id"], "private-message!");
                 }
-                Json(json!({"id":format!("{kind}-reply-{}",body["msg_seq"])}))
+                Json(json!({"id":format!("{kind}-reply-{}",body["msg_seq"]),"ext_info":{"ref_idx":"opaque-index="}}))
             },
         ));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -162,8 +162,10 @@ async fn official_gateway_and_passive_replies_keep_namespaces_and_receipts() {
         .is_err());
     let group_req = request(ChatType::Group, group.chat_id, group.msg_id);
     for seq in 1..=5 {
+        let receipt = adapter.send(group_req.clone()).await.unwrap();
+        assert_eq!(receipt["platform_ref_idx"], "opaque-index=");
         assert_eq!(
-            adapter.send(group_req.clone()).await.unwrap()["platform_message_id"],
+            receipt["platform_message_id"],
             format!("groups-reply-{seq}")
         );
     }
@@ -245,6 +247,56 @@ async fn official_images_upload_then_send_with_original_scope_and_opaque_receipt
     mode.store(2,Ordering::SeqCst);
     let error=adapter.send(last.unwrap()).await.unwrap_err();assert!(error.downcast_ref::<DeliveryUnconfirmed>().is_some());assert_eq!(sends.load(Ordering::SeqCst),3,"uncertain delivery must not be retried");
     server.abort();let database=c.database();drop(c);database.close().await;
+}
+
+#[tokio::test]
+async fn official_quotes_use_scoped_unique_keys_and_never_guess_from_text() {
+    use yuantuan_core::context_builder::{capture_reply_snapshot, ContextCfg};
+    let root = std::env::temp_dir().join(format!("yt-official-quotes-{}", rand_suffix()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("test.db");
+    let mut c = db::connect(&path).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    let timestamp: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')")
+        .fetch_one(&mut *c).await.unwrap();
+    let bus = EventBus::default();
+    let mut rx = bus.subscribe();
+    let adapter = OfficialQq::new(OfficialQqConfig {
+        enabled:true, app_id:"123".into(), app_secret:"fixture".into(), ..Default::default()
+    }, path.clone(), bus).unwrap();
+    let source = json!({"id":"opaque-1","timestamp":timestamp,"content":"原文","group_openid":"room",
+        "author":{"id":"member"},"message_scene":{"ext":["msg_idx=abc=","auth=never-store"]}});
+    ingest::accept(&adapter, "GROUP_MESSAGE_CREATE", &source).await.unwrap();
+    let Event::MessageReceived(original) = rx.try_recv().unwrap() else { panic!() };
+    for (n, room, index, resolves) in [
+        (1, "room", "abc=", true), (2, "elsewhere", "abc=", false),
+        (3, "room", "unknown", false), (4, "room", "opaque-1", true),
+        (5, "room", "abc=", false),
+    ] {
+        let mut data = json!({"id":format!("quote-{n}"),"group_openid":room,"timestamp":timestamp,
+            "author":{"id":"other"},"content":"接着说","mentions":[{"is_you":true}],
+            "message_scene":{"ext":[format!("ref_msg_idx={index}"),"msg_idx=abc="]},
+            "msg_elements":[{"msg_idx":"different","content":"错误引用"},{"msg_idx":index,"content":"仅供参考"}]});
+        if n == 4 {
+            data["message_scene"] = Value::Null;
+            data["message_reference"] = json!({"message_id":index});
+        }
+        ingest::accept(&adapter, "GROUP_MESSAGE_CREATE", &data).await.unwrap();
+        let Event::MessageReceived(m) = rx.try_recv().unwrap() else { panic!() };
+        assert_eq!(m.reply_to, resolves.then_some(original.msg_id));
+        let snap = capture_reply_snapshot(&path, &m, m.msg_id, &ContextCfg::default()).await.unwrap();
+        if resolves {
+            assert_eq!(snap.quoted_messages[0].text, "原文");
+            assert_eq!(snap.quoted_messages[0].person_id, original.sender_pid);
+        } else {
+            assert!(snap.quoted_messages.is_empty());
+            assert_eq!(snap.dialogue["unverified_quote"]["text"], "仅供参考");
+        }
+    }
+    let db = c.database();
+    drop(c);
+    db.close().await;
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[tokio::test]

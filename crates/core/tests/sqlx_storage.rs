@@ -32,6 +32,26 @@ impl TestDb {
     }
 }
 
+#[tokio::test]
+async fn quote_index_upgrade_preserves_opaque_keys_without_inventing_replies() {
+    let rig = TestDb::new().await;
+    let mut c = db::connect(&rig.path).await.unwrap();
+    sqlx::raw_sql("DROP TABLE platform_quote_keys; PRAGMA user_version=29;
+        INSERT INTO persons(person_id,first_seen,last_seen) VALUES('member',1,1);
+        INSERT INTO messages(msg_id,chat_type,chat_id,sender_pid,text,ts) VALUES(1,'group','room','member','text',1);
+        INSERT INTO platform_messages(msg_id,platform,account,message_key,recipient,next_seq)
+        VALUES(1,'qq_official','123','key!','room',3);")
+        .execute(&mut *c).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_quote_keys q JOIN platform_messages p USING(msg_id)
+        JOIN messages m USING(msg_id) WHERE q.message_key='key!' AND q.msg_idx IS NULL AND m.reply_to IS NULL AND p.next_seq=3")
+        .fetch_one(&mut *c).await.unwrap();
+    assert_eq!(kept, 1);
+    drop(c);
+    rig.cleanup().await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn shared_pool_is_bounded_and_all_connections_enforce_sqlite_settings() {
     let rig = TestDb::new().await;
@@ -218,7 +238,7 @@ async fn backup_restores_a_consistent_snapshot_during_concurrent_writes() {
         .fetch_one(&mut *c)
         .await
         .unwrap();
-    assert_eq!((integrity.as_str(), version), ("ok", 29));
+    assert_eq!((integrity.as_str(), version), ("ok", 30));
     let image_source: (i64, String) = sqlx::query_as(
         "SELECT m.msg_id,i.observation FROM message_images i JOIN messages m ON m.msg_id=i.msg_id",
     )

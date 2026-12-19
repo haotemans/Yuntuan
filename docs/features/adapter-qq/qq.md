@@ -102,3 +102,9 @@ READY/RESUMED明确记录已连接；服务端Op7正常轮换记为INFO并短延
 
 
 页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。
+
+## 官方消息引用
+
+群聊和私聊入站只从 `message_scene.ext` 提取 `msg_idx`、`ref_msg_idx`，兼容 `message_reference.message_id`。出站确认保留字符串消息 ID 和可选的 `ext_info.ref_idx`。同一应用、会话和类型中，引用索引或消息 ID 唯一命中时写入本地引用关系；不把字符串转成 OneBot 数字编号。无法唯一匹配时，只取 `msg_elements` 中索引一致且唯一的短文本作未核实背景。不保存完整扩展信息，不凭昵称、正文相似度或相邻顺序猜测作者。
+
+字段样例见 [QQ SDK 引用事件](https://github.com/tencent-connect/qqbot-nodejs/issues/7) 和 [发送回执样例](https://github.com/AstrBotDevs/AstrBot/issues/6170)。模拟事件覆盖跨群、重号、引用摘要和回执；实际推送字段以当前账号为准。

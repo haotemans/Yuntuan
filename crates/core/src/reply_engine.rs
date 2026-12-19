@@ -900,12 +900,14 @@ async fn process_task_result(
         eng.self_ids.record(message_id);
     }
     if receipt.is_some() {
-        insert_self_message_ex(
+        insert_self_message_with_image(
             &eng.db_path,
             job,
             text,
             !artifacts.is_empty(),
             confirmed,
+            None,
+            result.as_ref().ok(),
         )
         .await;
     }
@@ -1036,7 +1038,7 @@ async fn process_plugin_result(
                 if let Some(id) = message_id {
                     eng.self_ids.record(id);
                 }
-                insert_self_message_ex(
+                insert_self_message_with_image(
                     &eng.db_path,
                     job,
                     &format!(
@@ -1045,6 +1047,8 @@ async fn process_plugin_result(
                     ),
                     true,
                     message_id,
+                    None,
+                    Some(&data),
                 )
                 .await;
                 let mut note = "下载结果已合并为聊天记录".to_owned();
@@ -1309,6 +1313,7 @@ async fn process_media_caption_with_file(
                 kind == "image",
                 message_id,
                 meme_id.filter(|_| confirmed),
+                Some(&data),
             )
             .await;
             let note = if retention == ArtifactRetention::DeleteAfterSend {
@@ -1480,12 +1485,14 @@ async fn process_bubbles_with_meme(
                 if let Some(id) = data.get("message_id").and_then(|x| x.as_i64()) {
                     eng.self_ids.record(id);
                 }
-                insert_self_message_ex(
+                insert_self_message_with_image(
                     &eng.db_path,
                     &job,
                     &b.text,
                     false,
                     data.get("message_id").and_then(|x| x.as_i64()),
+                    None,
+                    Some(&data),
                 )
                 .await;
                 eng.bus.publish(Event::BubbleSent(BubbleSentPayload {
@@ -1579,16 +1586,6 @@ async fn send_with_retry(eng: &ReplyEngine, job: &ReplyJob, req: &SendRequest) -
     result
 }
 
-async fn insert_self_message_ex(
-    db_path: &Path,
-    job: &ReplyJob,
-    text: &str,
-    has_image: bool,
-    external_msg_id: Option<i64>,
-) {
-    insert_self_message_with_image(db_path, job, text, has_image, external_msg_id, None).await;
-}
-
 async fn insert_self_message_with_image(
     db_path: &Path,
     job: &ReplyJob,
@@ -1596,6 +1593,7 @@ async fn insert_self_message_with_image(
     has_image: bool,
     external_msg_id: Option<i64>,
     meme_id: Option<i64>,
+    receipt: Option<&Value>,
 ) {
     let result: Result<()> = async {
         let mut conn = crate::db::connect(db_path).await?;
@@ -1607,6 +1605,13 @@ async fn insert_self_message_with_image(
             VALUES(?1,?2,'self','云团',?3,'[]',0,?4,?5,?6,
             (SELECT msg_id FROM messages WHERE msg_id=?7 AND chat_id=?1 AND chat_type=?2 AND sender_pid!='self')) RETURNING msg_id")
             .bind(&job.chat_id).bind(kind).bind(text).bind(has_image as i64).bind(now).bind(external_msg_id).bind(job.anchor_msg_id).fetch_one(&mut *tx).await?;
+        if let Some(data) = receipt.filter(|_| crate::platform::chat_platform(&job.chat_id) == Some("qq_official")) {
+            if let Some(key) = data["platform_message_id"].as_str().filter(|s| !s.is_empty() && s.len() <= 512) {
+                sqlx::query("INSERT INTO platform_quote_keys(msg_id,message_key,msg_idx) VALUES(?,?,?)")
+                    .bind(id).bind(key).bind(data["platform_ref_idx"].as_str())
+                    .execute(&mut *tx).await?;
+            }
+        }
         if let Some(meme_id) = meme_id {
             tx.execute("INSERT INTO message_images(msg_id,image_index,url,meme_id) SELECT ?1,0,'',id FROM meme_library WHERE id=?2",params![id,meme_id]).await?;
         }

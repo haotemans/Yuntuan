@@ -246,7 +246,13 @@ impl OfficialQq {
             .as_str()
             .filter(|s| !s.is_empty() && s.len() <= 512)
             .ok_or_else(|| DeliveryUnconfirmed("QQ 官方回复缺少消息回执".into()))?;
-        Ok(json!({"platform_message_id":id}))
+        let mut receipt = json!({"platform_message_id":id});
+        if let Some(index) = result["ext_info"]["ref_idx"].as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 512)
+        {
+            receipt["platform_ref_idx"] = json!(index);
+        }
+        Ok(receipt)
     }
 }
 
