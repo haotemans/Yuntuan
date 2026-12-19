@@ -248,6 +248,48 @@ async fn media_collection_recalls_the_source_then_forwards_and_cleans_only_after
 }
 
 #[tokio::test]
+async fn official_plugin_video_uses_one_reply_and_cleans_only_on_confirmation() {
+    use yuantuan_core::reply_engine::SendOperation;
+    yuantuan_core::platform::register("qq-official_", "qq_official");
+    for confirmed in [true, false] {
+        let files = TempFiles::new();
+        let chat = "qq-official_group_123_room";
+        let anchor = files.source(chat).await;
+        let path = files.artifact("movie.mp4");
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let capture = requests.clone();
+        let send: SendFn = Arc::new(move |r| {
+            capture.lock().unwrap().push(r);
+            Box::pin(async move {
+                Ok(if confirmed { json!({"platform_message_id":"opaque-video"}) } else { json!({}) })
+            })
+        });
+        let bus = EventBus::new(16);
+        let mut events = bus.subscribe();
+        let engine = files.engine(bus, send);
+        engine.enqueue_plugin_result(
+            chat.into(), ChatType::Group, 0, anchor, "作品标题".into(),
+            vec![path.to_string_lossy().into_owned()],
+            ArtifactRetention::DeleteAfterSend,
+            DeliveryPolicy { recall_source: true, forward_threshold: Some(1) },
+        ).unwrap();
+        assert!(engine.shutdown(Duration::from_secs(3)).await);
+        assert_eq!(path.exists(), !confirmed);
+        let sent = requests.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].operation, SendOperation::Message);
+        assert_eq!(sent[0].platform_reply.as_ref().unwrap().anchor_msg_id, anchor);
+        assert_eq!(sent[0].segments[0]["type"], "video");
+        assert_eq!(sent[0].segments[1]["data"]["text"], "作品标题");
+        let mut results = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let Event::BubbleSent(payload) = event { results.push(payload.ok); }
+        }
+        assert_eq!(results, [confirmed], "official replies must skip OneBot recall");
+    }
+}
+
+#[tokio::test]
 async fn failed_or_unconfirmed_forwards_keep_the_entire_collection() {
     use yuantuan_core::reply_engine::SendOperation;
     for reply in [None, Some(json!({"forward_id":"missing-message-id"}))] {

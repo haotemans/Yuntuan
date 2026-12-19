@@ -38,7 +38,7 @@ OneBot 在登录握手后接收 NapCat 的 `notice/notify/poke`。事件账号�
 
 配置存于主配置文件的 `[qq_official]`，默认关闭。管理面板只显示密钥是否已保存，留空保留原值。云团从 `api.bot.qq.com` 获取令牌和网关地址，主动连接安全 WebSocket，支持新旧官方网关域名。收到 READY 或 RESUMED 后显示已连接；断线时退避并尝试续接。协议见 [腾讯 WebSocket 文档](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html)。
 
-接收 `C2C_MESSAGE_CREATE`、`GROUP_AT_MESSAGE_CREATE`，以及群侧授权后的 `GROUP_MESSAGE_CREATE`。全量事件由官方 `mentions.is_you` 标记判定是否 @ 当前机器人，普通消息按现有群聊策略参与决策和记忆。可识别的图片交给现有视觉链路。`GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT`（群管理员开启/关闭「接收所有消息」）与 `GROUP_ADD_ROBOT` / `GROUP_DEL_ROBOT`（机器人加入/移出群聊）只更新渠道状态说明并记录日志，不入库消息。回复通过官方 API 被动发送文字或单张图片（可附文字），两种场景均在 60 分钟内，默认群聊每条最多 5 次、单聊最多 4 次，暂按标准群额度执行。回复使用原通道、原会话的锚点。明确被拒绝的发送（HTTP 401 令牌失效、HTTP 429 限流）会按 `Retry-After`（最多 3 秒）换令牌或等待后重试一次；5xx 等送达状态不明的响应只标记待确认，绝不重发。不同事件类型重复派发按账号和原始消息 ID 去重，发送序号先持久化。引用、主动推送、频道、视频/语音/文件与群管理留待扩展。详见 [全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 和 [发送规则](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)。
+接收 `C2C_MESSAGE_CREATE`、`GROUP_AT_MESSAGE_CREATE`，以及群侧授权后的 `GROUP_MESSAGE_CREATE`。全量事件由官方 `mentions.is_you` 标记判定是否 @ 当前机器人，普通消息按现有群聊策略参与决策和记忆。可识别的图片交给现有视觉链路。`GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT`（群管理员开启/关闭「接收所有消息」）与 `GROUP_ADD_ROBOT` / `GROUP_DEL_ROBOT`（机器人加入/移出群聊）只更新渠道状态说明并记录日志，不入库消息。回复通过官方 API 被动发送文字、单张图片或单个 MP4（可附文字），两种场景均在 60 分钟内，默认群聊每条最多 5 次、单聊最多 4 次，暂按标准群额度执行。回复使用原通道、原会话的锚点。明确被拒绝的发送（HTTP 401 令牌失效、HTTP 429 限流）会按 `Retry-After`（最多 3 秒）换令牌或等待后重试一次；5xx 等送达状态不明的响应只标记待确认，绝不重发。不同事件类型重复派发按账号和原始消息 ID 去重，发送序号先持久化。引用、主动推送、频道、语音/通用文件与群管理留待扩展。详见 [全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 和 [发送规则](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)。
 
 两条通道不再共享记忆库：记忆、画像与关系网按渠道隔离在各自的记忆空间，QQ 官方用户不会与 OneBot QQ 人物合并。旧配置的 `[qq_official.memory_links]`（OpenID = QQ 号）已废弃，字段仅保留解析兼容，值被忽略并在启动时告警。人物记忆的读取规则详见[记忆库](../core/memory.md)与[独立记忆空间](../core/memory-spaces.md)。
 
@@ -53,6 +53,8 @@ OneBot 在登录握手后接收 NapCat 的 `notice/notify/poke`。事件账号�
 - [`crates/adapter-qq/src/official.rs`](../../../crates/adapter-qq/src/official.rs)
 - [`crates/adapter-qq/src/official/gateway.rs`](../../../crates/adapter-qq/src/official/gateway.rs)
 - [`crates/adapter-qq/src/official/ingest.rs`](../../../crates/adapter-qq/src/official/ingest.rs)
+- [`crates/adapter-qq/src/official/media.rs`](../../../crates/adapter-qq/src/official/media.rs)
+- [`crates/adapter-qq/src/official/video.rs`](../../../crates/adapter-qq/src/official/video.rs)
 - [`crates/adapter-qq/src/platform.rs`](../../../crates/adapter-qq/src/platform.rs)
 - [`crates/adapter-qq/src/server.rs`](../../../crates/adapter-qq/src/server.rs)
 - [`crates/core/src/platform.rs`](../../../crates/core/src/platform.rs)
@@ -78,11 +80,13 @@ QQ空间通过装配层注入受限服务并复用现有NapcatSender，不导出
 
 OneBot 传输层通过 [`onebot_gateway`](../../../crates/adapter-qq/src/client.rs) 实现 `ProtocolGateway`，QQ 官方机器人通过 [`official_gateway`](../../../crates/adapter-qq/src/official.rs) 实现 `ProtocolGateway`，共同注册到 `ServiceRegistry` 供平台插件调用；[`avatar_resolver`](../../../crates/adapter-qq/src/lib.rs) 为核心记忆库注入 QQ 头像解析接口。核心只提供按已登记前缀判定渠道的 [`platform.rs`](../../../crates/core/src/platform.rs) 注册表。跨渠道身份关联已在 V27 移除。NapCat 动态 `SharedToken` 已下沉回 [`client.rs`](../../../crates/adapter-qq/src/client.rs)，不再由核心 `core` 持有 `napcat_slot`。
 
-## 官方图片、表情与生图回复
+## 官方图片、表情与视频回复
 
-适配层接收文字和至多一张图片，先完整预检再调用接口。库存表情的 base64、NAI 等插件本地图片、任务结果单张图片共用同一路径。单图上限8MiB，接受 PNG/JPEG/GIF/WebP 文件签名；GIF保留原始字节，不转换为静态首帧。腾讯侧格式、大小和审核限制仍以接口返回为准，上传成功不等于客户端可见或动画播放成功。单消息多图、合并转发、视频等在发送前拒绝。
+适配层接收文字和至多一个媒体附件，先完整预检再调用接口。库存表情的 base64、NAI 等插件本地图片、任务结果单张图片共用同一路径。单图上限8MiB，接受 PNG/JPEG/GIF/WebP 文件签名；GIF保留原始字节，不转换为静态首帧。腾讯侧格式、大小和审核限制仍以接口返回为准，上传成功不等于客户端可见或动画播放成功。单消息多附件、合并转发等在发送前拒绝。
 
-本地 file URL 必须解析到当前数据库父目录（data）内的普通文件，拒绝符号链接逃逸；不下载工具参数中的任意远端 URL。以纯 base64 file_data 调用同类型目标的 POST /v2/users/{openid}/files 或 /v2/groups/{group_openid}/files，固定 srv_send_msg=false。取得 file_info 后以 msg_type=7、media.file_info 和原消息 msg_id/msg_seq 发送，不公开本地图片 HTTP 地址。
+本地 file URL 必须解析到当前数据库父目录（data）内的普通文件，拒绝符号链接逃逸；不下载工具参数中的任意远端 URL。图片和小于 5 MiB 的视频以纯 base64 file_data 调用同类型目标的 POST /v2/users/{openid}/files 或 /v2/groups/{group_openid}/files，固定 srv_send_msg=false。取得 file_info 后以 msg_type=7、media.file_info 和原消息 msg_id/msg_seq 发送，不公开本地文件 HTTP 地址。
+
+采薇等插件的本地 MP4 必须包含 ftyp 标识，单个视频最大 100 MiB。视频使用 file_type=2。达到 5 MiB 时按[腾讯官方 SDK 的分片流程](https://github.com/tencent-connect/qqbot-nodejs/blob/main/src/protocol/api/media-chunked.ts)申请 upload_prepare，逐片 PUT 到腾讯云签名地址并提交 upload_part_finish，最后向同一目标的 /files 提交 upload_id。分片不携带机器人凭据。模拟接口测试覆盖群聊直传、私聊分片、末片长度、原消息锚点与回执。真实平台审核和客户端播放仍需实测。
 
 协议参见[腾讯富媒体接口](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/rich-media.md)与[官方 SDK 示例](https://github.com/tencent-connect/botpy/blob/master/examples/demo_group_reply_file.py)。公开文档仍将 file_data 标为未支持；本轮真实账号已用本地 PNG 上传取得 file_info，这只证明该账号当前接口可用，不推广为所有账号保证。腾讯拒绝时报告上传失败并保留产物，不自动改走公网托管。
 

@@ -1000,7 +1000,8 @@ async fn process_plugin_result(
             return;
         }
     }
-    if policy.recall_source && !artifacts.is_empty() && job.chat_type == ChatType::Group {
+    let platform = crate::platform::chat_platform(&job.chat_id);
+    if platform.is_none() && policy.recall_source && !artifacts.is_empty() && job.chat_type == ChatType::Group {
         if let Err(error) = recall_source(eng, job).await {
             warn!(chat_id=%job.chat_id, %error, "原分享消息撤回失败，继续发送下载结果");
             eng.bus.publish(Event::BubbleSent(BubbleSentPayload {
@@ -1013,7 +1014,7 @@ async fn process_plugin_result(
         }
     }
     if !artifacts.is_empty()
-        && crate::platform::chat_platform(&job.chat_id).is_none()
+        && platform.is_none()
         && policy
             .forward_threshold
             .is_some_and(|n| artifacts.len() >= n.max(1))
@@ -1085,14 +1086,17 @@ async fn process_plugin_result(
         }));
         return;
     }
-    // A generated image and its caption are one QQ message. Never announce
-    // success in a separate text message before attempting delivery.
-    if artifacts.len() == 1 && media_kind(&artifacts[0]).ok() == Some("image") {
+    // Keep the caption and the attachment in a single passive reply.
+    let single = match artifacts {
+        [path] => media_kind(path).ok(),
+        _ => None,
+    };
+    if let Some(kind) = single.filter(|k| *k == "image" || platform == Some("qq_official")) {
         let delivery = process_media_caption(
             eng,
             job,
             &artifacts[0],
-            "image",
+            kind,
             "插件附件",
             retention,
             Some(text),
@@ -1103,13 +1107,17 @@ async fn process_plugin_result(
                 eng,
                 job,
                 &[Bubble {
-                    text: "QQ 图片发送失败，图片文件已保留，请稍后重试。".into(),
+                    text: if kind == "video" {
+                        "视频已下载，但 QQ 发送失败，文件已保留，请稍后重试。"
+                    } else {
+                        "QQ 图片发送失败，图片文件已保留，请稍后重试。"
+                    }.into(),
                     at: false,
                     meme: None,
                 }],
             )
             .await;
-        } else if delivery == MediaDelivery::Unconfirmed && crate::platform::chat_platform(&job.chat_id).is_none() {
+        } else if delivery == MediaDelivery::Unconfirmed && platform.is_none() {
             process_bubbles(
                 eng,
                 job,
@@ -1291,7 +1299,7 @@ async fn process_media_caption_with_file(
             if crate::platform::chat_platform(&job.chat_id).is_some() && !confirmed {
                 eng.bus.publish(Event::BubbleSent(BubbleSentPayload {
                     chat_id:job.chat_id.clone(),bubble_index:0,total:1,ok:false,
-                    note:Some("QQ 官方图片未返回消息回执，送达待确认，保留文件且不自动重发".into()),
+                    note:Some("QQ 官方媒体未返回消息回执，送达待确认，保留文件且不自动重发".into()),
                 }));
                 return MediaDelivery::Unconfirmed;
             }

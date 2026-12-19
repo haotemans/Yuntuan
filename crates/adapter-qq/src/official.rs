@@ -2,6 +2,7 @@
 mod gateway;
 mod ingest;
 mod media;
+mod video;
 
 use anyhow::{anyhow, ensure, Context, Result};
 use reqwest::{Client, Response, Url};
@@ -201,8 +202,8 @@ impl OfficialQq {
         .context("QQ 官方回复来源不匹配、已过期或达到回复次数上限")?;
         ensure!(valid_openid(&recipient), "QQ 官方回复目标无效");
         drop(c);
-        let uploaded = if let Some(image) = prepared.image {
-            Some(self.upload_image(scope, &recipient, &token, image).await?)
+        let uploaded = if let Some(media) = prepared.media {
+            Some(self.upload_media(scope, &recipient, &token, media).await?)
         } else { None };
         let mut payload=json!({"content":prepared.content,"msg_type":0,"msg_id":msg_id,"msg_seq":seq});
         if let Some(file_info)=uploaded {
