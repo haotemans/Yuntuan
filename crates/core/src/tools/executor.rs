@@ -71,9 +71,18 @@ impl Execution {
     pub fn history_record(&self) -> Value {
         let mut result = serde_json::to_value(&self.result).unwrap();
         if let Some(output) = result.get_mut("output").filter(|v| v.is_object()) {
-            if output["data"].to_string().len() > 16_000 {
-                let preview = output["data"]
-                    .to_string()
+            // A single MCP descriptor may occupy 40 KB, plus its catalog envelope.
+            let limit = if self.call.name == "tencent-docs.catalog"
+                && output["data"]["kind"] == "schema"
+                && output["data"]["tool"]["inputSchema"].is_object()
+            {
+                40_128
+            } else {
+                16_000
+            };
+            let data = output["data"].to_string();
+            if data.len() > limit {
+                let preview = data
                     .chars()
                     .take(4000)
                     .collect::<String>();
@@ -173,8 +182,13 @@ pub async fn execute(
     let receipt =
         runtime::begin_tool_invocation(path, id, s, ctx, &call, &definition, protocol).await?;
     let started = Instant::now();
-    let remaining = s.deadline.saturating_sub(crate::window::now()).max(1) as u64 * 1000;
-    let timeout = Duration::from_millis(definition.policy.timeout_ms.min(remaining));
+    // The receipt commit itself can span the deadline. Close it as unstarted.
+    let Some(remaining) = s.remaining() else {
+        let mut execution = reject(ToolErrorKind::Timeout, "任务时间预算用完，未调用工具".into());
+        execution.result.receipt_id = Some(receipt);
+        return Ok(execution);
+    };
+    let timeout = Duration::from_millis(definition.policy.timeout_ms).min(remaining);
     let future =
         std::panic::AssertUnwindSafe(tool.call(ctx, call.arguments.clone())).catch_unwind();
     let run = async {

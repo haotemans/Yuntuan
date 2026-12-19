@@ -130,6 +130,50 @@ fn response(name: &str, args: &str) -> Value {
 }
 
 #[tokio::test]
+async fn expired_tool_calls_never_start_or_leave_an_uncertain_receipt() {
+    let f = Fixture::new().await;
+    let (id, mut cp, ctx) = f.task().await;
+    let (r, calls) = registry("ok", ToolEffect::ReadOnly);
+    let mut c = db::connect(&f.db()).await.unwrap();
+    for stale_checkpoint in [true, false] {
+        if stale_checkpoint {
+            sqlx::query("UPDATE task_runtime SET deadline=unixepoch() WHERE task_id=?")
+                .bind(&id).execute(&mut *c).await.unwrap();
+        } else {
+            sqlx::query("UPDATE task_runtime SET deadline=unixepoch()+60 WHERE task_id=?")
+                .bind(&id).execute(&mut *c).await.unwrap();
+            cp.deadline = 1;
+        }
+        let err = executor::execute(&f.db(), &r, &ctx, &cp, call(json!({"q":1})), ToolProtocol::Json)
+            .await.err().expect("expired call must be stopped");
+        assert!(err.to_string().contains("时间预算"));
+        assert!(!runtime::uncertain(&f.db(), &id).await.unwrap());
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn single_catalog_schema_survives_model_projection_but_other_results_stay_bounded() {
+    let f = Fixture::new().await;
+    let (_, cp, ctx) = f.task().await;
+    let (r, _) = registry("ok", ToolEffect::ReadOnly);
+    let mut execution = executor::execute(&f.db(), &r, &ctx, &cp, call(json!({"q":1})), ToolProtocol::Native)
+        .await.unwrap();
+    let data = json!({"kind":"schema","tool":{"name":"read","description":"x".repeat(39_800),
+        "inputSchema":{"type":"object","required":["document_id"]}}});
+    execution.result.output.as_mut().unwrap().data = data.clone();
+    assert_eq!(execution.history_record()["result"]["output"]["data"]["truncated"], true);
+    execution.call.name = "tencent-docs.catalog".into();
+    execution.result.name = execution.call.name.clone();
+    let record = execution.history_record();
+    assert_eq!(record["result"]["output"]["data"], data);
+    let transcript = protocol::transcript(&[record]).unwrap();
+    assert!(transcript[1]["content"].as_str().unwrap().contains("document_id"));
+    execution.result.output.as_mut().unwrap().data["tool"]["description"] = json!("x".repeat(41_000));
+    assert_eq!(execution.history_record()["result"]["output"]["data"]["truncated"], true);
+}
+
+#[tokio::test]
 async fn preconditions_have_no_effect_and_registration_preserves_switches_and_scopes() {
     let f = Fixture::new().await;
     let (id, mut cp, ctx) = f.task().await;

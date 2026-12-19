@@ -171,11 +171,15 @@ pub async fn register_quark(path: &Path, tools: &Registry, url: &str, title: &st
     ensure_readonly(path, tools, QUARK_INSPECT, &args).await?;
     let mut c = db::connect(path).await?;
     let due = next_daily(now(), BEIJING_OFFSET, 9, 0);
-    let row=sqlx::query("INSERT INTO scheduled_tools(title,tool_name,resource_key,arguments_json,timezone_offset_minutes,local_hour,local_minute,next_run_at) SELECT ?,?,?,?,480,9,0,? WHERE (SELECT count(*) FROM scheduled_tools WHERE tool_name=?)<200 OR EXISTS(SELECT 1 FROM scheduled_tools WHERE tool_name=? AND resource_key=?) ON CONFLICT(tool_name,resource_key) DO UPDATE SET title=excluded.title,enabled=1 RETURNING id")
+    let row=sqlx::query("INSERT INTO scheduled_tools(title,tool_name,resource_key,arguments_json,timezone_offset_minutes,local_hour,local_minute,next_run_at)
+        SELECT ?,?,?,?,480,9,0,? WHERE ((SELECT count(*) FROM scheduled_tools)<400
+        AND (SELECT count(*) FROM scheduled_tools WHERE tool_name=?)<200)
+        OR EXISTS(SELECT 1 FROM scheduled_tools WHERE tool_name=? AND resource_key=?)
+        ON CONFLICT(tool_name,resource_key) DO UPDATE SET title=excluded.title,enabled=1 RETURNING id")
         .bind(if label.is_empty(){"夸克分享链接"}else{label})
         .bind(QUARK_INSPECT).bind(&url).bind(args.to_string()).bind(due)
         .bind(QUARK_INSPECT).bind(QUARK_INSPECT).bind(&url)
-        .fetch_optional(&mut *c).await?.context("最多登记200条分享检查任务，请先删除不用的记录")?;
+        .fetch_optional(&mut *c).await?.context("已达定时工具总数400条或分享检查200条上限，请先删除不用的记录")?;
     Ok(row.try_get("id")?)
 }
 
@@ -434,6 +438,18 @@ mod tests {
             id
         );
         assert_eq!(list_quark(&path).await.unwrap().len(), 1);
+        // Both registration routes share the total cap. Existing watches remain editable.
+        sqlx::query("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<399)
+            INSERT INTO scheduled_tools(title,tool_name,resource_key,arguments_json,next_run_at)
+            SELECT 'fixture','quark-drive.search',CAST(i AS TEXT),'{}',1 FROM n")
+            .execute(&mut *c).await.unwrap();
+        let new_url = "https://pan.quark.cn/s/new";
+        assert!(register_quark(&path, &tools, new_url, "").await.is_err());
+        assert!(register_task(&path, &tools, QUARK_INSPECT, new_url, "", "09:00").await.is_err());
+        assert_eq!(register_quark(&path, &tools, "https://pan.quark.cn/s/test123", "满额改标题")
+            .await.unwrap(), id);
+        sqlx::query("DELETE FROM scheduled_tools WHERE tool_name='quark-drive.search'")
+            .execute(&mut *c).await.unwrap();
         check_now(&path, &tools, id).await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(
