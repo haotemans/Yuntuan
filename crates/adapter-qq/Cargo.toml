@@ -18,6 +18,8 @@ sqlx.workspace = true
 anyhow = "1"
 tracing = "0.1"
 base64 = "0.22"
+md-5 = "0.10"
+sha1 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 
 [dev-dependencies]

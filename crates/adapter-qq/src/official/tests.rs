@@ -582,6 +582,124 @@ async fn official_media_preflight_rejects_mixed_payloads_and_paths_outside_data(
     let outside=root.with_extension("png");std::fs::write(&outside,b"\x89PNG\r\n\x1a\nfixture").unwrap();
     assert!(media::prepare(&db,&json!([{"type":"image","data":{"file":yuantuan_core::meme::file_url(&outside)}}])).await.is_err());
     let gif=b"GIF89a-original-animated-bytes";let result=media::prepare(&db,&json!([{"type":"image","data":{"file":format!("base64://{}",base64::engine::general_purpose::STANDARD.encode(gif))}}])).await.unwrap();
-    assert_eq!(base64::engine::general_purpose::STANDARD.decode(result.image.unwrap()).unwrap(),gif);
+    let Some(media::Media::Image(data)) = result.media else { panic!("expected image") };
+    assert_eq!(base64::engine::general_purpose::STANDARD.decode(data).unwrap(),gif);
     std::fs::remove_file(outside).unwrap();
+}
+
+#[tokio::test]
+async fn official_mp4_replies_upload_inline_or_in_parts_and_keep_the_original_target() {
+    use axum::{body::Bytes, extract::DefaultBodyLimit, routing::put};
+    use base64::Engine;
+    use md5::{Digest, Md5};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const MP4: &[u8] = b"\0\0\0\x18ftypmp42\0\0\0\0";
+    const BLOCK: usize = 5 * 1024 * 1024;
+    let root = std::env::temp_dir().join(format!("yt-official-video-{}", rand_suffix()));
+    std::fs::create_dir_all(root.join("plugins/social-media/artifacts")).unwrap();
+    let path = root.join("test.db");
+    let file = root.join("plugins/social-media/artifacts/video.mp4");
+    let mut c = db::connect(&path).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    let mut adapter = OfficialQq::new(OfficialQqConfig {
+        enabled: true, app_id: "123".into(), app_secret: "fixture".into(), ..Default::default()
+    }, path.clone(), EventBus::default()).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let finished = Arc::new(AtomicUsize::new(0));
+    let count = finished.clone();
+    let router = Router::new()
+        .route("/token", post(|| async { Json(json!({"access_token":"test","expires_in":7200})) }))
+        .route("/v2/groups/room/files", post(|Json(body): Json<Value>| async move {
+            assert_eq!(body["file_type"], 2);
+            assert_eq!(body["srv_send_msg"], false);
+            assert_eq!(base64::engine::general_purpose::STANDARD.decode(body["file_data"].as_str().unwrap()).unwrap(), MP4);
+            Json(json!({"file_info":"room-video"}))
+        }))
+        .route("/v2/users/member/upload_prepare", post(move |Json(body): Json<Value>| async move {
+            assert_eq!(body["file_type"], 2);
+            assert_eq!(body["file_size"], BLOCK + 7);
+            let mut data = MP4.to_vec();
+            data.resize(BLOCK + 7, 42);
+            assert_eq!(body["md5"], format!("{:x}", Md5::digest(&data)));
+            assert_eq!(body["md5_10m"], body["md5"]);
+            assert_eq!(body["sha1"], format!("{:x}", sha1::Sha1::digest(data)));
+            Json(json!({"upload_id":"test-upload","block_size":BLOCK,"parts":[
+                {"index":2,"presigned_url":format!("http://{addr}/cos/2")},
+                {"index":1,"presigned_url":format!("http://{addr}/cos/1")}
+            ]}))
+        }))
+        .route("/cos/{part}", put(|Path(part): Path<usize>, headers: HeaderMap, data: Bytes| async move {
+            assert!(!headers.contains_key("authorization") && !headers.contains_key("x-union-appid"));
+            if part == 1 {
+                assert_eq!(data.len(), BLOCK);
+                assert!(data.starts_with(MP4));
+            } else {
+                assert_eq!(&data[..], &[42; 7]);
+            }
+        }).layer(DefaultBodyLimit::max(BLOCK)))
+        .route("/v2/users/member/upload_part_finish", post(move |Json(body): Json<Value>| {
+            let count = count.clone();
+            async move {
+                let index = count.fetch_add(1, Ordering::SeqCst) + 1;
+                assert_eq!(body["upload_id"], "test-upload");
+                assert_eq!(body["part_index"], index);
+                assert_eq!(body["block_size"], if index == 1 { BLOCK } else { 7 });
+                if index == 2 { assert_eq!(body["md5"], format!("{:x}", Md5::digest([42; 7]))); }
+                Json(json!({}))
+            }
+        }))
+        .route("/v2/users/member/files", post(|Json(body): Json<Value>| async move {
+            assert_eq!(body, json!({"upload_id":"test-upload"}));
+            Json(json!({"file_info":"member-video"}))
+        }))
+        .route("/v2/{scope}/{recipient}/messages", post(|Path((scope, recipient)): Path<(String,String)>, Json(body): Json<Value>| async move {
+            assert!(matches!((scope.as_str(),recipient.as_str()), ("groups","room") | ("users","member")));
+            assert_eq!(body["media"]["file_info"], format!("{recipient}-video"));
+            assert_eq!(body["msg_id"], format!("{recipient}-source"));
+            assert_eq!(body["msg_seq"], 1);
+            assert_eq!(body["msg_type"], 7);
+            assert_eq!(body["content"], "作品标题");
+            Json(json!({"id":"video-receipt"}))
+        }));
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let inner = Arc::get_mut(&mut adapter.0).unwrap();
+    inner.token_url = format!("http://{addr}/token");
+    inner.api_root = format!("http://{addr}");
+
+    let segments = json!([{"type":"video","data":{"file":yuantuan_core::meme::file_url(&file)}},
+                          {"type":"text","data":{"text":"作品标题"}}]);
+    std::fs::write(&file, b"not a real mp4").unwrap();
+    assert!(media::prepare(&path, &segments).await.is_err());
+    std::fs::write(&file, MP4).unwrap();
+    std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_len(100*1024*1024 + 1).unwrap();
+    assert!(media::prepare(&path, &segments).await.is_err());
+    for (event, mut body, chat_type) in [
+        ("GROUP_AT_MESSAGE_CREATE", json!({"id":"room-source","group_openid":"room","author":{"member_openid":"member"},"content":"下载"}), ChatType::Group),
+        ("C2C_MESSAGE_CREATE", json!({"id":"member-source","author":{"user_openid":"member"},"content":"下载"}), ChatType::Private),
+    ] {
+        body["timestamp"] = json!(sqlx::query_scalar::<_, String>("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')").fetch_one(&mut *c).await.unwrap());
+        ingest::accept(&adapter, event, &body).await.unwrap();
+        let (anchor_msg_id,chat_id) = sqlx::query_as("SELECT msg_id,chat_id FROM messages ORDER BY msg_id DESC LIMIT 1").fetch_one(&mut *c).await.unwrap();
+        let mut data = MP4.to_vec();
+        if chat_type == ChatType::Private { data.resize(BLOCK + 7, 42); }
+        std::fs::write(&file, data).unwrap();
+        let req = SendRequest {
+            chat_type, target: 0, operation: SendOperation::Message,
+            platform_reply: Some(PlatformReply { platform: QQ_OFFICIAL_ID, chat_id, anchor_msg_id }),
+            segments: segments.clone(),
+        };
+        let mut mixed = req.clone();
+        mixed.segments[1] = json!({"type":"image","data":{"file":"base64://broken"}});
+        assert!(adapter.send(mixed).await.is_err());
+        let receipt = adapter.send(req).await.unwrap();
+        assert_eq!(receipt["platform_message_id"], "video-receipt");
+    }
+    assert_eq!(finished.load(Ordering::SeqCst), 2);
+    server.abort();
+    let database = c.database();
+    drop(c);
+    database.close().await;
+    std::fs::remove_dir_all(root).unwrap();
 }
