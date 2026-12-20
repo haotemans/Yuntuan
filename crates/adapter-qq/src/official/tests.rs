@@ -673,7 +673,7 @@ async fn official_mp4_replies_upload_inline_or_in_parts_and_keep_the_original_ta
             assert_eq!(body["md5"], format!("{:x}", Md5::digest(&data)));
             assert_eq!(body["md5_10m"], body["md5"]);
             assert_eq!(body["sha1"], format!("{:x}", sha1::Sha1::digest(data)));
-            Json(json!({"upload_id":"test-upload","block_size":BLOCK,"parts":[
+            Json(json!({"upload_id":"test-upload","block_size":BLOCK.to_string(),"parts":[
                 {"index":2,"presigned_url":format!("http://{addr}/cos/2")},
                 {"index":1,"presigned_url":format!("http://{addr}/cos/1")}
             ]}))

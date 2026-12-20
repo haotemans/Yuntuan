@@ -56,7 +56,7 @@
 <script setup>
 import { onMounted,onUnmounted,reactive,ref,computed,watch } from 'vue'
 import { api } from '../api'
-const policy=ref({owner_qq:null,configured_owner_qq:null,grants:[],restart_supported:false}),plugins=ref([]),history=ref([]),grants=ref([]),owner=ref('')
+const policy=ref({owner_qq:null,configured_owner_qq:null,official_owners:[],configured_official_owners:[],grants:[],restart_supported:false}),plugins=ref([]),history=ref([]),grants=ref([]),owner=ref('')
 const error=ref(''),notice=ref(''),loading=ref(false),savingOwner=ref(false),savingGrants=ref(false),restarting=ref(false),dirty=ref(false)
 const official=ref('')
 const officialKeys=computed(()=>official.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))

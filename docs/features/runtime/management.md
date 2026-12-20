@@ -30,7 +30,7 @@
 全部接口复用现有管理员 Session，未认证返回401：
 
 - `GET /api/management`：当前/已保存主人、权限、插件投影、审计与运行维护支持情况。
-- `POST /api/management/owner` 每次只接受 `{qq}` 或 `{official_owners}`，保留另一渠道。官方列表最多 32 项，禁止重复，空数组解除全部官方绑定。接口区分已保存列表和当前生效列表。
+- `POST /api/management/owner` 每次只接受 `{qq}` 或 `{official_owners}`，保留另一渠道。官方列表最多 32 项，禁止重复，空数组解除全部官方绑定。接口区分已保存列表和当前生效列表。管理页在加载前将两者初始化为空数组，兼容旧配置。
 - `POST /api/management/permissions {grants}`：最多64名管理员，每条含 qq、plugins、configure、toggle、reload；拒绝重复 QQ、主人重复授权、未知插件。
 - `POST /api/management/plugins {plugin,operation,revision,patch?}`：和 Agent 共用的版本化插件维护入口。
 

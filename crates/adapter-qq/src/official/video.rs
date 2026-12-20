@@ -22,14 +22,47 @@ pub(super) struct Video {
 #[derive(Deserialize)]
 struct Plan {
     upload_id: String,
+    #[serde(deserialize_with = "positive_integer")]
     block_size: usize,
     parts: Vec<Part>,
 }
 
 #[derive(Deserialize)]
 struct Part {
+    #[serde(deserialize_with = "positive_integer")]
     index: usize,
     presigned_url: String,
+}
+
+// QQ may encode integer fields as decimal strings, including single-part plans.
+fn positive_integer<'de, D: serde::Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+    let n = match Value::deserialize(d)? {
+        Value::Number(n) => n.as_u64().and_then(|v| usize::try_from(v).ok()),
+        Value::String(s) if s.bytes().all(|c| c.is_ascii_digit()) => s.parse().ok(),
+        _ => None,
+    };
+    n.filter(|v| *v > 0).ok_or_else(|| serde::de::Error::custom("expected a positive integer"))
+}
+
+#[test]
+fn accepts_real_group_plan_and_rejects_malformed_lengths() {
+    let mut response = json!({
+        "upload_id":"test", "block_size":"24311902",
+        "parts":[{"index":1,"block_size":"24311902",
+            "presigned_url":"https://example.cos.accelerate.myqcloud.com/test"}],
+        "upload_config":{"concurrency":1}
+    });
+    for value in [json!("24311902"), json!(24311902)] {
+        response["block_size"] = value;
+        let plan: Plan = serde_json::from_value(response.clone()).unwrap();
+        assert_eq!(plan.urls(24_311_902).unwrap().len(), 1);
+        assert!(plan.urls(24_311_903).is_err());
+    }
+    for value in [json!(0), json!(""), json!("0"), json!("-1"), json!("3.5"), json!(1.5),
+        json!("18446744073709551616"), Value::Null] {
+        response["block_size"] = value;
+        assert!(serde_json::from_value::<Plan>(response.clone()).is_err());
+    }
 }
 
 impl Video {
