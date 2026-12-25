@@ -2,6 +2,12 @@
 target/
 node_modules/
 webui-frontend/node_modules/
+webui-frontend/.nsh/
+webui-frontend/dist/
+webui-frontend/test-results/
+webui-frontend/playwright-report/
+crates/webui/static/*
+!crates/webui/static/legacy-index.html
 data/
 *.db
 *.db-shm

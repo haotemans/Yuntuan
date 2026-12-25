@@ -41,7 +41,7 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 - [`crates/core/src/tools.rs`](../../../crates/core/src/tools.rs)
 - [`crates/core/src/tools/sandbox.rs`](../../../crates/core/src/tools/sandbox.rs)
 - [`crates/webui/src/tasks_api.rs`](../../../crates/webui/src/tasks_api.rs)
-- [`webui-frontend/src/views/Tasks.vue`](../../../webui-frontend/src/views/Tasks.vue)
+- [`webui-frontend/src/views/Tasks.jsx`](../../../webui-frontend/src/views/Tasks.jsx)
 
 ## 验证入口
 

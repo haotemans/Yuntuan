@@ -45,7 +45,7 @@ GitHub Actions 的聊天浏览器回归保存 `chat-ui-screenshots` 产物供桌
 
 顶部模型名称打开当前会话的 Chat 模型与上下文窗口设置，保存成功后关闭；未应用的更改在输入框旁提示并暂缓发送，切换会话清理设置草稿。Router / Chat / Agent 编排、调用统计、追踪与记忆入口统一收进“会话信息”抽屉。抽屉复用组件的遮罩、Escape 和焦点恢复行为。
 
-消息正文与输入框共享居中的最大768px内容宽度；用户消息为浅中性色气泡，机器人回复无外框。底部圆角输入框随文字增长（最大200px），保留 Enter 发送、Shift+Enter 换行和输入法组合输入保护；空会话将欢迎语和输入框居中。生成后输入框下方显示简短 `t/s` 与已知窗口占用，点击可查看完整统计。支持浅色/深色、移动端动态视口和安全区。实现见 [Chat.vue](../../../webui-frontend/src/views/Chat.vue) 与 [App.vue](../../../webui-frontend/src/App.vue)。
+消息正文与输入框共享居中的最大768px内容宽度；用户消息为浅中性色气泡，机器人回复无外框。底部圆角输入框随文字增长（最大200px），保留 Enter 发送、Shift+Enter 换行和输入法组合输入保护；空会话将欢迎语和输入框居中。生成后输入框下方显示简短 `t/s` 与已知窗口占用，点击可查看完整统计。支持浅色/深色、移动端动态视口和安全区。实现见 [Chat.jsx](../../../webui-frontend/src/views/Chat.jsx) 与 [App.jsx](../../../webui-frontend/App.tsx)。
 
 ## 边界与未验收项
 
@@ -57,7 +57,7 @@ GitHub Actions 的聊天浏览器回归保存 `chat-ui-screenshots` 产物供桌
 
 - [`crates/adapter-webchat/src/lib.rs`](../../../crates/adapter-webchat/src/lib.rs)
 - [`crates/webui/src/chat_api.rs`](../../../crates/webui/src/chat_api.rs)
-- [`webui-frontend/src/views/Chat.vue`](../../../webui-frontend/src/views/Chat.vue)
+- [`webui-frontend/src/views/Chat.jsx`](../../../webui-frontend/src/views/Chat.jsx)
 
 ## 验证入口
 

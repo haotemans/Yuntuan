@@ -1,0 +1,26 @@
+{
+  "name": "Yuntuan",
+  "id": "com.haotemans.yuntuan",
+  "version": "0.2.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "icon": "./src/assets/mascot.png",
+  "capabilities": {
+    "host": [
+      "app.state",
+      "app.navigate",
+      "app.replace",
+      "app.collapse",
+      "app.theme",
+      "auth.status",
+      "auth.login",
+      "auth.logout",
+      "kb.status"
+    ]
+  },
+  "web": {
+    "host": "./dist/host.js",
+    "base": "/",
+    "history": false
+  }
+}

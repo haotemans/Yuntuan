@@ -2,8 +2,12 @@
 # yuantuan 一体化镜像：内嵌前端，Node.js 支持管理员安装的夸克官方 CLI
 
 FROM node:22-bookworm-slim AS node-runtime
-FROM node-runtime AS frontend
+FROM node:24-trixie-slim AS frontend
 WORKDIR /app
+COPY webui-frontend/scripts/install-nsh.sh /tmp/install-nsh.sh
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && sh /tmp/install-nsh.sh /opt/nsh
+ENV PATH="/opt/nsh/bin:$PATH"
 COPY webui-frontend/package*.json webui-frontend/
 RUN cd webui-frontend && npm ci
 COPY webui-frontend/ webui-frontend/

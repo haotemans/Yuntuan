@@ -28,7 +28,10 @@ def managed_sources() -> set[str]:
         *ROOT.glob("crates/plugin-api/src/**/*.rs"),
         *ROOT.glob("crates/mcp-http/src/**/*.rs"),
         *ROOT.glob("plugins/*/src/**/*.rs"),
-        *ROOT.glob("webui-frontend/src/views/*.vue"),
+        *ROOT.glob("webui-frontend/src/views/*.[jt]sx"),
+        *ROOT.glob("webui-frontend/src/native/*.[jt]sx"),
+        *ROOT.glob("webui-frontend/App.tsx"),
+        *ROOT.glob("webui-frontend/src/host.jsx"),
     ]
     return {
         p.relative_to(ROOT).as_posix()

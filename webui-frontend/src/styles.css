@@ -164,6 +164,13 @@ pre,
 }
 
 .yt-content {
+  width: 100%;
+  height: 100%;
+  font: 14px/1.55 var(--yt-font);
+  color: var(--yt-ink-1);
+  background: var(--yt-bg);
+  user-select: text;
+  touch-action: auto;
   flex: 1;
   min-height: 0;
   overflow: auto;

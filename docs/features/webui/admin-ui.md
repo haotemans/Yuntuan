@@ -8,9 +8,13 @@
 
 ## 实际行为
 
+面板使用 [Native Shell 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0) 的 Web 目标。[应用入口](../../../webui-frontend/App.tsx) 根据会话和 [路由表](../../../webui-frontend/src/native/routes.ts) 选择页面，工作区控制导航、抽屉和页面生命周期。登录和知识库使用 NSH 组件。其余 19 个业务页面由 [浏览器宿主](../../../webui-frontend/src/host.jsx) 按需加载为 NSH Web 组件，使用 Preact 和 Signals 渲染表单、图谱和聊天等 DOM 内容。它们依赖浏览器 API，其他原生平台需要另行适配。
+
+宿主保管会话令牌，通过同源 HTTP 和 WebSocket 访问原接口。退出或凭据失效后关闭连接，历史记录与查询参数由宿主同步给 NSH。CI 生成一次静态站点，浏览器回归和 Linux 发布构建使用相同产物。Axum 为 WebAssembly 返回 application/wasm，HTML 需重新验证，带内容哈希的 panel 资源允许长期缓存。
+
 管理外壳桌面导航默认收为图标，名称通过统一悬浮提示展示。新布局使用独立偏好键`yt_admin_navigation`，首次升级时旧`yt_sider=expanded`不再覆盖图标默认值，之后手动展开/收起的选择仍会保存。侧栏与顶部的导航、主题、管理员图标支持鼠标悬停提示、键盘聚焦提示和Escape关闭，点击后收起提示；链接保留可访问名称与当前页标识，提示在body浮层显示以避开侧栏滚动裁切。管理员菜单改为点击打开。触屏导航抽屉始终显示文字，不依赖悬停；连接状态与页面正文保持直接可读。
 
-外壳源码：`webui-frontend/src/App.vue`、`webui-frontend/src/components/NavRail.vue`、`webui-frontend/src/components/IconHint.vue`、`webui-frontend/src/store/ui.js`。`dashboard-flow.spec.js`覆盖默认图标、悬停/焦点提示、Escape、展开持久化、主题/账号菜单和手机导航。
+外壳源码：`webui-frontend/App.tsx`、`webui-frontend/src/native/navigation-host.jsx`、`webui-frontend/src/native/Workspace.tsx`、`webui-frontend/src/store/ui.js`。`dashboard-flow.spec.js`覆盖默认图标、悬停/焦点提示、Escape、展开持久化、主题/账号菜单和手机导航。
 
 展开导航采用208px的“图标＋文字”横向列表，保留完整菜单名称和左对齐分组；收起仍为56px图标栏并提供悬浮提示，移动端沿用文字抽屉。滚动条采用细线样式，偏好键和路由不变。决策页将五项处理计数收进同一统计区，调度策略使用次要文字；列表突出原因、动作和时间，完整会话编号保留在提示及详情中，不再在每张卡片重复长内部ID。列表使用键盘可选按钮，详情仍保留原始事件和来源，未修改判断或执行逻辑。`trace-flow.spec.js`新增1280/960/390像素、展开名称不截断、长编号无横向溢出及键盘选择回归，GitHub Actions保存浅色/深色截图 `admin-layout-screenshots`；截图使用模拟数据，不代表真实模型调用结果。
 
@@ -29,7 +33,7 @@ Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏�
 侧栏新增 `/logs` [运行控制台](../runtime/console.md)，运行日志与进程接口沿用管理员 Bearer 鉴权。配置提交时同步登记用于日志脱敏的新凭据。
 
 - Rust Axum 后端提供受保护的 `/api/*`、`/ws` 和嵌入式静态前端；登录与状态接口例外处理。
-- Vue 管理页面提供总览、决策追踪、任务、配置等入口；WebSocket 推送观测事件，用于 UI 展示。
+- NSH Web 管理页面提供总览、决策追踪、任务、配置等入口；WebSocket 推送观测事件，用于 UI 展示。
 - 总览与决策追踪按本地 `msg_id` 合并同一条 `MessageReceived` 的 HTTP 历史和实时推送，保留持久事件编号用于分页。HTTP 请求期间到达的新事件会并入返回结果；不同消息编号即使文字、作者和时间相同也分别显示，缺少编号时不按正文猜测去重。
 - 总览记住最近 2000 个已见消息编号，避免重复推送叠加小时图。收发数、决策数和运行中任务数由受保护的 `/api/dashboard` 返回，相关实时事件触发约一秒合批刷新，避免已被快照计入的事件再次累加。请求失败保留最近一次数据并显示错误。
 - WebUI 的 HTTP 路由可使用已绑定的 TCP 监听器启动，记忆库接口回归直接复用该入口以避免并行测试抢占临时端口。
@@ -59,12 +63,14 @@ Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏�
 - [`crates/webui/src/static_files.rs`](../../../crates/webui/src/static_files.rs)
 - [`crates/webui/src/ws.rs`](../../../crates/webui/src/ws.rs)
 - [`webui-frontend/src/event-feed.js`](../../../webui-frontend/src/event-feed.js)
-- [`webui-frontend/src/views/Dashboard.vue`](../../../webui-frontend/src/views/Dashboard.vue)
-- [`webui-frontend/src/views/Login.vue`](../../../webui-frontend/src/views/Login.vue)
-- [`webui-frontend/src/views/PlatformHub.vue`](../../../webui-frontend/src/views/PlatformHub.vue)
-- [`webui-frontend/src/views/Trace.vue`](../../../webui-frontend/src/views/Trace.vue)
+- [`webui-frontend/src/views/Dashboard.jsx`](../../../webui-frontend/src/views/Dashboard.jsx)
+- [`webui-frontend/src/native/Login.tsx`](../../../webui-frontend/src/native/Login.tsx)
+- [`webui-frontend/src/views/PlatformHub.jsx`](../../../webui-frontend/src/views/PlatformHub.jsx)
+- [`webui-frontend/src/views/Trace.jsx`](../../../webui-frontend/src/views/Trace.jsx)
 
 ## 验证入口
+
+- [登录与会话回归](../../../webui-frontend/tests/login-flow.spec.js) 覆盖受保护页面、首次设置、错误密码、成功登录和会话失效。
 
 - [`crates/webui/tests/auth_status.rs`](../../../crates/webui/tests/auth_status.rs)
 - [`crates/webui/tests/pages_api.rs`](../../../crates/webui/tests/pages_api.rs)
@@ -105,7 +111,7 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 
 ## 云团任务与沙箱设置
 
-定时任务页默认显示「云团任务」，原入口移到「固定工具」标签，规则见[调度功能](../core/scheduler.md)。界面复用 Naive UI 卡片、主题变量与移动端单列布局，展示模型/Bash状态、自然语言要求、工具选择、每日时刻、预算、失败与带日期的执行记录。进入队列与完成分开显示，详情链接选择对应任务。
+定时任务页默认显示「云团任务」，原入口移到「固定工具」标签，规则见[调度功能](../core/scheduler.md)。界面复用 面板卡片、主题变量与移动端单列布局，展示模型/Bash状态、自然语言要求、工具选择、每日时刻、预算、失败与带日期的执行记录。进入队列与完成分开显示，详情链接选择对应任务。
 
 运行参数新增 Bash 配置卡片，保存保留现有其他节和密钥掩码还原机制。环境检查使用进程当前加载的配置，不使用草稿；配置修改需重启。预检不执行任意命令、不部署依赖。[浏览器回归](../../../webui-frontend/tests/agent-schedules.spec.js)覆盖 Agent 计划与沙箱表单，旧工具计划继续由 tasks-flow 验证。
 
@@ -115,7 +121,7 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 
 `Extras` 新增可选 `avatar_resolver` 槽位，由平台适配器注入头像 URL 解析器供记忆库接口使用，避免 WebUI 状态与具体平台硬绑定。
 
-受管理员认证保护的 `GET /api/memories/platforms` 返回各接入平台（`onebot`、`qq_official`、`web_chat`）的人物、记忆、摘要与图谱节点/关系计数；`/memories` 与 `/relations` 入口路由通过共享 `PlatformHub.vue` 先展示按平台隔离的概览卡片，再进入对应的 `:platform` 详情页。[`state.rs`](../../../crates/webui/src/state.rs) 以通用 `config_hooks` 替代原 `napcat_token_slot`，新增可选 `web_chat` 渠道槽位与注入式 `config_validators`（渠道配置校验与重启提示由装配层提供，WebUI 不依赖任何渠道类型）；[`events_api.rs`](../../../crates/webui/src/events_api.rs) 同步按 `memory_aliases` 排除 `self` 别名消息（V27 起该视图为渠道原生、无跨渠道别名），[`ws.rs`](../../../crates/webui/src/ws.rs) 在完成 WebSocket 升级握手前订阅 `EventBus`，消除握手刚结束时丢失紧随配置/状态事件的竞态。
+受管理员认证保护的 `GET /api/memories/platforms` 返回各接入平台（`onebot`、`qq_official`、`web_chat`）的人物、记忆、摘要与图谱节点/关系计数；`/memories` 与 `/relations` 入口路由通过共享 `PlatformHub.jsx` 先展示按平台隔离的概览卡片，再进入对应的 `:platform` 详情页。[`state.rs`](../../../crates/webui/src/state.rs) 以通用 `config_hooks` 替代原 `napcat_token_slot`，新增可选 `web_chat` 渠道槽位与注入式 `config_validators`（渠道配置校验与重启提示由装配层提供，WebUI 不依赖任何渠道类型）；[`events_api.rs`](../../../crates/webui/src/events_api.rs) 同步按 `memory_aliases` 排除 `self` 别名消息（V27 起该视图为渠道原生、无跨渠道别名），[`ws.rs`](../../../crates/webui/src/ws.rs) 在完成 WebSocket 升级握手前订阅 `EventBus`，消除握手刚结束时丢失紧随配置/状态事件的竞态。
 
 前端外壳统一了聊天与管理页面：默认路由 `/` 进入聊天界面 `/chat`，原仪表盘保留在 `/dashboard`；左侧主导航按「对话 / 数据 / 接入与扩展 / 模型与配置 / 系统」分组，聊天视图额外包含会话列表与可折叠上下文面板，管理视图复用同一套设计 token 与组件。
 
@@ -123,12 +129,12 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 
 ## 共享工作空间界面
 
-依据 [Google Chrome Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance) 的导航、响应式、颜色与可访问性指南调整外壳。`App.vue`、`NavRail.vue`、`styles.css`、`theme.js` 和 `store/ui.js` 共同维护主题与页面骨架；聊天和管理页使用同一组中性明暗色，蓝色用于交互与选中提示。保留 56px 图标导航及 208px 横向展开列表，分组为有名称的 section 和链接列表；当前页面使用 `aria-current` 及侧边短线，图标提示继续支持鼠标、键盘和 Escape。
+依据 [Google Chrome Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance) 的导航、响应式、颜色与可访问性指南调整外壳。`App.jsx`、`NavRail.jsx`、`styles.css`、`theme.js` 和 `store/ui.js` 共同维护主题与页面骨架；聊天和管理页使用同一组中性明暗色，蓝色用于交互与选中提示。保留 56px 图标导航及 208px 横向展开列表，分组为有名称的 section 和链接列表；当前页面使用 `aria-current` 及侧边短线，图标提示继续支持鼠标、键盘和 Escape。
 
-每页使用一个真实的 `h1`，管理顶栏显示当前位置，SPA 路由更新文档标题。页面首个键盘入口“跳到主要内容”直接聚焦标题；窄屏仍用现有 Naive UI 抽屉。首次访问跟随系统明暗偏好，显式切换后保留本地设置；切回系统当前主题时恢复跟随系统。HTML 提前声明 `color-scheme` 并应用本地偏好，运行时同步系统变化、跨标签页设置与 UA 控件主题。共享规则提供清晰焦点、强制颜色模式当前页标记、触屏导航最小 44px 点击范围和减少动画支持。
+每页使用一个真实的 `h1`，管理顶栏显示当前位置，SPA 路由更新文档标题。页面首个键盘入口“跳到主要内容”直接聚焦标题；窄屏仍用NSH 抽屉。首次访问跟随系统明暗偏好，显式切换后保留本地设置；切回系统当前主题时恢复跟随系统。面板宿主声明 `color-scheme` 并应用本地偏好，运行时同步系统变化、跨标签页设置与 UA 控件主题。共享规则提供清晰焦点、强制颜色模式当前页标记、触屏导航最小 44px 点击范围和减少动画支持。
 
 总览指标根据内容容器宽度采用 4 列、2 列或 1 列，避免出现“3 张加 1 张”的孤立排列；主内容列在容器宽度不足 820px 时堆叠，适应展开导航后可用空间变化，视口断点作为兼容回退。滚动容器使用标准 `scrollbar-width/color`，旧 WebKit 样式仅位于不支持标准属性的 fallback 中。项目仍以 ES2022 为目标，保留兼容的复制后排序/反转写法，不为静态扫描改成 ES2023 API。
 
-`JsonView.vue` 的高亮保持原始 JSON 文本，不重复渲染键的冒号；复制只在剪贴板 Promise 成功时显示“已复制”，权限拒绝或接口不可用时显示失败并允许重试。
+`JsonView.jsx` 的高亮保持原始 JSON 文本，不重复渲染键的冒号；复制只在剪贴板 Promise 成功时显示“已复制”，权限拒绝或接口不可用时显示失败并允许重试。
 
 浏览器回归在 GitHub Actions 执行：`dashboard-flow.spec.js` 覆盖 1440/960/390 宽度、跳转焦点、路由标题、导航语义、系统主题与显式偏好、强制颜色和减少动画；`trace-flow.spec.js` 覆盖长标识、暗色主题、JSON 内容及模拟剪贴板失败/成功；`chat-flow.spec.js` 覆盖共享主题、单一主标题与键盘入口，并保留模型选择、t/s、上下文和抽屉流程。`modern-workspace-screenshots`、`admin-layout-screenshots`、`chat-ui-screenshots` 是模拟 API 的界面证据，不代表真实模型或 QQ 发送验收。

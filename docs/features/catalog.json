@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "scope": "Current primary Rust modules and Vue views, not a claim of end-to-end acceptance",
+  "scope": "Current primary Rust modules and NSH Web screens, not a claim of end-to-end acceptance",
   "features": [
     {
       "id": "bot-management",
@@ -10,7 +10,7 @@
       "source": [
         "crates/core/src/management.rs",
         "crates/webui/src/management_api.rs",
-        "webui-frontend/src/views/Management.vue"
+        "webui-frontend/src/views/Management.jsx"
       ],
       "tests": [
         "crates/core/tests/management.rs",
@@ -25,7 +25,7 @@
       "title": "运行控制台与日志采集",
       "status": "新增代码入口（真实服务验收待完成）",
       "doc": "docs/features/runtime/console.md",
-      "source": ["crates/core/src/runtime_logs.rs", "crates/yuantuan/src/logging.rs", "crates/webui/src/logs_api.rs", "webui-frontend/src/views/Logs.vue"],
+      "source": ["crates/core/src/runtime_logs.rs", "crates/yuantuan/src/logging.rs", "crates/webui/src/logs_api.rs", "webui-frontend/src/views/Logs.jsx"],
       "tests": ["crates/core/src/runtime_logs.rs", "crates/yuantuan/src/logging.rs", "crates/webui/src/logs_api.rs", "webui-frontend/tests/logs-flow.spec.js"],
       "module": "runtime"
     },
@@ -58,7 +58,7 @@
         "crates/adapter-qq/src/platform.rs",
         "crates/adapter-qq/src/server.rs",
         "crates/core/src/platform.rs",
-        "webui-frontend/src/views/Platform.vue"
+        "webui-frontend/src/views/Platform.jsx"
       ],
       "tests": [
         "crates/core/src/platform.rs",
@@ -79,7 +79,7 @@
       "source": [
         "crates/adapter-webchat/src/lib.rs",
         "crates/webui/src/chat_api.rs",
-        "webui-frontend/src/views/Chat.vue"
+        "webui-frontend/src/views/Chat.jsx"
       ],
       "tests": [
         "crates/adapter-webchat/src/lib.rs",
@@ -152,7 +152,7 @@
         "crates/core/src/memory.rs",
         "crates/webui/src/memories.rs",
         "crates/webui/src/memories/activity.rs",
-        "webui-frontend/src/views/Memories.vue",
+        "webui-frontend/src/views/Memories.tsx",
         "crates/core/src/vision.rs",
         "crates/core/src/memory/refresh.rs",
         "crates/core/src/memory/portrait_queue.rs",
@@ -197,7 +197,7 @@
       "source": [
         "crates/core/src/personality.rs",
         "crates/webui/src/personality.rs",
-        "webui-frontend/src/views/Personality.vue"
+        "webui-frontend/src/views/Personality.jsx"
       ],
       "tests": [
         "webui-frontend/tests/personality-flow.spec.js",
@@ -215,7 +215,7 @@
         "crates/core/src/tools.rs",
         "crates/core/src/tools/sandbox.rs",
         "crates/webui/src/tasks_api.rs",
-        "webui-frontend/src/views/Tasks.vue",
+        "webui-frontend/src/views/Tasks.jsx",
         "crates/core/src/agent/runtime.rs",
         "crates/core/src/agent/delivery.rs",
         "crates/webui/src/runtime_api.rs",
@@ -251,12 +251,12 @@
         "crates/plugin-api/src/platform.rs",
         "crates/plugin-api/src/platform/qq.rs",
         "crates/webui/src/plugins_api.rs",
-        "webui-frontend/src/views/Plugins.vue",
+        "webui-frontend/src/views/Plugins.jsx",
         "crates/plugin-api/src/membership.rs",
         "crates/core/src/capabilities.rs",
         "crates/plugin-api/src/schema.rs",
         "crates/plugin-api/src/qzone.rs",
-        "webui-frontend/src/views/PluginSettings.vue",
+        "webui-frontend/src/views/PluginSettings.jsx",
         "crates/plugin-api/src/account.rs",
         "crates/webui/src/connector_auth.rs"
       ],
@@ -282,7 +282,7 @@
       "source": [
         "crates/core/src/mcp.rs",
         "crates/webui/src/mcp_api.rs",
-        "webui-frontend/src/views/Mcp.vue"
+        "webui-frontend/src/views/Mcp.jsx"
       ],
       "tests": [
         "crates/core/tests/plugin_host.rs"
@@ -298,7 +298,7 @@
         "crates/core/src/meme.rs",
         "crates/core/src/meme/context.rs",
         "crates/webui/src/memes.rs",
-        "webui-frontend/src/views/Meme.vue",
+        "webui-frontend/src/views/Meme.tsx",
         "crates/core/src/meme_pack.rs",
         "crates/core/src/meme_review.rs"
       ],
@@ -320,8 +320,8 @@
         "crates/core/src/llm/session.rs",
         "crates/webui/src/config_api.rs",
         "crates/webui/src/llm_test.rs",
-        "webui-frontend/src/views/Models.vue",
-        "webui-frontend/src/views/Params.vue"
+        "webui-frontend/src/views/Models.jsx",
+        "webui-frontend/src/views/Params.jsx"
       ],
       "tests": [
         "crates/webui/tests/config_hot.rs",
@@ -347,14 +347,19 @@
         "crates/webui/src/state.rs",
         "crates/webui/src/static_files.rs",
         "crates/webui/src/ws.rs",
-        "webui-frontend/src/views/Dashboard.vue",
-        "webui-frontend/src/views/Login.vue",
-        "webui-frontend/src/views/PlatformHub.vue",
-        "webui-frontend/src/views/Trace.vue"
+        "webui-frontend/App.tsx",
+        "webui-frontend/src/host.jsx",
+        "webui-frontend/src/native/Workspace.tsx",
+        "webui-frontend/src/native/navigation-host.jsx",
+        "webui-frontend/src/views/Dashboard.jsx",
+        "webui-frontend/src/native/Login.tsx",
+        "webui-frontend/src/views/PlatformHub.jsx",
+        "webui-frontend/src/views/Trace.jsx"
       ],
       "tests": [
         "crates/webui/tests/auth_status.rs",
         "crates/webui/tests/pages_api.rs",
+        "webui-frontend/tests/login-flow.spec.js",
         "webui-frontend/tests/dashboard-flow.spec.js",
         "webui-frontend/tests/trace-flow.spec.js"
       ],
@@ -383,7 +388,7 @@
       "source": [
         "crates/core/src/backup.rs",
         "crates/webui/src/backup_api.rs",
-        "webui-frontend/src/views/Backup.vue"
+        "webui-frontend/src/views/Backup.jsx"
       ],
       "tests": [
         "crates/webui/tests/pages_api.rs"
@@ -397,7 +402,7 @@
       "doc": "docs/features/webui/relations.md",
       "source": [
         "crates/webui/src/relations.rs",
-        "webui-frontend/src/views/Relations.vue"
+        "webui-frontend/src/views/Relations.jsx"
       ],
       "tests": [
         "webui-frontend/tests/relations-flow.spec.js"
@@ -428,7 +433,7 @@
       "status": "未实现：仅 UI 状态占位",
       "doc": "docs/features/webui/knowledge.md",
       "source": [
-        "webui-frontend/src/views/Kb.vue"
+        "webui-frontend/src/native/Kb.tsx"
       ],
       "tests": [],
       "module": "webui"
@@ -586,7 +591,7 @@
         "crates/core/src/scheduler/agents.rs",
         "crates/webui/src/agent_api.rs",
         "crates/webui/src/schedule_api.rs",
-        "webui-frontend/src/views/Schedules.vue"
+        "webui-frontend/src/views/Schedules.jsx"
       ],
       "tests": [
         "crates/core/tests/sqlx_storage.rs",

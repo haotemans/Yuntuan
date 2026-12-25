@@ -1,0 +1,58 @@
+@scope ([data-screen="Tasks"]) {
+  .execution-id { color:var(--yt-ink-3);font-size:11px;overflow-wrap:anywhere; }
+  .execution-pagination { margin-top:16px;justify-content:center; }
+  .list-error { margin-bottom:16px; }
+  .task-source { display:block;font-size:11px;color:var(--yt-ink-3);margin-top:5px; }
+  .task-goal strong { font-weight:500; }
+  .execution-summary { white-space:pre-wrap;overflow-wrap:anywhere; }
+  .n-card-header__main,.n-timeline-item-content__content { overflow-wrap:anywhere; }
+  .tool-error { display:block; color:var(--yt-ink-2); overflow-wrap:anywhere; }
+  .task-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: calc(100vh - 260px);
+    overflow-y: auto;
+  }
+  .task-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--yt-card-border);
+    border-radius: 8px;
+    cursor: pointer;
+    width:100%;text-align:left;background:transparent;font:inherit;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  .task-row:focus-visible { outline:2px solid var(--yt-primary);outline-offset:2px; }
+  .task-row:hover {
+    background: var(--yt-elevated);
+  }
+  .task-row.active {
+    background: var(--yt-active-bg);
+    border-color: var(--yt-primary);
+  }
+  .task-goal {
+    flex: 1;
+    min-width: 0;
+    font-size: 13.5px;
+    color: var(--yt-ink-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .task-budget {
+    font-size: 12px;
+    color: var(--yt-ink-3);
+  }
+  .task-brief { margin: 16px 0; padding: 14px; border: 1px solid var(--yt-card-border); border-radius: 8px; }
+  .brief-head,.brief-condition { display: flex; align-items: baseline; gap: 10px; }
+  .brief-condition { margin: 8px 0; flex-wrap: wrap; }
+  .brief-head { align-items: center; }
+  .brief-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .source { font-size: 12px; color: var(--yt-ink-3); }
+  @media (max-width: 767px) {
+    .task-list { max-height: 340px; }
+  }
+}

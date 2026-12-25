@@ -1,0 +1,9 @@
+.history-description { margin: 0 0 10px; color: var(--yt-ink-3); font-size: 13px; }
+.history-toolbar { margin-bottom: 12px; }
+.history-toolbar label { display: inline-flex; align-items: center; gap: 8px; color: var(--yt-ink-2); }
+.history-toolbar input { border: 1px solid var(--yt-card-border); border-radius: 6px; padding: 5px; background: var(--yt-surface); color: var(--yt-ink-1); }
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-list li { padding: 12px 0; border-bottom: 1px solid var(--yt-card-border); }
+.history-list li:last-child { border-bottom: 0; }
+.history-entry, .history-meta { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.history-meta { margin-top: 6px; color: var(--yt-ink-3); font-size: 12px; }

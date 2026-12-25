@@ -21,7 +21,7 @@
 
 - [`crates/core/src/backup.rs`](../../../crates/core/src/backup.rs)
 - [`crates/webui/src/backup_api.rs`](../../../crates/webui/src/backup_api.rs)
-- [`webui-frontend/src/views/Backup.vue`](../../../webui-frontend/src/views/Backup.vue)
+- [`webui-frontend/src/views/Backup.jsx`](../../../webui-frontend/src/views/Backup.jsx)
 
 ## 验证入口
 

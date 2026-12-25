@@ -4,9 +4,11 @@
   "version": "0.2.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "typecheck": "vue-tsc --noEmit",
-    "build": "npm run typecheck && vite build",
+    "dev": "vite preview --outDir ../crates/webui/static",
+    "typecheck": "nsh check App.tsx --tsc ./node_modules/.bin/tsc && tsc -p src",
+    "build": "npm run typecheck && npm run package:web",
+    "package:web": "vite build && nsh package App.tsx --target web --out dist/site && node scripts/embed.mjs",
+    "test:browser": "playwright test",
     "test:models": "playwright test models-flow.spec.js",
     "test:plugins": "playwright test plugins-flow.spec.js",
     "test:memes": "playwright test memes-flow.spec.js",
@@ -16,19 +18,15 @@
     "test:trace": "playwright test trace-flow.spec.js"
   },
   "dependencies": {
+    "@preact/signals": "2.12.0",
     "axios": "1.20.0",
-    "naive-ui": "2.45.3",
-    "pinia": "4.0.3",
-    "vis-network": "10.1.2",
-    "vue": "3.5.43",
-    "vue-router": "5.3.1"
+    "preact": "10.29.8",
+    "vis-network": "10.1.2"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
     "@types/node": "24.19.2",
-    "@vitejs/plugin-vue": "6.0.9",
     "typescript": "6.0.3",
-    "vite": "8.3.2",
-    "vue-tsc": "3.3.12"
+    "vite": "8.3.2"
   }
 }

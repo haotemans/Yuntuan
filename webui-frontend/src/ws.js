@@ -1,34 +1,31 @@
-import { ref } from 'vue'
+import { signal } from '@preact/signals'
 import { TOKEN_KEY } from './api'
 
-// 全局单条 /ws：顶栏连接灯 + 各页订阅（带 token query，浏览器 WS 无自定义头）
-export const wsConnected = ref(false)
+export const wsConnected = signal(false)
 const listeners = new Set()
-
-let ws = null
-let retryTimer = null
-
-function connect() {
-  const token = localStorage.getItem(TOKEN_KEY)
-  if (!token) return
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}`)
-  ws.onopen = () => { wsConnected.value = true }
-  ws.onclose = () => {
-    wsConnected.value = false
-    ws = null
-    if (!retryTimer) retryTimer = setTimeout(() => { retryTimer = null; connect() }, 3000)
-  }
-  ws.onerror = () => { try { ws?.close() } catch { /* ignore */ } }
-  ws.onmessage = (e) => {
-    let ev
-    try { ev = JSON.parse(e.data) } catch { return }
-    for (const fn of listeners) fn(ev)
-  }
-}
+let socket, retryTimer
 
 export function ensureWs() {
-  if (!ws && localStorage.getItem(TOKEN_KEY)) connect()
+  const token = localStorage.getItem(TOKEN_KEY)
+  if (!token || socket) return
+  const url = new URL('/ws', location.href)
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  url.searchParams.set('token', token)
+  const active = socket = new WebSocket(url.href)
+  active.onopen = () => { if (socket === active) wsConnected.value = true }
+  active.onclose = () => {
+    if (socket !== active) return
+    socket = undefined
+    wsConnected.value = false
+    retryTimer = setTimeout(ensureWs, 3000)
+  }
+  active.onerror = () => active.close()
+  active.onmessage = event => {
+    if (socket !== active) return
+    let item
+    try { item = JSON.parse(event.data) } catch { return }
+    for (const listener of listeners) listener(item)
+  }
 }
 
 export function subscribeWs(fn) {
@@ -37,8 +34,10 @@ export function subscribeWs(fn) {
   return () => listeners.delete(fn)
 }
 
-export function reconnectWs() {
-  try { ws?.close() } catch { /* ignore */ }
-  ws = null
-  if (!retryTimer) retryTimer = setTimeout(() => { retryTimer = null; connect() }, 200)
+export function disconnectWs() {
+  clearTimeout(retryTimer)
+  const previous = socket
+  socket = undefined
+  previous?.close()
+  wsConnected.value = false
 }

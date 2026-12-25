@@ -1,6 +1,5 @@
-//! 静态资源：rust-embed 内嵌 Vue 构建产物（webui-frontend/vite build → static/）。
+//! 静态资源：rust-embed 内嵌 NSH Web 和浏览器组件（CI 生成到 static/）。
 //! SPA 回退：未知路径回 index.html（客户端路由接管）；产物缺失时兜底 legacy-index.html。
-//! 产物入库是刻意的——无 node 的机器也能 cargo build（重新生成方法见根 README）。
 
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -34,7 +33,7 @@ fn asset_response(path: &str, request: &HeaderMap) -> Option<Response> {
         .flatten();
     let gzip = compressed.is_some();
     let file = compressed.or_else(|| Assets::get(path))?;
-    let cache = if path.starts_with("assets/") {
+    let cache = if path.starts_with("assets/") || path.starts_with("panel/") {
         "public, max-age=31536000, immutable"
     } else {
         // Reload the entry document after deployments, while reusing hashed assets.
@@ -87,6 +86,8 @@ fn mime_of(path: &str) -> &'static str {
         Some("css") => "text/css; charset=utf-8",
         Some("js") => "application/javascript; charset=utf-8",
         Some("mjs") => "application/javascript; charset=utf-8",
+        Some("wasm") => "application/wasm",
+        Some("webmanifest") => "application/manifest+json",
         Some("json") => "application/json; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
@@ -122,7 +123,7 @@ mod tests {
     #[tokio::test]
     async fn hashed_assets_use_precompressed_bytes_and_long_cache() {
         let gzip_path = Assets::iter()
-            .find(|p| p.starts_with("assets/") && p.ends_with(".js.gz"))
+            .find(|p| p.starts_with("panel/") && p.ends_with(".js.gz"))
             .expect("frontend build must include precompressed JavaScript");
         let path = gzip_path.strip_suffix(".gz").unwrap();
         for (encoding, compressed) in [("gzip", true), ("gzip;q=0, *", false)] {
@@ -152,8 +153,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn nsh_engine_is_served_as_webassembly() {
+        let path = Assets::iter().find(|p| p.ends_with(".wasm")).expect("NSH engine");
+        let response = serve(format!("/{path}").parse().unwrap(), HeaderMap::new()).await;
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/wasm");
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(body.starts_with(b"\0asm"));
+    }
+
+    #[tokio::test]
     async fn spa_entry_requires_revalidation_after_deployments() {
-        for path in ["/", "/models", "/relations"] {
+        for path in ["/", "/models", "/relations/onebot", "/plugins/qq"] {
             let response = serve(path.parse().unwrap(), HeaderMap::new()).await;
             assert_eq!(response.status(), StatusCode::OK);
             assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");

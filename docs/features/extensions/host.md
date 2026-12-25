@@ -52,8 +52,8 @@ QQ 官方渠道的单视频回归覆盖跳过撤回与转发、合并说明和�
 - [`crates/plugin-api/src/tools.rs`](../../../crates/plugin-api/src/tools.rs)
 - [`crates/plugin-api/src/platform.rs`](../../../crates/plugin-api/src/platform.rs)
 - [`crates/webui/src/plugins_api.rs`](../../../crates/webui/src/plugins_api.rs)
-- [`webui-frontend/src/views/Plugins.vue`](../../../webui-frontend/src/views/Plugins.vue)
-- [`webui-frontend/src/views/PluginSettings.vue`](../../../webui-frontend/src/views/PluginSettings.vue)
+- [`webui-frontend/src/views/Plugins.jsx`](../../../webui-frontend/src/views/Plugins.jsx)
+- [`webui-frontend/src/views/PluginSettings.jsx`](../../../webui-frontend/src/views/PluginSettings.jsx)
 
 ## 验证入口
 
@@ -85,13 +85,13 @@ Agent任务统一执行和回执规则以[任务功能](../core/tasks.md#v18-统
 
 ## 独立配置页与共享执行权限
 
-插件中心导航到 `/plugins/:name`，通用 [`PluginSettings.vue`](../../../webui-frontend/src/views/PluginSettings.vue) 承载概览、配置、Skills/Tools和运行状态；不为每个插件复制表单、启停或授权存储。保留工具参数契约、各类型独立开关、原会话范围及调用数；加载状态不等于账号连通或写入成功。页面来自同仓库独立插件页公共实现，新增插件由真实编译目录提供元数据，没有安装的服务不伪造为可用。
+插件中心导航到 `/plugins/:name`，通用 [`PluginSettings.jsx`](../../../webui-frontend/src/views/PluginSettings.jsx) 承载概览、配置、Skills/Tools和运行状态；不为每个插件复制表单、启停或授权存储。保留工具参数契约、各类型独立开关、原会话范围及调用数；加载状态不等于账号连通或写入成功。页面来自同仓库独立插件页公共实现，新增插件由真实编译目录提供元数据，没有安装的服务不伪造为可用。
 
 插件列表和详情复用通用页面样式以及同一套启用、应用中、待处理、需重启状态。配置页提供账号授权、检查连接和设置操作；保存期间展示实际加载状态，异步回读以最新请求为准。未保存的草稿保留，当前页启停与连接检查需要先处理草稿。
 
-[`PluginPreflight.vue`](../../../webui-frontend/src/components/PluginPreflight.vue) 只读预检指定群聊或私聊的已注册能力。逐项根据实际配置查看插件范围、能力开关、能力范围及宿主声明的 OneBot 和群聊要求。使用 OneBot 的插件还读取实时连接状态。预检确认的是会话配置，角色、账号和参数仍由正常执行路径核验。
+[`PluginPreflight.jsx`](../../../webui-frontend/src/components/PluginPreflight.jsx) 只读预检指定群聊或私聊的已注册能力。逐项根据实际配置查看插件范围、能力开关、能力范围及宿主声明的 OneBot 和群聊要求。使用 OneBot 的插件还读取实时连接状态。预检确认的是会话配置，角色、账号和参数仍由正常执行路径核验。
 
-[`PluginHistory.vue`](../../../webui-frontend/src/components/PluginHistory.vue) 分开显示在详情页的持久历史，由单独的本次启动计数作为补充。认证后的 `GET /api/plugins/{name}/history` 按插件前缀和可选时间范围读取最多 50 条已登记 Skill 与 Agent Tool 调用，包括会话、来源消息、任务 ID、状态和耗时。参数、响应正文和密钥不出现在历史响应中。面板以浏览器所在时区按日期筛选，结果待核实的调用单独标记。历史覆盖已持久化的调用入口，连接探针等进程内操作继续计入运行状态。
+[`PluginHistory.jsx`](../../../webui-frontend/src/components/PluginHistory.jsx) 分开显示在详情页的持久历史，由单独的本次启动计数作为补充。认证后的 `GET /api/plugins/{name}/history` 按插件前缀和可选时间范围读取最多 50 条已登记 Skill 与 Agent Tool 调用，包括会话、来源消息、任务 ID、状态和耗时。参数、响应正文和密钥不出现在历史响应中。面板以浏览器所在时区按日期筛选，结果待核实的调用单独标记。历史覆盖已持久化的调用入口，连接探针等进程内操作继续计入运行状态。
 
 `HostServices::authorize_tool_for_skill` 核验本插件已注册 Tool、可用性、SQLite 持久开关、类型化会话范围和最终参数，随后 Skill 委托共享业务连接器；不递归进入同插件 Tool Gate，以免单并发死锁。QQ空间在每个实际操作前采用此入口。它是可复用的委托接口，不是加载任意SKILL.md就能获得执行权。
 
@@ -117,7 +117,7 @@ Agent任务统一执行和回执规则以[任务功能](../core/tasks.md#v18-统
 
 ## 账号连接向导
 
-[`ConnectorAuth.vue`](../../../webui-frontend/src/components/ConnectorAuth.vue) 和 [`connector_auth.rs`](../../../crates/webui/src/connector_auth.rs) 提供独立于聊天工具的管理员连接向导：`GET/POST /api/plugins/auth/{name}` 查询/发起，`POST .../complete` 私密回填。仅接受 `quark-drive`、`tencent-docs` 且必须已编译注册，沿用全部 API 的 Bearer 会话检查；无公共授权回调、任意命令或任意远端地址入口。
+[`ConnectorAuth.jsx`](../../../webui-frontend/src/components/ConnectorAuth.jsx) 和 [`connector_auth.rs`](../../../crates/webui/src/connector_auth.rs) 提供独立于聊天工具的管理员连接向导：`GET/POST /api/plugins/auth/{name}` 查询/发起，`POST .../complete` 私密回填。仅接受 `quark-drive`、`tencent-docs` 且必须已编译注册，沿用全部 API 的 Bearer 会话检查；无公共授权回调、任意命令或任意远端地址入口。
 
 每插件仅一项有界后台操作，等待流程绑定发起会话并在10分钟后失效。状态仅返回阶段、经过限制的官方授权链接和脱敏结果；不返回凭据、CLI 原始输出或授权码。配置变更使用 PluginManager 同一更新锁内的字段补丁：不根据掩码目录重建设置，保留旧密钥、会话范围和限额，拒绝未知配置键，授权成功才启用。该入口本身不发 QQ 消息、不扩大群成员权限；现有聊天/Agent 执行仍检查超级管理员和能力范围。
 

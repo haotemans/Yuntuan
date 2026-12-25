@@ -1,0 +1,20 @@
+.agent-schedules {display:grid;gap:16px;min-width:0}
+.agent-grid {display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:16px;align-items:start}
+.agent-grid > * {min-width:0}
+.agent-grid .n-form-item {margin-bottom:12px}
+.capability-row,.job-head {display:flex;align-items:center;justify-content:space-between;gap:16px}
+.capability-row + .capability-row {border-top:1px solid var(--yt-card-border);padding-top:12px;margin-top:12px}
+.capability-row p,.agent-note {color:var(--yt-ink-3);font-size:12px;line-height:1.7;margin:6px 0 12px}
+.capability-actions,.job-actions,.job-tools {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.capability-actions {margin:8px 0 12px}
+a {color:var(--yt-primary);font-size:13px;text-decoration:none}
+.budget-fields {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+input[type=time] {padding:7px 10px;border:1px solid var(--yt-card-border);border-radius:6px;color:var(--yt-ink-1);background:var(--yt-surface);font:inherit;color-scheme:light}
+:global(html.dark .agent-schedules input[type=time]) {color-scheme:dark}
+.agent-job {padding:16px 0;border-bottom:1px solid var(--yt-card-border)}
+.agent-job:first-of-type {padding-top:0}.agent-job:last-of-type {border-bottom:0}
+.job-goal,.job-result p {white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}
+.job-result {background:var(--yt-surface);border:1px solid var(--yt-card-border);border-radius:8px;padding:12px;margin:12px 0;font-size:13px}
+.job-error {color:var(--yt-danger);overflow-wrap:anywhere}
+.run-list {border-top:1px solid var(--yt-card-border);margin-top:12px;font-size:12px}.run-list article {padding:10px 0;display:grid;gap:4px}
+@media(max-width:810px){.agent-grid{grid-template-columns:minmax(0,1fr)}.capability-row{align-items:flex-start}}

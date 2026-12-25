@@ -30,7 +30,7 @@
 - [`crates/core/src/meme.rs`](../../../crates/core/src/meme.rs)
 - [`crates/core/src/meme/context.rs`](../../../crates/core/src/meme/context.rs)
 - [`crates/webui/src/memes.rs`](../../../crates/webui/src/memes.rs)
-- [`webui-frontend/src/views/Meme.vue`](../../../webui-frontend/src/views/Meme.vue)
+- [`webui-frontend/src/views/Meme.tsx`](../../../webui-frontend/src/views/Meme.tsx)
 
 ## 验证入口
 

@@ -65,7 +65,7 @@ Skill默认入口为SKILL.md，接受1–32768字节UTF-8操作说明，保留fr
 ## 实现和验证
 
 - 核心：`crates/core/src/extensions.rs`、`crates/core/src/extensions/source.rs`、`crates/core/src/extensions/runner.py`。
-- Web：`crates/webui/src/extensions_api.rs`、`webui-frontend/src/components/RuntimeExtensions.vue`。
+- Web：`crates/webui/src/extensions_api.rs`、`webui-frontend/src/components/RuntimeExtensions.jsx`。
 - 单元测试：`crates/core/src/extensions/tests.rs`、`crates/core/src/extensions/runner_test.py`；身份拒绝、状态持久化与回退、来源边界、归档穿越/链接、校验失败。
 - API/浏览器：`crates/webui/tests/pages_api.rs`、`webui-frontend/tests/plugins-flow.spec.js`；登录保护、失败不注册、本地上传/链接、停用、手机布局。
 - Linux Docker回归：`crates/core/tests/extensions_docker.rs`；真实安装Skill与CLI、重启后调用、argv隔离、失败更新保留旧版本、持久文件与回退，不依赖外部模型或账号。
