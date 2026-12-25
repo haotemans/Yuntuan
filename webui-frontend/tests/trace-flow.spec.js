@@ -141,6 +141,8 @@ test('legacy person links retain node and edge focus across palette changes', as
   })
   let loads = 0
   const id = 'qq-official_user_1906510453_B'
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
   await page.route('**/api/relations?**', route => {
     loads++
     return route.fulfill({ json: { nodes: [{ id: 'self', name: '云团' }, { id, name: '吾鱼' }], edges: [{ from: 'self', to: id, familiar: 0.4 }] } })
@@ -160,6 +162,7 @@ test('legacy person links retain node and edge focus across palette changes', as
   await expectFocus('#fb7185')
   await expect(page.locator('.person-name')).toHaveText('吾鱼')
   expect(loads).toBe(1)
+  expect(errors).toEqual([])
 })
 
 test('JSON details preserve valid data and report clipboard failure honestly', async ({ page }) => {

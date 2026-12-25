@@ -51,6 +51,11 @@ export default screen(function Chat(props) {
   const modelError = ref('')
   const encodeModel = (provider, model) => JSON.stringify([provider, model])
   const binding = role => runtime.value?.bindings?.find(b => b.role === role)
+  const reasoning = computed(() => {
+    const chat = binding('chat')
+    if (!chat?.model || !('reasoning_effort' in chat)) return null
+    return ({ low: ['低', 1], medium: ['中', 2], high: ['高', 3] })[chat.reasoning_effort] || ['默认', 0]
+  })
   const selectionKey = computed(() => runtime.value?.selection ? encodeModel(runtime.value.selection.provider, runtime.value.selection.model) : null)
   const modelDirty = computed(() => draftModel.value !== selectionKey.value || draftWindow.value !== (runtime.value?.selection?.context_window ?? null))
   const modelOptions = computed(() => (runtime.value?.models || []).map(m => ({ value: encodeModel(m.provider, m.model), label: `${m.model} · ${m.provider}` })))
@@ -443,6 +448,11 @@ export default screen(function Chat(props) {
           </button> : null}
           <h1 class="chat-title" tabIndex={-1}>{"云团"}</h1>
           <span class="chat-head-spacer" />
+          {reasoning.value && <button type="button" class="chat-reasoning" onClick={() => { panelOpen.value = true }}
+            aria-label={'思考强度 · ' + reasoning.value[0] + '，查看会话信息'}>
+            <span aria-hidden="true" style={{ '--effort': reasoning.value[1] * 120 + 'deg' }} />
+            思考 · {reasoning.value[0]}
+          </button>}
           <button
             class="chat-details-trigger"
             aria-label="切换上下文面板"
@@ -600,7 +610,7 @@ export default screen(function Chat(props) {
         show={panelOpen.value}
         width={Math.min(360, viewportWidth.value - 24)}
         placement="right"
-        style={{ background: ui.dark ? '#111827' : '#ffffff' }}
+        style={{ background: 'var(--yt-surface)' }}
       >
         <NDrawerContent
           title="会话信息"
@@ -622,6 +632,7 @@ export default screen(function Chat(props) {
                   {role === 'chat' ? activeModel.value || '未配置' : binding(role)?.model || '未配置'}
                 </span>
               </div>))}
+              {reasoning.value && <p class="metric-note">Chat 思考强度 · {reasoning.value[0]}，由模型服务的角色配置决定。<RouterLink to="/models" class="chat-panel-link">查看配置</RouterLink></p>}
             </section>
             <section class="chat-panel-block">
               <div class="chat-panel-title">

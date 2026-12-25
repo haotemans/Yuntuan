@@ -181,8 +181,6 @@ const ChannelGraph = screen(function ChannelGraph() {
     const touchesSelf = edge.from === 'self' || edge.to === 'self'
     return {
       color: touchesSelf ? colors.value.primary : colors.value.muted,
-      highlight: focusBorder(),
-      hover: colors.value.primary,
       opacity: 0.55,
       inherit: false,
     }
@@ -274,8 +272,15 @@ const ChannelGraph = screen(function ChannelGraph() {
         // Opposite directions bend to opposite sides instead of overlapping.
         edges: {
           smooth: { enabled: true, type: 'curvedCW', roundness: 0.12 },
-          selectionWidth: 2,
-          hoverWidth: 1,
+          // vis-network applies the resting opacity to highlights by default.
+          // Keep the focused edge as vivid as its selected node.
+          chosen: {
+            edge(values, id, selected) {
+              values.color = selected ? focusBorder() : colors.value.primary
+              values.opacity = 1
+              values.width += selected ? 2 : 1
+            },
+          },
         },
         interaction: { hover: true, hideEdgesOnDrag: true },
         nodes: {
@@ -494,11 +499,11 @@ const ChannelGraph = screen(function ChannelGraph() {
                   <div class="edge-metrics mono">
                     <span class="metric-pill">
                       {"信任 "}
-                      {e.trust.toFixed(2)}
+                      {Number.isFinite(e.trust) ? e.trust.toFixed(2) : '—'}
                     </span>
                     <span class="metric-pill">
                       {"熟悉 "}
-                      {e.familiar.toFixed(2)}
+                      {Number.isFinite(e.familiar) ? e.familiar.toFixed(2) : '—'}
                     </span>
                   </div>
                 </button>))}

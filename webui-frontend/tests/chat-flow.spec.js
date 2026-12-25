@@ -51,7 +51,7 @@ async function setup(page, { modelReady = true, sessions = [session()] } = {}) {
     const url = new URL(request.url())
     const path = url.pathname
     if (path === '/api/chat/runtime') return route.fulfill({json:{chat_id:url.searchParams.get('chat_id'),selection:state.selections[url.searchParams.get('chat_id')] || null,
-      models:[{provider:'mock',model:'base'},{provider:'mock',model:'chosen'}],bindings:[{role:'router',model:'router-model'},{role:'chat',provider:'mock',model:'base'},{role:'agent',model:'agent-model'}],calls:state.calls,context_budget_chars:40000}})
+      models:[{provider:'mock',model:'base'},{provider:'mock',model:'chosen'}],bindings:[{role:'router',model:'router-model'},{role:'chat',provider:'mock',model:'base',reasoning_effort:'high'},{role:'agent',model:'agent-model'}],calls:state.calls,context_budget_chars:40000}})
     if (path === '/api/chat/model') {
       const body=request.postDataJSON();state.modelWrites.push(body);state.selections[body.chat_id]=body.selection
       return route.fulfill({json:{ok:true,...body}})
@@ -165,7 +165,8 @@ test('chat workbench selects a session model and displays measured speed and con
   await expect(footer.getByLabel('查看生成统计')).toContainText('上下文 25%')
   await expect(page.getByText('Enter 发送 · Shift + Enter 换行',{exact:true})).toHaveCount(0)
   await expect(page.getByLabel('查看生成统计')).toContainText('10.0 t/s')
-  await page.getByRole('button',{name:'切换上下文面板'}).click()
+  await page.getByRole('button',{name:'思考强度 · 高，查看会话信息'}).click()
+  await expect(page.getByText(/Chat 思考强度 · 高/)).toBeVisible()
   await expect(page.locator('.token-speed')).toHaveText('10.0 t/s')
   await expect(page.getByRole('progressbar',{name:'上下文窗口占用'})).toHaveAttribute('aria-valuenow','25')
   await expect(page.locator('.role-summary')).toContainText(['Router','Chat','Agent'])

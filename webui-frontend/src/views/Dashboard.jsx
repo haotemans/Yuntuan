@@ -82,8 +82,8 @@ export default screen(function Dashboard(props) {
   const statCards = computed(() => [
     { label: '今日接收消息', value: d.value.messages_in_today, points: trend.inToday, color: 'var(--yt-primary)' },
     { label: '今日发送回复', value: d.value.messages_out_today, points: trend.outToday, color: 'var(--yt-ok)' },
-    { label: '策略决策次数', value: d.value.decision_calls_today, points: trend.decision, color: 'var(--yt-violet)' },
-    { label: '运行中任务', value: d.value.active_tasks, points: trend.tasks, color: 'var(--yt-warning)' },
+    { label: '策略决策次数', value: d.value.decision_calls_today, points: trend.decision, color: 'var(--yt-danger)' },
+    { label: '运行中任务', value: d.value.active_tasks, points: trend.tasks, color: 'var(--yt-ink-2)' },
   ])
 
   const memMb = computed(() => Math.round((d.value.mem_rss_bytes ?? 0) / 1048576))
