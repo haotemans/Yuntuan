@@ -17,21 +17,22 @@ cpSync(source, output, {
   filter: file => !file.endsWith('.br') && !file.endsWith('index.html.gz'),
 })
 cpSync('dist/panel', join(output, 'panel'), { recursive: true })
-// NSH dynamically imports the host after loading its runtime. Let the HTML
-// parser start only the host's static module graph, never lazy screens.
-const manifest = JSON.parse(readFileSync('dist/.vite/manifest.json', 'utf8'))
-const entry = Object.keys(manifest).find(key => manifest[key].file === 'host.js')
-const host = readdirSync(source).find(file => /^host\.[a-f\d]+\.js$/.test(file))
-if (!entry || !host) throw new Error('Missing Web host entry')
-const imports = new Set([entry])
-for (const key of imports) {
-  for (const dependency of manifest[key].imports || []) imports.add(dependency)
-}
-const preload = [...imports].map(key =>
-  `<link rel="modulepreload" href="/${key === entry ? host : manifest[key].file}">`
-).join('\n')
+// NSH loads its entry as source and resolves its facade imports through the
+// player's fetch hook. Put only those tiny, directly imported modules in the
+// same one-shot queue as the WASM and entry. Lazy screens stay lazy.
+const files = readdirSync(source)
+const entry = files.find(file => /^app\.[a-f\d]+\.js$/.test(file))
+const host = files.find(file => /^host\.[a-f\d]+\.js$/.test(file))
+if (!entry || !host) throw new Error('Missing NSH entry or Web host')
+const code = readFileSync(join(source, entry), 'utf8')
+const facades = readdirSync(join(source, 'facades'))
+  .filter(file => /^[\w.-]+\.js$/.test(file) && code.includes('./facades/' + file))
+  .map(file => '/facades/' + file)
+const preload = `<link rel="modulepreload" href="/${host}">`
 const index = join(output, 'index.html')
 const html = readFileSync(index, 'utf8')
+  .replace(/(<script type="application\/json" id="nsh-fetch">)([^<]+)/, (_, tag, paths) =>
+    tag + JSON.stringify([...new Set([...JSON.parse(paths), ...facades])]))
   .replace('<html lang="en">', '<html lang="zh-CN">')
   .replace('maximum-scale=1, ', '')
   .replace('</head>', preload + '\n' + `<link rel="stylesheet" href="/panel/${styles[0]}">\n</head>`)
