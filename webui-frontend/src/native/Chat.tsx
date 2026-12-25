@@ -1,0 +1,217 @@
+import { computed, effect, host, Image, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
+import { Button, Dialog, Input, Link } from 'nsh/base'
+import mascot from '../assets/mascot.png'
+import { palette, type PaletteTokens } from './palette'
+
+type Session = { id: string, title: string, preview: string }
+type ChatState = {
+  sessions: Session[]
+  activeId: string
+  loading: boolean
+  creating: boolean
+  listError: string
+  error: string
+  warning: string
+  reasoning: string
+  panelOpen: boolean
+}
+
+const ChatControls = nativeComponent<{ viewportWidth: number, drawerOpen: boolean }, { state: ChatState }>('yuntuan.ChatControls', {
+  props: ['viewportWidth', 'drawerOpen'], events: ['state'],
+})
+
+const paths = {
+  sidebar: 'M6 4h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V7q0-3 3-3M9 4v16',
+  write: 'M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M16 3l5 5M10 14l1-5 7-7 5 5-7 7-6 1Z',
+  search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0M16 16l4 4',
+  tune: 'M3 7h10m5 0h3M3 17h3m5 0h10M18 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M11 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0',
+  sun: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5',
+  moon: 'M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10Z',
+}
+
+function Icon(props: { name: keyof typeof paths, color: string, size?: number }) {
+  const src = computed(() => 'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
+    '<path fill="none" stroke="' + props.color + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="' +
+    paths[props.name] + '"/></svg>'))
+  return <Image src={src()} style={{ width: props.size || 20, height: props.size || 20 }} />
+}
+
+function Sidebar(props: {
+  state: ChatState, colors: PaletteTokens, dark: boolean, compact: boolean,
+  search: string, onSearch: (query: string) => void, onClose: () => void,
+}) {
+  const rows = computed(() => {
+    const term = props.search.trim().toLowerCase()
+    if (!term) return props.state.sessions
+    return props.state.sessions.filter(row => [row.title, row.preview, row.id].some(value => value.toLowerCase().includes(term)))
+  })
+  function create() {
+    if (props.state.creating) return
+    props.onSearch('')
+    if (props.compact) props.onClose()
+    host.post('chat.create', {})
+  }
+  function choose(id: string) {
+    if (props.compact) props.onClose()
+    host.post('chat.select', { id })
+  }
+
+  return (
+    <View web={{ element: 'aside' }} accessibilityLabel={props.compact ? undefined : '会话列表'}
+      style={{ width: props.compact ? '100%' : 260, height: '100%', minHeight: 0, backgroundColor: props.colors.background,
+        paddingHorizontal: 12, paddingTop: 14, paddingBottom: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginLeft: 8, marginBottom: 20 }}>
+        <Link href="/chat" openWith="app" accessibilityLabel="云团" current onOpen={() => { if (props.compact) props.onClose() }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 8 }}>
+          <Image src={mascot} style={{ width: 30, height: 30, borderRadius: 10 }} />
+          <Text style={{ fontSize: 17, fontWeight: '700', color: props.colors.text }}>云团</Text>
+        </Link>
+        <Button accessibilityLabel="收起会话列表" onPress={() => props.onClose()} hoverStyle={{ backgroundColor: props.colors.primarySoft }}
+          style={{ width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="sidebar" color={props.colors.muted} />
+        </Button>
+      </View>
+      <Button onPress={create} disabled={props.state.creating} busy={props.state.creating}
+        style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, height: 42, gap: 12, borderRadius: 9 }}
+        hoverStyle={{ backgroundColor: props.colors.primarySoft }}>
+        <Icon name="write" color={props.colors.text} />
+        <Text style={{ fontSize: 14, fontWeight: '600', color: props.colors.text }}>{props.state.creating ? '正在创建…' : '新建会话'}</Text>
+      </Button>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 12, marginBottom: 20 }}>
+        <Icon name="search" color={props.colors.muted} />
+        <Input value={props.search} accessibilityLabel="搜索会话" placeholder="搜索会话"
+          onChange={({ value }) => props.onSearch(value)}
+          style={{ flex: 1, minWidth: 0, height: 40, fontSize: 13, color: props.colors.text,
+            placeholderColor: props.colors.muted, caretColor: props.colors.primary }} />
+      </View>
+      <Text style={{ paddingHorizontal: 12, marginBottom: 10, fontSize: 12, color: props.colors.muted }}>最近对话</Text>
+      <Scroll style={{ flex: 1, minHeight: 0 }}>
+        <View web={{ element: 'section' }} accessibilityLabel="历史会话" style={{ gap: 3 }}>
+          <If when={props.state.loading}>
+            <Each of={[1, 2, 3, 4]}>
+              {() => <View style={{ height: 38, borderRadius: 8, backgroundColor: props.colors.surfaceSoft }} />}
+            </Each>
+          </If>
+          <If when={props.state.listError}>
+            <Text role="alert" style={{ color: props.colors.danger, fontSize: 13 }}>{props.state.listError}</Text>
+            <Button onPress={() => host.post('chat.select', { refresh: true })} style={{ padding: 10 }}>
+              <Text style={{ fontSize: 13, color: props.colors.primary }}>重新加载</Text>
+            </Button>
+          </If>
+          <If when={!props.state.loading && !props.state.listError && !rows().length}>
+            <Text style={{ padding: 12, fontSize: 13, color: props.colors.muted }}>{props.search ? '没有匹配的会话' : '暂无会话'}</Text>
+          </If>
+          <Each of={rows()} key={row => row.id}>
+            {row => (
+              <Button selected={row().id === props.state.activeId} accessibilityLabel={row().title} accessibilityHint={row().preview}
+                onPress={() => choose(row().id)} hoverStyle={{ backgroundColor: props.colors.surfaceSoft }}
+                selectedStyle={{ backgroundColor: props.colors.primarySoft }}
+                style={{ flexDirection: 'row', gap: 9, alignItems: 'center', height: 40, borderRadius: 8, paddingRight: 12 }}>
+                <View style={{ width: 3, height: 22, borderRadius: 2,
+                  backgroundColor: row().id === props.state.activeId ? props.colors.primary : 'transparent' }} />
+                <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 13,
+                  fontWeight: row().id === props.state.activeId ? '600' : '400',
+                  color: row().id === props.state.activeId ? props.colors.primary : props.colors.text }}>{row().title}</Text>
+              </Button>
+            )}
+          </Each>
+        </View>
+      </Scroll>
+      <Link href="/dashboard" openWith="app" accessibilityLabel="管理控制台" onOpen={() => host.post('app.navigate', { url: '/dashboard' })}
+        style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingHorizontal: 12, height: 40, marginTop: 12, borderRadius: 8 }}
+        hoverStyle={{ backgroundColor: props.colors.primarySoft }}>
+        <Icon name="tune" color={props.colors.secondary} size={18} />
+        <Text style={{ flex: 1, fontSize: 13, color: props.colors.text }}>管理控制台</Text>
+        <Text style={{ fontSize: 16, color: props.colors.muted }}>↗</Text>
+      </Link>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 10, paddingVertical: 8 }}>
+        <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: props.colors.primarySoft }}>
+          <Text style={{ fontSize: 12, color: props.colors.primary, fontWeight: '600' }}>管</Text>
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ fontSize: 12, color: props.colors.text, fontWeight: '600' }}>管理员</Text>
+          <Text style={{ fontSize: 11, color: props.colors.muted }}>云团工作空间</Text>
+        </View>
+        <Button onPress={() => host.post('app.theme', { dark: !props.dark })} accessibilityLabel="切换主题"
+          style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 8 }}
+          hoverStyle={{ backgroundColor: props.colors.primarySoft }}>
+          <Icon name={props.dark ? 'sun' : 'moon'} color={props.colors.secondary} />
+        </Button>
+      </View>
+    </View>
+  )
+}
+
+export default function Chat(props: { dark: boolean, preset?: string }) {
+  const colors = computed(() => palette(props.dark, props.preset))
+  const compact = computed(() => windowSize().width < 900)
+  const hidden = signal(false)
+  const drawer = signal(false)
+  const search = signal('')
+  const state = signal<ChatState>({
+    sessions: [], activeId: '', loading: true, creating: false, listError: '', error: '', warning: '', reasoning: '', panelOpen: false,
+  })
+  effect(() => { if (!compact()) drawer.set(false) })
+
+  return (
+    <View web={{ element: 'main' }} accessibilityLabel="聊天工作台"
+      style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: 'row', backgroundColor: colors().surface }}>
+      <If when={!compact() && !hidden()}>
+        <Sidebar colors={colors()} state={state()} dark={props.dark} compact={false} search={search()}
+          onSearch={value => search.set(value)} onClose={() => hidden.set(true)} />
+      </If>
+      <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+        <View web={{ element: 'header' }} accessibilityLabel="聊天操作" style={{ flexDirection: 'row', alignItems: 'center',
+          gap: compact() ? 4 : 8, height: compact() ? 60 : 68, paddingHorizontal: compact() ? 12 : 24 }}>
+          <If when={compact() || hidden()}>
+            <Button accessibilityLabel="切换会话列表" expanded={drawer()}
+              onPress={() => { if (compact()) drawer.set(true); else hidden.set(false) }}
+              style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 8 }}
+              hoverStyle={{ backgroundColor: colors().primarySoft }}>
+              <Icon name="sidebar" color={colors().secondary} />
+            </Button>
+          </If>
+          <Text role="header" accessibilityLevel={1} style={{ fontSize: 18, fontWeight: '600', color: colors().text, paddingHorizontal: 10 }}>云团</Text>
+          <View style={{ flex: 1 }} />
+          <If when={state().reasoning}>
+            <Button accessibilityLabel={'思考强度 · ' + state().reasoning + '，查看会话信息'}
+              onPress={() => host.post('chat.panel', { open: true })}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: colors().primarySoft }}>
+              <View style={{ width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors().primary,
+                borderLeftColor: state().reasoning === '高' ? colors().primary : colors().border,
+                borderBottomColor: state().reasoning === '低' || state().reasoning === '默认' ? colors().border : colors().primary }} />
+              <Text style={{ color: colors().primary, fontSize: 12 }}>{'思考 · ' + state().reasoning}</Text>
+            </Button>
+          </If>
+          <Button accessibilityLabel="切换上下文面板" expanded={state().panelOpen}
+            onPress={() => host.post('chat.panel', { open: !state().panelOpen })}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, paddingHorizontal: 10, borderRadius: 8 }}
+            hoverStyle={{ backgroundColor: colors().primarySoft }}>
+            <Icon name="tune" color={colors().secondary} size={18} />
+            <If when={!compact()}>
+              <Text style={{ color: colors().secondary, fontSize: 12 }}>会话信息</Text>
+            </If>
+          </Button>
+        </View>
+        <If when={state().warning || state().error}>
+          <View style={{ alignSelf: 'center', width: '100%', maxWidth: 816, paddingHorizontal: compact() ? 12 : 24, paddingBottom: 10 }}>
+            <Text role="alert" style={{ fontSize: 13, padding: 12, borderRadius: 8, color: colors().danger, backgroundColor: colors().dangerSoft }}>
+              {[state().warning, state().error].filter(Boolean).join('\n')}
+            </Text>
+          </View>
+        </If>
+        <ChatControls drawerOpen={drawer()} viewportWidth={windowSize().width} onState={next => state.set(next)}
+          style={{ flex: 1, minWidth: 0, minHeight: 0 }} />
+      </View>
+      <If when={compact()}>
+        <Dialog open={drawer()} accessibilityLabel="会话列表" onOpenChange={({ open }) => drawer.set(open)}
+          backdropStyle={{ backgroundColor: 'rgba(0, 0, 0, 0.32)' }}
+          style={{ width: Math.min(300, windowSize().width * 0.85), height: '100%', backgroundColor: colors().background }}>
+          <Sidebar colors={colors()} state={state()} dark={props.dark} compact search={search()}
+            onSearch={value => search.set(value)} onClose={() => drawer.set(false)} />
+        </Dialog>
+      </If>
+    </View>
+  )
+}

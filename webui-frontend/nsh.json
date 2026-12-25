@@ -16,6 +16,15 @@
       "auth.status",
       "auth.login",
       "auth.logout",
+      "chat.select",
+      "chat.create",
+      "chat.panel",
+      "dashboard.live",
+      "dashboard.open",
+      "dashboard.close",
+      "dashboard.metrics",
+      "dashboard.events",
+      "dashboard.heatmap",
       "channels.read",
       "kb.status"
     ]

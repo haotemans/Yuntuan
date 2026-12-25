@@ -34,7 +34,7 @@ test('NSH guards deep links, initializes the account and handles an expired sess
   await password.fill('mock-password')
   await password.press('Enter')
   await expect(page).toHaveURL(/\/chat$/)
-  await expect(page.locator('.chat-layout')).toBeVisible()
+  await expect(page.getByRole('main', { name: '聊天工作台' })).toBeVisible()
   authorized = false
   await page.goto('/dashboard')
   await expect(page).toHaveURL(/\/login$/)

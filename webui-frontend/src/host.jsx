@@ -6,6 +6,8 @@ import { api, isLoggedIn, TOKEN_KEY } from './api'
 import { ensureWs, disconnectWs, wsConnected } from './ws'
 import router, { currentRoute } from './router'
 import { useUiStore } from './store/ui'
+import { registerChat, chatCall } from './native/chat-host'
+import { registerDashboard, dashboardCall } from './native/dashboard-host'
 import { registerNavigation } from './native/navigation-host'
 import { resolveRoute } from './native/routes'
 import './styles.css'
@@ -24,7 +26,7 @@ function browserScreen(name, load) {
   element.append(content)
   const compact = matchMedia('(max-width: 899px)')
   const resize = () => {
-    content.className = 'yt-content' + (name === 'Chat' ? ' is-chat' : compact.matches ? ' is-compact' : '')
+    content.className = 'yt-content' + (compact.matches ? ' is-compact' : '')
   }
   resize()
   compact.addEventListener('change', resize)
@@ -74,6 +76,7 @@ function connectSession() {
   disconnectWs()
   if (!isLoggedIn()) return
   ensureWs()
+  if (currentRoute.value.name === 'dashboard') return
   api.get('/dashboard').then(({ data }) => ui.setMood(data.mood)).catch(() => {})
 }
 
@@ -125,6 +128,8 @@ async function readChannels(signal) {
 }
 
 async function call(name, args) {
+  if (name.startsWith('chat.')) return chatCall(name, args)
+  if (name.startsWith('dashboard.')) return dashboardCall(name, args)
   switch (name) {
     case 'app.state': return snapshot()
     case 'app.navigate': return router.push(args.url)
@@ -165,6 +170,8 @@ effect(prepareOverview)
 
 export function createHost(player) {
   registerNavigation(player)
+  registerChat(player)
+  registerDashboard(player)
   for (const [path, load] of Object.entries(pages)) {
     const name = path.split('/').pop().split('.')[0]
     player.registerComponent('yuntuan.' + name, () => browserScreen(name, load))

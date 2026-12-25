@@ -79,7 +79,8 @@
       "source": [
         "crates/adapter-webchat/src/lib.rs",
         "crates/webui/src/chat_api.rs",
-        "webui-frontend/src/views/Chat.jsx"
+        "webui-frontend/src/native/Chat.tsx",
+        "webui-frontend/src/native/chat-controls.jsx"
       ],
       "tests": [
         "crates/adapter-webchat/src/lib.rs",
@@ -351,7 +352,7 @@
         "webui-frontend/src/host.jsx",
         "webui-frontend/src/native/Workspace.tsx",
         "webui-frontend/src/native/navigation-host.jsx",
-        "webui-frontend/src/views/Dashboard.jsx",
+        "webui-frontend/src/native/Dashboard.tsx",
         "webui-frontend/src/native/Login.tsx",
         "webui-frontend/src/native/PlatformHub.tsx",
         "webui-frontend/src/views/Trace.jsx"
