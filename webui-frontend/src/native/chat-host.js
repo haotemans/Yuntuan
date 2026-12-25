@@ -28,7 +28,8 @@ export function registerChat(player) {
     const session = createChatSession()
     const unmount = mountChatControls(element, session)
     active = session
-    let stop
+    let stop, focusFrame
+    let drawerOpen = false
     // Wait for NSH to install the event handler. Only sidebar metadata and
     // header state cross the bridge. Media URLs, drafts and history stay local.
     queueMicrotask(() => {
@@ -58,10 +59,21 @@ export function registerChat(player) {
     return {
       element,
       setProp(name, value) {
+        if (name === 'drawerOpen') {
+          cancelAnimationFrame(focusFrame)
+          // Restore keyboard focus once NSH has removed the modal and its focus trap.
+          if (drawerOpen && !value) {
+            focusFrame = requestAnimationFrame(() => {
+              element.closest('main, [role="main"]')?.querySelector('[aria-label="切换会话列表"]')?.focus({ preventScroll: true })
+            })
+          }
+          drawerOpen = !!value
+        }
         if (name === 'viewportWidth' && value > 0) session.viewportWidth.value = value
       },
       destroy() {
         if (active === session) active = undefined
+        cancelAnimationFrame(focusFrame)
         stop?.()
         session.dispose()
         unmount()

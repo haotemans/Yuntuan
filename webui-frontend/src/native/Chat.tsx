@@ -16,8 +16,8 @@ type ChatState = {
   panelOpen: boolean
 }
 
-const ChatControls = nativeComponent<{ viewportWidth: number }, { state: ChatState }>('yuntuan.ChatControls', {
-  props: ['viewportWidth'], events: ['state'],
+const ChatControls = nativeComponent<{ viewportWidth: number, drawerOpen: boolean }, { state: ChatState }>('yuntuan.ChatControls', {
+  props: ['viewportWidth', 'drawerOpen'], events: ['state'],
 })
 
 const paths = {
@@ -201,7 +201,7 @@ export default function Chat(props: { dark: boolean, preset?: string }) {
             </Text>
           </View>
         </If>
-        <ChatControls viewportWidth={windowSize().width} onState={next => state.set(next)}
+        <ChatControls drawerOpen={drawer()} viewportWidth={windowSize().width} onState={next => state.set(next)}
           style={{ flex: 1, minWidth: 0, minHeight: 0 }} />
       </View>
       <If when={compact()}>
