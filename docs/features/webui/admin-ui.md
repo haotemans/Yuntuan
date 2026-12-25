@@ -8,7 +8,7 @@
 
 ## 实际行为
 
-面板使用 [Native Shell 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0) 的 Web 目标。[应用入口](../../../webui-frontend/App.tsx) 根据会话和 [路由表](../../../webui-frontend/src/native/routes.ts) 选择页面，工作区控制导航、抽屉和页面生命周期。登录和知识库使用 NSH 组件。其余 19 个业务页面由 [浏览器宿主](../../../webui-frontend/src/host.jsx) 按需加载为 NSH Web 组件，使用 Preact 和 Signals 渲染表单、图谱和聊天等 DOM 内容。它们依赖浏览器 API，其他原生平台需要另行适配。
+面板使用 [Native Shell 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0) 的 Web 目标。[应用入口](../../../webui-frontend/App.tsx) 根据会话和 [路由表](../../../webui-frontend/src/native/routes.ts) 选择页面，工作区控制导航、抽屉和页面生命周期。登录、知识库和记忆与图谱共用的渠道概览使用 NSH 组件。其余 18 个业务页面由 [浏览器宿主](../../../webui-frontend/src/host.jsx) 按需加载为 NSH Web 组件，使用 Preact 和 Signals 渲染表单、图谱和聊天等 DOM 内容。它们依赖浏览器 API，其他原生平台需要另行适配。
 
 宿主保管会话令牌，通过同源 HTTP 和 WebSocket 访问原接口。退出或凭据失效后关闭连接，历史记录与查询参数由宿主同步给 NSH。CI 生成一次静态站点，浏览器回归和 Linux 发布构建使用相同产物。Axum 为 WebAssembly 返回 application/wasm，HTML 需重新验证，带内容哈希的 panel 资源允许长期缓存。
 
@@ -67,7 +67,7 @@ Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏�
 - [`webui-frontend/src/event-feed.js`](../../../webui-frontend/src/event-feed.js)
 - [`webui-frontend/src/views/Dashboard.jsx`](../../../webui-frontend/src/views/Dashboard.jsx)
 - [`webui-frontend/src/native/Login.tsx`](../../../webui-frontend/src/native/Login.tsx)
-- [`webui-frontend/src/views/PlatformHub.jsx`](../../../webui-frontend/src/views/PlatformHub.jsx)
+- [`webui-frontend/src/native/PlatformHub.tsx`](../../../webui-frontend/src/native/PlatformHub.tsx)
 - [`webui-frontend/src/views/Trace.jsx`](../../../webui-frontend/src/views/Trace.jsx)
 
 ## 验证入口
@@ -123,7 +123,7 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 
 `Extras` 新增可选 `avatar_resolver` 槽位，由平台适配器注入头像 URL 解析器供记忆库接口使用，避免 WebUI 状态与具体平台硬绑定。
 
-受管理员认证保护的 `GET /api/memories/platforms` 返回各接入平台（`onebot`、`qq_official`、`web_chat`）的人物、记忆、摘要与图谱节点/关系计数；`/memories` 与 `/relations` 入口路由通过共享 `PlatformHub.jsx` 先展示按平台隔离的概览卡片，再进入对应的 `:platform` 详情页。[`state.rs`](../../../crates/webui/src/state.rs) 以通用 `config_hooks` 替代原 `napcat_token_slot`，新增可选 `web_chat` 渠道槽位与注入式 `config_validators`（渠道配置校验与重启提示由装配层提供，WebUI 不依赖任何渠道类型）；[`events_api.rs`](../../../crates/webui/src/events_api.rs) 同步按 `memory_aliases` 排除 `self` 别名消息（V27 起该视图为渠道原生、无跨渠道别名），[`ws.rs`](../../../crates/webui/src/ws.rs) 在完成 WebSocket 升级握手前订阅 `EventBus`，消除握手刚结束时丢失紧随配置/状态事件的竞态。
+受管理员认证保护的 `GET /api/memories/platforms` 返回各接入平台（`onebot`、`qq_official`、`web_chat`）的人物、记忆、摘要与图谱节点/关系计数；`/memories` 与 `/relations` 入口路由通过共享 `PlatformHub.tsx` 先展示按平台隔离的概览卡片。宿主在进入概览时并行读取渠道连接和记忆统计，首屏复用同一次读取，刷新时重新请求，退出会话或离开页面会取消在途请求。单个接口失败时保留另一侧信息并提供重试。旧人物链接在路由解析时直接改写，跳过概览请求。卡片按钮进入对应的 `:platform` 详情页。[`state.rs`](../../../crates/webui/src/state.rs) 以通用 `config_hooks` 替代原 `napcat_token_slot`，新增可选 `web_chat` 渠道槽位与注入式 `config_validators`（渠道配置校验与重启提示由装配层提供，WebUI 不依赖任何渠道类型）；[`events_api.rs`](../../../crates/webui/src/events_api.rs) 同步按 `memory_aliases` 排除 `self` 别名消息（V27 起该视图为渠道原生、无跨渠道别名），[`ws.rs`](../../../crates/webui/src/ws.rs) 在完成 WebSocket 升级握手前订阅 `EventBus`，消除握手刚结束时丢失紧随配置/状态事件的竞态。
 
 前端外壳统一了聊天与管理页面：默认路由 `/` 进入聊天界面 `/chat`，原仪表盘保留在 `/dashboard`；左侧主导航按「对话 / 数据 / 接入与扩展 / 模型与配置 / 系统」分组，聊天视图额外包含会话列表与可折叠上下文面板，管理视图复用同一套设计 token 与组件。
 
@@ -142,5 +142,7 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 总览指标根据内容容器宽度采用 4 列、2 列或 1 列，避免出现“3 张加 1 张”的孤立排列；主内容列在容器宽度不足 820px 时堆叠，适应展开导航后可用空间变化，视口断点作为兼容回退。滚动容器使用标准 `scrollbar-width/color`，旧 WebKit 样式仅位于不支持标准属性的 fallback 中。项目仍以 ES2022 为目标，保留兼容的复制后排序/反转写法，不为静态扫描改成 ES2023 API。
 
 `JsonView.jsx` 的高亮保持原始 JSON 文本，不重复渲染键的冒号；复制只在剪贴板 Promise 成功时显示“已复制”，权限拒绝或接口不可用时显示失败并允许重试。
+
+在 PR 描述中加入 `<!-- compare-channels -->` 可在 GitHub Actions 中运行[渠道页性能对照](../../../webui-frontend/scripts/compare-channels.mjs)。基线需要 base SHA 上成功 CI 的未过期静态站点。两版同机交替运行，预热后各取 15 个独立浏览器上下文。每个请求固定延迟 35 毫秒，比较冷启动与从知识库返回后两张卡片数据均显示的下一帧，统计 P50、P90 和首访静态资源体积。使用模拟 API，不能推断真实网络或数据库耗时。
 
 浏览器回归在 GitHub Actions 执行：`dashboard-flow.spec.js` 覆盖 1440/960/390 宽度、跳转焦点、路由标题、导航语义、系统主题与显式偏好、强制颜色和减少动画；`trace-flow.spec.js` 覆盖长标识、暗色主题、JSON 内容及模拟剪贴板失败/成功；`chat-flow.spec.js` 覆盖共享主题、单一主标题与键盘入口，并保留模型选择、t/s、上下文和抽屉流程。`modern-workspace-screenshots`、`admin-layout-screenshots`、`chat-ui-screenshots` 是模拟 API 的界面证据，不代表真实模型或 QQ 发送验收。

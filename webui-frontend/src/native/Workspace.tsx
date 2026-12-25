@@ -1,5 +1,6 @@
 import { computed, effect, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog } from 'nsh/base'
+import PlatformHub from './PlatformHub'
 import Kb from './Kb'
 import { palette } from './palette'
 import { domainForRoute, resolveRoute, type Route } from './routes'
@@ -29,6 +30,7 @@ const Header = nativeComponent<{
 })
 
 function Page(props: { route: Route, url: string, dark: boolean, preset?: string }) {
+  if (props.route.view === 'PlatformHub') return <PlatformHub dark={props.dark} preset={props.preset} />
   if (props.route.view === 'Kb') return <Kb dark={props.dark} preset={props.preset} />
   const Screen = nativeComponent<{ route: string }>('yuntuan.' + props.route.view, { props: ['route'] })
   return <Screen route={props.url} style={{ flex: 1, minHeight: 0, minWidth: 0 }} />

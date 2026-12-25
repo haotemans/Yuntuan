@@ -131,10 +131,10 @@ test('official identities stay compact and real avatars display with fallback on
 
 test('memories overview shows separate platform cards and enters scoped view', async ({ page }) => {
   const state = await openMemories(page, { stayOnHub: true })
-  await expect(page.locator('.channel-card')).toHaveCount(2)
-  await expect(page.locator('[data-platform="onebot"]')).toContainText('OneBot 11')
-  await expect(page.locator('[data-platform="onebot"]')).toContainText('251')
-  await expect(page.locator('[data-platform="qq_official"]')).toContainText('QQ 官方机器人')
+  await expect(page.getByRole('article')).toHaveCount(2)
+  await expect(page.getByRole('article', { name: 'OneBot 11' })).toContainText('OneBot 11')
+  await expect(page.getByRole('article', { name: 'OneBot 11' })).toContainText('251')
+  await expect(page.getByRole('article', { name: 'QQ 官方机器人' })).toContainText('QQ 官方机器人')
   expect(state.requests.some(r => r.path === '/api/memories/people')).toBe(false)
   await page.getByRole('button', { name: '进入 QQ 官方机器人记忆库' }).click()
   await expect(page).toHaveURL('/memories/qq_official')

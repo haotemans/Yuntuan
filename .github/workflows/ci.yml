@@ -88,6 +88,20 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Exercise all panel routes on the packaged NSH site
         run: npm run test:browser
+      - name: Compare packaged channels with the base revision
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '<!-- compare-channels -->')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$BASE_SHA" --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$run_id" ]; then
+            echo 'No successful CI for the base SHA' >&2
+            exit 1
+          fi
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n yuantuan-webui -D "$RUNNER_TEMP/base-panel"
+          unset GH_TOKEN
+          node scripts/compare-channels.mjs "$RUNNER_TEMP/base-panel" ../crates/webui/static
       - name: Save browser failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

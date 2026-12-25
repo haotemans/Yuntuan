@@ -63,10 +63,10 @@ async function openGraph(page, options = {}) {
 
 test('relations overview shows platform cards and enters scoped graph', async ({ page }) => {
   const errors = await openGraph(page, { stayOnHub: true })
-  await expect(page.locator('.channel-card')).toHaveCount(2)
-  await expect(page.locator('[data-platform="onebot"]')).toContainText('159')
-  await expect(page.locator('[data-platform="onebot"]')).toContainText('247')
-  await expect(page.locator('[data-platform="qq_official"]')).toContainText('QQ 官方机器人')
+  await expect(page.getByRole('article')).toHaveCount(2)
+  await expect(page.getByRole('article', { name: 'OneBot 11' })).toContainText('159')
+  await expect(page.getByRole('article', { name: 'OneBot 11' })).toContainText('247')
+  await expect(page.getByRole('article', { name: 'QQ 官方机器人' })).toContainText('QQ 官方机器人')
   await page.getByRole('button', { name: '进入 QQ 官方机器人关系图谱' }).click()
   await expect(page).toHaveURL('/relations/qq_official')
   await expect(page.locator('.yt-page-title')).toContainText('QQ 官方机器人')

@@ -1,6 +1,7 @@
 import { render } from 'preact'
 import { effect } from '@preact/signals'
 import axios from 'axios'
+import { PLATFORMS } from './platforms'
 import { api, isLoggedIn, TOKEN_KEY } from './api'
 import { ensureWs, disconnectWs, wsConnected } from './ws'
 import router, { currentRoute } from './router'
@@ -62,10 +63,50 @@ function snapshot() {
 }
 
 function sessionChanged() {
+  overview?.controller.abort()
+  overview = undefined
   disconnectWs()
   if (!isLoggedIn()) return
   ensureWs()
   api.get('/dashboard').then(({ data }) => ui.setMood(data.mood)).catch(() => {})
+}
+
+// Start both authenticated reads as soon as the browser knows the route.
+// Only the first NSH read consumes the pending snapshot. Refresh always reads anew.
+let overview
+function prepareOverview() {
+  const { name } = currentRoute.value
+  if (overview?.name === name && isLoggedIn()) return
+  overview?.controller.abort()
+  overview = undefined
+  if (!isLoggedIn() || (name !== 'memories' && name !== 'relations')) return
+  const controller = new AbortController()
+  overview = { name, controller, initial: readChannels(controller.signal) }
+}
+
+async function readChannels(signal) {
+  async function rows(path) {
+    try {
+      const { data } = await api.get(path, { signal })
+      return Array.isArray(data?.platforms) ? data.platforms : null
+    } catch {
+      return null
+    }
+  }
+  const [status, stats] = await Promise.all([rows('/platforms'), rows('/memories/platforms')])
+  const errors = []
+  if (!status) errors.push('无法读取渠道连接状态')
+  if (!stats) errors.push('无法读取平台统计数据')
+  const channels = PLATFORMS.map(({ id }) => {
+    const connection = status?.find(item => item?.id === id)
+    const counts = stats?.find(item => item?.id === id)
+    return {
+      id, state: connection?.state, account: connection?.account ? String(connection.account) : undefined,
+      people: counts?.people, memories: counts?.memories, summaries: counts?.summaries,
+      nodes: counts?.nodes, edges: counts?.edges,
+    }
+  })
+  return { channels, error: errors.join('，') }
 }
 
 async function call(name, args) {
@@ -93,6 +134,12 @@ async function call(name, args) {
       localStorage.removeItem(TOKEN_KEY)
       sessionChanged()
       return router.replace('/login')
+    case 'channels.read': {
+      if (!overview || !isLoggedIn()) throw Error('渠道页面已关闭')
+      const result = overview.initial || readChannels(overview.controller.signal)
+      overview.initial = undefined
+      return result
+    }
     case 'kb.status': return (await api.get('/kb/status')).data
     default: throw Error('不支持的面板操作')
   }
@@ -121,6 +168,7 @@ export function createHost(player) {
     }
   })
   sessionChanged()
+  effect(prepareOverview)
   let initialized = false
   effect(() => {
     const state = snapshot()
