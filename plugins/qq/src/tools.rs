@@ -47,9 +47,9 @@ impl Op {
         match self {
             Self::ChannelStatus => "查询当前 QQ 通道（OneBot 或 QQ 官方机器人）的连接与账号状态",
             Self::GroupInfo => {
-                "查询当前 QQ 群的基础信息（OneBot 返回群详情，官方通道返回通道状态）"
+                "查询当前 QQ 群的基础信息，官方详情不可用时返回当前会话"
             }
-            Self::MemberInfo => "查询当前 QQ 群指定成员的群名片、角色与活跃信息（仅 OneBot）",
+            Self::MemberInfo => "查询当前 QQ 群成员的名片与角色。官方渠道只接受本群成员 OpenID",
             Self::UserInfo => "查询指定 QQ 号用户的公开基础资料（仅 OneBot）",
             Self::EssenceList => "查看当前 QQ 群的精华消息列表（仅 OneBot）",
             Self::Poke => "在当前 QQ 群或私聊中发送一次戳一戳（仅 OneBot）",
@@ -93,7 +93,8 @@ impl Op {
             Self::MemberInfo => json!({
                 "type": "object",
                 "properties": {
-                    "user_id": { "type": "integer", "minimum": 10000, "description": "目标 QQ 号；省略时查询当前发送者" },
+                    "user_id": { "type": "integer", "minimum": 10000, "description": "OneBot 目标 QQ 号；省略时查询当前发送者" },
+                    "member_openid": { "type":"string", "description":"QQ 官方本群成员 OpenID，省略时查询自己" },
                     "no_cache": { "type": "boolean", "description": "是否跳过缓存" }
                 }
             }),
@@ -136,7 +137,7 @@ impl Op {
         match self {
             Self::ChannelStatus => "查看当前 QQ 通道（OneBot 或官方机器人）连接状态",
             Self::GroupInfo => "查看当前 QQ 群信息",
-            Self::MemberInfo => "查看当前 QQ 群成员信息，可指定 QQ 号",
+            Self::MemberInfo => "查询本群成员。OneBot 可指定 QQ 号，官方可指定本群 OpenID",
             Self::EssenceList => "查看当前 QQ 群精华消息",
             Self::Poke => "发送 QQ 戳一戳，可指定 QQ 号",
             Self::UserInfo | Self::GroupNotice => "",
@@ -266,23 +267,19 @@ impl Handler {
                     ToolError::new(ToolErrorKind::PermissionDenied, "该操作仅支持 QQ 群聊")
                 );
                 if platform == QQ_OFFICIAL {
-                    let status = self
-                        .host
-                        .call_protocol(ctx, QQ_OFFICIAL, "get_status", json!({}))
-                        .await
-                        .unwrap_or_else(|_| json!({ "platform": QQ_OFFICIAL }));
-                    return Ok(ToolOutput {
-                        summary: format!(
-                            "当前为 QQ 官方群聊通道（{}），QQ 官方开放平台暂不提供群名称与成员数查询",
-                            ctx.chat_id
-                        ),
-                        artifacts: vec![],
-                        data: json!({
-                            "platform": QQ_OFFICIAL,
-                            "chat_id": ctx.chat_id,
-                            "channel": status,
-                        }),
-                    });
+                    let info = self.host.call_protocol(ctx, QQ_OFFICIAL, "get_group_info", json!({})).await;
+                    let data = info.unwrap_or(Value::Null);
+                    let name = data["group_name"].as_str().unwrap_or("群名未提供");
+                    let summary = if let Some(count) = data["member_count"].as_u64() {
+                        format!("当前群 {name}，成员 {count} 人")
+                    } else if data["group_name"].is_string() {
+                        format!("当前群 {name}，未提供人数")
+                    } else {
+                        format!("当前 QQ 官群 {}，群详情不可用，请检查接口权限或连接。", ctx.chat_id)
+                    };
+                    return Ok(ToolOutput { summary, artifacts: vec![], data: json!({
+                        "platform": QQ_OFFICIAL, "chat_id":ctx.chat_id, "details":data,
+                    }) });
                 }
                 let group_id = group_id_from_ctx(ctx)?;
                 let no_cache = args["no_cache"].as_bool().unwrap_or(false);
@@ -305,11 +302,25 @@ impl Handler {
                 })
             }
             Op::MemberInfo => {
-                ensure_onebot(ctx)?;
                 ensure!(
                     self.settings.allow_group_queries,
                     ToolError::new(ToolErrorKind::PermissionDenied, "插件已关闭群成员查询")
                 );
+                if platform == QQ_OFFICIAL {
+                    ensure!(ctx.chat_type == "group" && platform::qq::official_owner_key(ctx).is_some()
+                        && args.get("user_id").is_none() && args.get("group_id").is_none(),
+                        "官方群成员查询仅接受当前群 OpenID");
+                    let mut params = json!({});
+                    if let Some(id) = args.get("member_openid") {
+                        ensure!(id.as_str().is_some_and(platform::qq::valid_openid), "无效的本群 OpenID");
+                        params["member_openid"] = id.clone();
+                    }
+                    let data = self.host.call_protocol(ctx, QQ_OFFICIAL, "get_group_member_info", params).await?;
+                    let name = data["card"].as_str().or_else(|| data["nickname"].as_str()).unwrap_or("未提供名片");
+                    let role = data["role"].as_str().unwrap_or("未提供");
+                    return Ok(ToolOutput { summary:format!("本群成员 {name}，角色 {role}"), data, artifacts:vec![] });
+                }
+                ensure!(args.get("member_openid").is_none(), "OneBot 需要数字 QQ 号");
                 let group_id = group_id_from_ctx(ctx)?;
                 let user_id = user_id_arg(&args, ctx, false)?;
                 let no_cache = args["no_cache"].as_bool().unwrap_or(false);
@@ -462,12 +473,12 @@ impl Tool for Handler {
         let platform = ctx.inferred_platform();
         match self.op {
             Op::ChannelStatus => matches!(platform, ONEBOT | QQ_OFFICIAL),
-            Op::GroupInfo => {
+            Op::GroupInfo | Op::MemberInfo => {
                 self.settings.allow_group_queries
                     && ctx.chat_type == "group"
                     && matches!(platform, ONEBOT | QQ_OFFICIAL)
             }
-            Op::MemberInfo | Op::EssenceList => {
+            Op::EssenceList => {
                 platform == ONEBOT && self.settings.allow_group_queries && ctx.chat_type == "group"
             }
             Op::UserInfo => platform == ONEBOT && self.settings.allow_group_queries,
@@ -501,7 +512,7 @@ impl Skill for Handler {
         let Some(channel) = platform::channel(chat_id) else { return false };
         if channel.id == QQ_OFFICIAL {
             return matches!(self.op, Op::ChannelStatus)
-                || (matches!(self.op, Op::GroupInfo)
+                || (matches!(self.op, Op::GroupInfo | Op::MemberInfo)
                     && self.settings.allow_group_queries
                     && chat_id.starts_with("qq-official_group_"));
         }
@@ -562,7 +573,11 @@ impl Skill for Handler {
         } else {
             json!({})
         };
-        if matches!(self.op, Op::MemberInfo | Op::Poke) && args.get("user_id").is_none() {
+        if matches!(self.op, Op::MemberInfo) && ctx.inferred_platform() == QQ_OFFICIAL {
+            if let Some(id) = slots["user_text"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                args["member_openid"] = json!(id);
+            }
+        } else if matches!(self.op, Op::MemberInfo | Op::Poke) && args.get("user_id").is_none() {
             if let Some(uid) = slot_text(&slots, &["user_text", "user_id"])
                 .and_then(|s| s.parse::<u64>().ok())
                 .filter(|&n| n >= 10000)

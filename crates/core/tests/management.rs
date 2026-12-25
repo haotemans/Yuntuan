@@ -200,7 +200,17 @@ async fn ordinary_group_official_and_scheduled_identities_cannot_inherit_owner_p
         )
         .await
         .is_err());
-    let (_, _, unconfigured, _, _) = setup(None, false).await;
+    let (_, plugins, unconfigured, _, _) = setup(None, false).await;
+    let mut official = context("qq-official_user_123_alice");
+    official.chat_id = "qq-official_private_123_alice".into();
+    assert!(!unconfigured.visible(&official));
+    plugins.set_owner_identities(vec![official.sender_pid.clone(), "qq-official_group_123_room/alice".into()]);
+    assert!(unconfigured.visible(&official));
+    assert!(unconfigured.status(&Caller::Chat(official.clone())).is_ok());
+    official.chat_type = "group".into();
+    official.chat_id = "qq-official_group_123_room".into();
+    assert!(!unconfigured.visible(&official));
+    assert!(unconfigured.status(&Caller::Chat(official)).is_err());
     assert!(!unconfigured.visible(&context("p_123")));
 }
 

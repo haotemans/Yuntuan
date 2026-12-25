@@ -8,6 +8,8 @@
 
 [OneBotChannel 与 OfficialChannel](../../../crates/adapter-qq/src/channels.rs) 分别提供发送、状态和协议服务。两者共享[渠道注册接口](../../../crates/core/src/platform.rs)。OneBot 的数字群号与 `dm_<QQ号>` 私聊均解析为同一通道，官方会话按其前缀路由。
 
+[官方群接口](../../../crates/adapter-qq/src/official/group.rs)从会话确定 AppID 和群，校验成员、引用及申请来源。[鸿雁](../extensions/plugins/qq.md)负责命令和开关。群提醒从原始消息读取发送者，仅在单附件确认后另发 Markdown，依赖平台权限。模拟服务测试不能证明线上授权。
+
 ## 实际行为
 
 渠道前缀与 `PlatformStatus` 类型统一由 plugin-api 提供，核心 `platform` 重导出旧接口，适配器登记入口不变。ToolCtx 读取同一渠道注册表，未知渠道不再当作 OneBot。QQ 官方和 OneBot 状态也在插件目录 `channels` 中展示，实际配置与重启要求不变，见[扩展宿主](../extensions/host.md)。
@@ -88,7 +90,7 @@ OneBot 传输层通过 [`onebot_gateway`](../../../crates/adapter-qq/src/client.
 
 本地 file URL 必须解析到当前数据库父目录（data）内的普通文件，拒绝符号链接逃逸；不下载工具参数中的任意远端 URL。图片和小于 5 MiB 的视频以纯 base64 file_data 调用同类型目标的 POST /v2/users/{openid}/files 或 /v2/groups/{group_openid}/files，固定 srv_send_msg=false。取得 file_info 后以 msg_type=7、media.file_info 和原消息 msg_id/msg_seq 发送，不公开本地文件 HTTP 地址。
 
-采薇等插件的本地 MP4 必须包含 ftyp 标识，单个视频最大 100 MiB。视频使用 file_type=2。达到 5 MiB 时按[腾讯官方 SDK 的分片流程](https://github.com/tencent-connect/qqbot-nodejs/blob/main/src/protocol/api/media-chunked.ts)申请 upload_prepare，逐片 PUT 到腾讯云签名地址并提交 upload_part_finish，最后向同一目标的 /files 提交 upload_id。分片不携带机器人凭据。模拟接口测试覆盖群聊直传、私聊分片、末片长度、原消息锚点与回执。真实平台审核和客户端播放仍需实测。
+采薇等插件的本地 MP4 必须包含 ftyp 标识，单个视频最大 100 MiB。视频使用 file_type=2。达到 5 MiB 时按[腾讯官方 SDK 的分片流程](https://github.com/tencent-connect/qqbot-nodejs/blob/main/src/protocol/api/media-chunked.ts)申请 upload_prepare，逐片 PUT 到腾讯云签名地址并提交 upload_part_finish，最后向同一目标的 /files 提交 upload_id。分片不携带机器人凭据。真实官方群的上传准备接口曾返回字符串形式的分片大小。解析器兼容正整数与十进制数字字符串，仍校验分片数量、序号和目标域名。对线上样本只核验了准备阶段，未向群里发送测试消息。模拟接口测试覆盖群聊直传、私聊分片、末片长度、原消息锚点与回执。真实平台审核和客户端播放仍需实测。
 
 协议参见[腾讯富媒体接口](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/rich-media.md)与[官方 SDK 示例](https://github.com/tencent-connect/botpy/blob/master/examples/demo_group_reply_file.py)。公开文档仍将 file_data 标为未支持；本轮真实账号已用本地 PNG 上传取得 file_info，这只证明该账号当前接口可用，不推广为所有账号保证。腾讯拒绝时报告上传失败并保留产物，不自动改走公网托管。
 

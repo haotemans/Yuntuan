@@ -323,25 +323,12 @@ impl HostServices for Services {
         let id = self.account_owner.load(Ordering::Acquire);
         (id > 0).then_some(id)
     }
-    fn account_owner(&self) -> Option<String> {
-        self.owner_identities
-            .read()
-            .unwrap()
-            .first()
-            .cloned()
-            .or_else(|| self.account_owner_qq().map(|id| id.to_string()))
-    }
     fn is_account_owner(&self, ctx: &ToolCtx) -> bool {
-        let raw = ctx.sender_pid.strip_prefix("p_").unwrap_or(&ctx.sender_pid);
-        if raw.is_empty() {
-            return false;
+        if let Some(key) = platform::qq::official_owner_key(ctx) {
+            return self.owner_identities.read().unwrap().contains(&key);
         }
-        let owners = self.owner_identities.read().unwrap();
-        if owners.iter().any(|o| o == raw || o == &ctx.sender_pid) {
-            return true;
-        }
-        self.account_owner_qq()
-            .is_some_and(|qq| raw == qq.to_string())
+        ctx.inferred_platform() == platform::qq::ONEBOT.id && self.account_owner_qq()
+            .is_some_and(|qq| ctx.sender_pid == format!("p_{qq}"))
     }
     async fn call_protocol(
         &self,
@@ -364,6 +351,14 @@ impl HostServices for Services {
         }
         if ctx.inferred_platform() != protocol || protocol == "unknown" {
             return Err(ToolError::new(ToolErrorKind::PermissionDenied, "禁止跨渠道调用协议服务").into());
+        }
+        if protocol == platform::qq::OFFICIAL.id
+            && matches!(action, "official_mute" | "official_review" | "official_recall")
+        {
+            anyhow::ensure!(self.id == "qq" && self.uses_group_moderation
+                && self.policy.config["official_group_admin"] == true
+                && ctx.task_id.is_none() && ctx.chat_type == "group" && self.is_account_owner(ctx),
+                "官方群管未开启或当前身份未获本群授权");
         }
         let gateway = self.services.protocol(protocol).ok_or_else(|| {
             ToolError::new(
@@ -607,22 +602,16 @@ impl PluginManager {
     pub fn set_account_owner(&self, owner: Option<u64>) {
         self.account_owner
             .store(owner.unwrap_or(0), Ordering::Release);
-        let mut owners = self.owner_identities.write().unwrap();
-        if let Some(id) = owner.filter(|&n| n > 0) {
-            let s = id.to_string();
-            if !owners.contains(&s) {
-                owners.insert(0, s);
-            }
-        }
     }
-    /// Register platform-agnostic owner identifiers (e.g. OpenIDs, non-numeric user IDs).
     pub fn set_owner_identities(&self, ids: Vec<String>) {
-        let mut owners = self.owner_identities.write().unwrap();
-        for id in ids {
-            if !id.trim().is_empty() && !owners.contains(&id) {
-                owners.push(id);
-            }
-        }
+        *self.owner_identities.write().unwrap() = ids;
+    }
+    pub fn official_owners(&self) -> Vec<String> {
+        self.owner_identities.read().unwrap().clone()
+    }
+    pub fn is_official_owner(&self, ctx: &ToolCtx) -> bool {
+        platform::qq::official_owner_key(ctx)
+            .is_some_and(|key| self.owner_identities.read().unwrap().contains(&key))
     }
     pub async fn load(
         plugins: Vec<Arc<dyn Plugin>>,

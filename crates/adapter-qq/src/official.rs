@@ -1,5 +1,6 @@
 //! QQ Open Platform gateway and passive replies. OpenIDs stay in this adapter.
 mod gateway;
+mod group;
 mod ingest;
 mod media;
 mod video;
@@ -168,7 +169,7 @@ impl OfficialQq {
         ensure!(self.0.cfg.enabled, "QQ 官方机器人未启用");
         ensure!(
             req.operation == SendOperation::Message,
-            "QQ 官方机器人不支持合并转发或撤回操作"
+            "QQ 官方被动回复不支持合并转发或自动撤回"
         );
         let source = req.platform_reply.context("缺少 QQ 官方机器人回复来源")?;
         ensure!(
@@ -176,7 +177,13 @@ impl OfficialQq {
             "QQ 官方机器人回复通道不匹配"
         );
         // Validate the complete payload before token requests, sequence allocation or uploads.
-        let prepared = media::prepare(&self.0.db_path, &req.segments).await?;
+        let mention = req.segments == json!([{"type":"mention_source"}]);
+        let prepared = if mention {
+            ensure!(req.chat_type == ChatType::Group, "仅群聊可提醒原发送者");
+            media::Prepared { content: String::new(), media: None }
+        } else {
+            media::prepare(&self.0.db_path, &req.segments).await?
+        };
         let (scope, kind, limit) = match req.chat_type {
             ChatType::Group => ("groups", "group", GROUP_LIMIT),
             ChatType::Private => ("users", "private", PRIVATE_LIMIT),
@@ -201,11 +208,24 @@ impl OfficialQq {
         .await?
         .context("QQ 官方回复来源不匹配、已过期或达到回复次数上限")?;
         ensure!(valid_openid(&recipient), "QQ 官方回复目标无效");
+        let member = if mention {
+            let pid: String = sqlx::query_scalar(
+                "SELECT sender_pid FROM messages WHERE msg_id=? AND chat_id=? AND chat_type='group'"
+            ).bind(source.anchor_msg_id).bind(&source.chat_id).fetch_one(&mut *c).await?;
+            let prefix = format!("{QQ_OFFICIAL_PREFIX}user_{}_", self.0.cfg.app_id);
+            let member = pid.strip_prefix(&prefix).filter(|id| valid_openid(id) && *id != "all")
+                .context("原发送者身份不匹配")?;
+            Some(member.to_owned())
+        } else { None };
         drop(c);
         let uploaded = if let Some(media) = prepared.media {
             Some(self.upload_media(scope, &recipient, &token, media).await?)
         } else { None };
         let mut payload=json!({"content":prepared.content,"msg_type":0,"msg_id":msg_id,"msg_seq":seq});
+        if let Some(member) = member {
+            payload = json!({"msg_type":2, "msg_id":msg_id, "msg_seq":seq,
+                "markdown":{"content":format!(r#"<qqbot-at-user id="{member}" /> 附件已发送。"#)}});
+        }
         if let Some(file_info)=uploaded {
             payload["msg_type"]=json!(7);
             payload["media"]=json!({"file_info":file_info});
@@ -282,12 +302,14 @@ impl yuantuan_plugin_api::ProtocolGateway for OfficialGateway {
 
     async fn call_action(
         &self,
-        _ctx: &yuantuan_plugin_api::ToolCtx,
+        ctx: &yuantuan_plugin_api::ToolCtx,
         action: &str,
-        _params: Value,
+        params: Value,
     ) -> Result<Value> {
         use yuantuan_plugin_api::{ToolError, ToolErrorKind};
         match action {
+            "get_group_info" | "get_group_member_info" | "official_mute" | "official_review"
+            | "official_recall" => self.official.group_action(ctx, action, params).await,
             "get_status" => {
                 let st = self.official.status();
                 Ok(json!({

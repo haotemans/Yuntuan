@@ -18,11 +18,20 @@ pub fn require_account_access(ctx: &ToolCtx, owner: Option<u64>, read_only: bool
                 && actor.is_some_and(|id| id > 0 && Some(id) == owner)),
         ToolError::new(
             ToolErrorKind::PermissionDenied,
-            "此服务操作仅限 security.super_admin_qq 指定的管理员；请检查账号及会话授权"
+            "此操作仅限已绑定的主人，请在机器人管理页核对当前渠道和会话授权"
         )
     );
     Ok(())
 }
+/// Interactive requests must be authorized by the host for this exact channel.
+/// Only the two existing trusted non-chat contexts receive read-only access.
+pub fn require_host_account_access(ctx: &ToolCtx, host: &dyn crate::HostServices, read_only: bool) -> Result<()> {
+    if matches!(ctx.chat_type.as_str(), "group" | "private") && host.is_account_owner(ctx) {
+        return Ok(());
+    }
+    require_account_access(ctx, None, read_only)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

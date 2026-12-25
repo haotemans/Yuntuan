@@ -19,6 +19,8 @@ fn service(s: &AppState) -> Result<&std::sync::Arc<Management>, (StatusCode, Jso
 pub async fn status(State(s): State<AppState>) -> Response {
     let m = service(&s)?;
     let mut policy = m.policy();
+    policy["configured_official_owners"] = crate::config_api::read_toml_as_json(&s.extras.config_path)
+        .and_then(|v| v.pointer("/security/qq_official_owners").cloned()).unwrap_or_else(|| json!([]));
     policy["configured_owner_qq"] =
         json!(crate::config_api::read_toml_as_json(&s.extras.config_path)
             .and_then(|v| v["security"]["super_admin_qq"].as_u64())
@@ -45,20 +47,24 @@ pub async fn apply(State(s): State<AppState>, Json(b): Json<Action>) -> Response
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Owner {
-    qq: String,
+    qq: Option<String>,
+    official_owners: Option<Vec<String>>,
 }
 pub async fn owner(State(s): State<AppState>, Json(b): Json<Owner>) -> Response {
-    let qq =
-        b.qq.parse::<u64>()
-            .ok()
-            .filter(|v| *v > 0 && v.to_string() == b.qq)
-            .ok_or_else(|| error("主人 QQ 必须是完整数字 ID"))?;
     let mut config = crate::config_api::read_toml_as_json(&s.extras.config_path)
         .ok_or_else(|| error("无法读取当前配置，未写入"))?;
     if config.get("security").is_none() {
         config["security"] = json!({})
     }
-    config["security"]["super_admin_qq"] = json!(qq);
+    match (b.qq, b.official_owners) {
+        (Some(raw), None) => {
+            let qq = raw.parse::<u64>().ok().filter(|v| *v > 0 && v.to_string() == raw)
+                .ok_or_else(|| error("主人 QQ 必须是完整数字 ID"))?;
+            config["security"]["super_admin_qq"] = json!(qq);
+        }
+        (None, Some(ids)) => config["security"]["qq_official_owners"] = json!(ids),
+        _ => return Err(error("请一次只修改一个渠道的主人身份")),
+    }
     crate::config_api::post_config(
         State(s),
         Json(crate::config_api::WriteBody {

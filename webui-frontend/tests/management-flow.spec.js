@@ -10,7 +10,7 @@ async function setup(page){
   if(req.method()==='GET')return route.fulfill({json:{}})
   const body=req.postDataJSON();writes.push({path,body})
   if(path==='/api/management/permissions')state.policy.grants=body.grants
-  if(path==='/api/management/owner'){state.policy.configured_owner_qq=body.qq;return route.fulfill({json:{requires_restart:['security.super_admin_qq']}})}
+  if(path==='/api/management/owner'){if(body.official_owners)state.policy.configured_official_owners=body.official_owners;else state.policy.configured_owner_qq=body.qq;return route.fulfill({json:{requires_restart:['security.super_admin_qq']}})}
   if(path==='/api/management/plugins'){
    state.plugins[0].revision='v2'
    state.history.unshift({id:1,ts:1800000000,record:{actor:'webui',action:body.operation,plugin:body.plugin,status:'applied'}})
@@ -67,4 +67,23 @@ test('failed requests retain grants and restart requires a deliberate click',asy
  await expect(page.getByText('云团正在收尾并重启，请稍后刷新')).toBeVisible()
  expect(writes).toHaveLength(1)
  expect(writes[0].path).toBe('/api/config/restart')
+})
+
+test('official owner edits are explicit and preserve the OneBot owner',async({page})=>{
+ const {state,writes}=await setup(page)
+ await page.goto('/management')
+ await expect(page.getByText('当前主人 123',{exact:true})).toBeVisible()
+ const input=page.getByLabel('官方主人绑定标识')
+ await input.fill('qq-official_user_123_A\nqq-official_group_123_G/B')
+ await page.getByRole('button',{name:'保存官方身份'}).click()
+ expect(writes).toHaveLength(0)
+ await page.getByRole('button',{name:'确认保存'}).click()
+ await expect(page.getByText('官方身份已保存，重启云团后生效。')).toBeVisible()
+ expect(writes[0].body).toEqual({official_owners:['qq-official_user_123_A','qq-official_group_123_G/B']})
+ await input.fill('')
+ await page.getByRole('button',{name:'保存官方身份'}).click()
+ await page.getByRole('button',{name:'确认保存'}).click()
+ await expect.poll(()=>writes.length).toBe(2)
+ expect(writes[1].body).toEqual({official_owners:[]})
+ expect(state.policy.configured_owner_qq).toBe('123')
 })

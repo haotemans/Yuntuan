@@ -678,7 +678,8 @@ async fn execute_outcome(
                         .map(|s| s.to_string())
                         .unwrap_or_else(|| out.summary.clone());
                     let mention_qq = plugin_result_mention(m, &out);
-                    if let Err(e) = engine.enqueue_plugin_result_with_mention(
+                    let mention_source = plugin_mention_source(m, &out);
+                    if let Err(e) = engine.enqueue_plugin_delivery(
                         m.chat_id.clone(),
                         chat_type,
                         target,
@@ -688,6 +689,7 @@ async fn execute_outcome(
                         skill.artifact_retention(),
                         skill.delivery_policy(),
                         mention_qq,
+                        mention_source,
                     ) {
                         warn!(error=%e, "插件结果入队失败");
                     }
@@ -1131,6 +1133,12 @@ fn match_plugin_message(
 }
 
 /// Plugins can request an @, but its target always comes from the actual sender.
+fn plugin_mention_source(m: &MessageReceivedPayload, out: &crate::tools::ToolOutput) -> bool {
+    m.chat_type == "group" && out.data["mention_sender"] == true
+        && out.artifacts.len() == 1
+        && crate::platform::supports(&m.chat_id, crate::platform::Capability::MentionSource)
+}
+
 fn plugin_result_mention(
     message: &MessageReceivedPayload,
     output: &crate::tools::ToolOutput,
@@ -1187,10 +1195,12 @@ async fn handle_plugin_command(deps: &PipelineDeps, m: &MessageReceivedPayload) 
     };
     let mut policy = yuantuan_plugin_api::DeliveryPolicy::default();
     let mut mention_qq = None;
+    let mut mention_source = false;
     let (text, artifacts) = match result {
         Ok(out) => {
             policy = skill.delivery_policy();
             mention_qq = plugin_result_mention(m, &out);
+            mention_source = plugin_mention_source(m, &out);
             (
                 out.data["rendered"]
                     .as_str()
@@ -1204,7 +1214,7 @@ async fn handle_plugin_command(deps: &PipelineDeps, m: &MessageReceivedPayload) 
             vec![],
         ),
     };
-    if let Err(e) = engine.enqueue_plugin_result_with_mention(
+    if let Err(e) = engine.enqueue_plugin_delivery(
         m.chat_id.clone(),
         chat_type,
         target,
@@ -1214,6 +1224,7 @@ async fn handle_plugin_command(deps: &PipelineDeps, m: &MessageReceivedPayload) 
         skill.artifact_retention(),
         policy,
         mention_qq,
+        mention_source,
     ) {
         warn!(error=%e, "插件结果入队失败");
     }

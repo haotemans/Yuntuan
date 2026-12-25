@@ -92,7 +92,7 @@ impl Management {
     }
     fn qq(c: &ToolCtx) -> Option<u64> {
         // Privileged identity comes from adapter context, never memory links, nicknames or args.
-        if c.chat_type != "private" || c.chat_id == "scheduled" {
+        if c.chat_type != "private" || c.inferred_platform() != crate::platform::qq::ONEBOT.id {
             return None;
         }
         c.sender_pid
@@ -101,7 +101,11 @@ impl Management {
             .ok()
             .filter(|id| *id > 0)
     }
+    fn official_owner(&self, c: &ToolCtx) -> bool {
+        c.chat_type == "private" && self.plugins.upgrade().is_some_and(|p| p.is_official_owner(c))
+    }
     pub fn visible(&self, c: &ToolCtx) -> bool {
+        if self.official_owner(c) { return true; }
         self.owner.is_some()
             && Self::qq(c).is_some_and(|id| {
                 self.owner == Some(id)
@@ -120,6 +124,7 @@ impl Management {
         let Caller::Chat(ctx) = caller else {
             unreachable!()
         };
+        if self.official_owner(ctx) { return Ok(()); }
         ensure!(
             self.owner.is_some(),
             "尚未设置主人 ID，请先在机器人管理页配置"
@@ -182,7 +187,7 @@ impl Management {
             .collect())
     }
     pub fn policy(&self) -> Value {
-        json!({"owner_qq":self.owner.map(|v|v.to_string()),"grants":self.grants.read().unwrap().clone(),"restart_supported":self.restart_supported,"restarting":self.restarting.load(Ordering::Acquire),"chat_private_only":true,"webui_role":"owner","plugin_install_supported":false,"plugin_code_update_supported":false})
+        json!({"official_owners":self.plugins.upgrade().map(|p|p.official_owners()).unwrap_or_default(),"owner_qq":self.owner.map(|v|v.to_string()),"grants":self.grants.read().unwrap().clone(),"restart_supported":self.restart_supported,"restarting":self.restarting.load(Ordering::Acquire),"chat_private_only":true,"webui_role":"owner","plugin_install_supported":false,"plugin_code_update_supported":false})
     }
     pub async fn set_grants(&self, grants: Vec<Grant>) -> Result<()> {
         ensure!(grants.len() <= 64, "最多配置64名运维管理员");

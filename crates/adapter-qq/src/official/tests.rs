@@ -212,6 +212,20 @@ async fn official_images_upload_then_send_with_original_scope_and_opaque_receipt
     let mode=Arc::new(AtomicUsize::new(0));let upload_mode=mode.clone();let send_mode=mode.clone();
     let u=uploads.clone();let s=sends.clone();
     let router=Router::new().route("/token",post(||async{Json(json!({"access_token":"media-token","expires_in":7200}))}))
+        .route("/v2/groups/room/info", get(|| async { Json(json!({"group_name":"测试群","member_count":7,"other":"hidden"})) }))
+        .route("/v2/groups/room/members/member", get(|| async { Json(json!({"member_nickname":"群名片"})) }))
+        .route("/v2/groups/room/restrict_chat_setting", post(|Json(v):Json<Value>| async move {
+            assert_eq!(v["members"][0]["member_openid"],"member");
+            assert_eq!(v["members"][0]["op"],"add");
+            assert!(v["members"][0]["mute_expire_at"].as_str().unwrap().ends_with('Z'));
+            axum::http::StatusCode::NO_CONTENT
+        }))
+        .route("/v2/groups/room/messages/group-image", axum::routing::delete(||async { axum::http::StatusCode::NO_CONTENT }))
+        .route("/v2/groups/room/join_request_list", get(||async { Json(json!({"list":[{"join_request_id":"abc","member_openid":"new"}]})) }))
+        .route("/v2/groups/room/approval_join_request/new", post(|Json(v):Json<Value>|async move {
+            assert_eq!(v,json!({"op":"decline","join_request_id":"abc"}));
+            Json(json!({}))
+        }))
         .route("/v2/{kind}/{recipient}/files",post(move|Path((kind,recipient)):Path<(String,String)>,headers:HeaderMap,Json(body):Json<Value>|{let u=u.clone();let mode=upload_mode.clone();async move{
             assert_eq!(headers["authorization"],"QQBot media-token");assert_eq!(headers["x-union-appid"],"123");
             assert!(matches!((kind.as_str(),recipient.as_str()),("groups","room")|("users","member")));
@@ -222,6 +236,13 @@ async fn official_images_upload_then_send_with_original_scope_and_opaque_receipt
         }}))
         .route("/v2/{kind}/{recipient}/messages",post(move|Path((kind,recipient)):Path<(String,String)>,Json(body):Json<Value>|{let s=s.clone();let mode=send_mode.clone();async move{
             assert!(matches!((kind.as_str(),recipient.as_str()),("groups","room")|("users","member")));
+            if body["msg_type"] == 2 {
+                assert_eq!((kind.as_str(), recipient.as_str()), ("groups", "room"));
+                assert_eq!(body["msg_seq"], 2);
+                assert_eq!(body["markdown"]["content"], r#"<qqbot-at-user id="member" /> 附件已发送。"#);
+                assert!(body.get("media").is_none());
+                return Json(json!({"id":"mention-receipt"}));
+            }
             assert_eq!(body["msg_type"],7);assert_eq!(body["media"]["file_info"],"uploaded-info");assert_eq!(body["content"],"画好了");
             assert!(body["msg_seq"].as_i64().is_some_and(|v|v>0));s.fetch_add(1,Ordering::SeqCst);Json(if mode.load(Ordering::SeqCst)==2 {json!({})}else{json!({"id":"opaque-image-receipt"})})
         }}));
@@ -239,7 +260,34 @@ async fn official_images_upload_then_send_with_original_scope_and_opaque_receipt
         let source=if chat_type==ChatType::Group{yuantuan_core::meme::file_url(&file)}else{format!("base64://{}",base64::engine::general_purpose::STANDARD.encode(image))};
         let req=SendRequest{chat_type,target:0,operation:SendOperation::Message,platform_reply:Some(PlatformReply{platform:QQ_OFFICIAL_ID,chat_id:chat,anchor_msg_id:id}),segments:json!([{"type":"image","data":{"file":source}},{"type":"text","data":{"text":"画好了"}}])};
         let mut invalid=req.clone();invalid.segments=json!([{"type":"image","data":{"file":"base64://broken"}}]);assert!(adapter.send(invalid).await.is_err());
-        let receipt=adapter.send(req.clone()).await.unwrap();assert_eq!(receipt["platform_message_id"],"opaque-image-receipt");last=Some(req);
+        let receipt=adapter.send(req.clone()).await.unwrap();assert_eq!(receipt["platform_message_id"],"opaque-image-receipt");
+        let mut mention = req.clone();
+        mention.segments = json!([{"type":"mention_source"}]);
+        if chat_type == ChatType::Group {
+            assert_eq!(adapter.send(mention).await.unwrap()["platform_message_id"], "mention-receipt");
+            let gateway = official_gateway(adapter.clone());
+            let mut ctx = yuantuan_plugin_api::ToolCtx { task_id:None, chat_id:"qq-official_group_123_room".into(),
+                chat_type:"group".into(),sender_pid:"qq-official_user_123_member".into(),locale:None };
+            let details = gateway.call_action(&ctx,"get_group_info",json!({})).await.unwrap();
+            assert_eq!(details["member_count"], 7);
+            assert!(details.get("other").is_none());
+            assert_eq!(gateway.call_action(&ctx,"get_group_member_info",json!({})).await.unwrap()["card"],"群名片");
+            assert!(gateway.call_action(&ctx,"get_group_member_info",json!({"member_openid":"unseen"})).await.is_err());
+            ctx.sender_pid = "qq-official_user_123_admin".into();
+            for (action, params) in [
+                ("official_mute",json!({"member_openid":"member","minutes":10})),
+                ("official_recall",json!({"reply_to":id})),
+                ("official_review",json!({"request_id":"abc","op":"decline"})),
+            ] {
+                assert_eq!(gateway.call_action(&ctx,action,params).await.unwrap()["accepted"],true);
+            }
+            assert!(gateway.call_action(&ctx,"official_review",json!({"request_id":"missing","op":"approve"})).await.is_err());
+            ctx.chat_id = "qq-official_group_123_foreign".into();
+            assert!(gateway.call_action(&ctx,"official_recall",json!({"reply_to":id})).await.is_err());
+        } else {
+            assert!(adapter.send(mention).await.is_err());
+        }
+        last=Some(req);
     }
     assert_eq!(uploads.load(Ordering::SeqCst),2);assert_eq!(sends.load(Ordering::SeqCst),2);
     mode.store(1,Ordering::SeqCst);
@@ -625,7 +673,7 @@ async fn official_mp4_replies_upload_inline_or_in_parts_and_keep_the_original_ta
             assert_eq!(body["md5"], format!("{:x}", Md5::digest(&data)));
             assert_eq!(body["md5_10m"], body["md5"]);
             assert_eq!(body["sha1"], format!("{:x}", sha1::Sha1::digest(data)));
-            Json(json!({"upload_id":"test-upload","block_size":BLOCK,"parts":[
+            Json(json!({"upload_id":"test-upload","block_size":BLOCK.to_string(),"parts":[
                 {"index":2,"presigned_url":format!("http://{addr}/cos/2")},
                 {"index":1,"presigned_url":format!("http://{addr}/cos/1")}
             ]}))

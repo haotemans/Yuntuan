@@ -242,6 +242,13 @@ async fn main() -> Result<()> {
     )
     .await?;
     plugins.set_account_owner(cfg.security.super_admin_qq);
+    if yuantuan_plugin_api::platform::qq::validate_owners(
+        &cfg.qq_official.app_id, &cfg.security.qq_official_owners,
+    ).is_ok() {
+        plugins.set_owner_identities(cfg.security.qq_official_owners.clone());
+    } else {
+        warn!("官方主人配置无效或与 AppID 不符，已拒绝载入官方主人权限");
+    }
     extensions.attach(&plugins);
     plugins.subscribe(&bus).await;
     let (management,mut restart_request)=yuantuan_core::management::Management::new(
