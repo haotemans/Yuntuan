@@ -3,6 +3,7 @@ import { useUiStore } from '../store/ui'
 import { kindColor, kindLabel, eventSummary, fmtAgo, fmtUptime } from '../fmt'
 import Sparkline from '../components/Sparkline'
 import HourBars from '../components/HourBars'
+import TokenHeatmap from '../components/TokenHeatmap'
 import EmptyState from '../components/EmptyState'
 import CountUp from '../components/CountUp'
 import YtSkeleton from '../components/YtSkeleton'
@@ -29,6 +30,7 @@ export default screen(function Dashboard(props) {
   const metricsLoadingFirst = ref(true), eventsLoadingFirst = ref(true)
   const authoritativeHours = ref(false)
   const refreshing = ref(false)
+  const heatmapRefresh = ref(0)
   const metricsError = ref(''), eventsError = ref('')
   const loadError = computed(() => metricsError.value || eventsError.value)
   const ui = useUiStore()
@@ -80,8 +82,8 @@ export default screen(function Dashboard(props) {
   const statCards = computed(() => [
     { label: '今日接收消息', value: d.value.messages_in_today, points: trend.inToday, color: 'var(--yt-primary)' },
     { label: '今日发送回复', value: d.value.messages_out_today, points: trend.outToday, color: 'var(--yt-ok)' },
-    { label: '策略决策次数', value: d.value.decision_calls_today, points: trend.decision, color: 'var(--yt-violet)' },
-    { label: '运行中任务', value: d.value.active_tasks, points: trend.tasks, color: 'var(--yt-warning)' },
+    { label: '策略决策次数', value: d.value.decision_calls_today, points: trend.decision, color: 'var(--yt-danger)' },
+    { label: '运行中任务', value: d.value.active_tasks, points: trend.tasks, color: 'var(--yt-ink-2)' },
   ])
 
   const memMb = computed(() => Math.round((d.value.mem_rss_bytes ?? 0) / 1048576))
@@ -220,7 +222,7 @@ export default screen(function Dashboard(props) {
         </div>
         <NSpace align="center" size={10}>
           {((connectionTags.value) ?? []).map((platform) => (<NTag key={platform.id} size="small" type={platform.tone} bordered={false}>{platform.label}</NTag>))}
-          <NButton size="small" secondary loading={refreshing.value} onClick={load}>{"刷新"}</NButton>
+          <NButton size="small" secondary loading={refreshing.value} onClick={() => { heatmapRefresh.value++; void load() }}>{"刷新"}</NButton>
         </NSpace>
       </div>
       {(loadError.value) ? <NAlert type="warning" bordered={false}>{loadError.value}</NAlert> : null}
@@ -241,6 +243,7 @@ export default screen(function Dashboard(props) {
           </NCard>
         </Fragment>))}
       </div>
+      <TokenHeatmap refresh={heatmapRefresh.value} />
       <div class="dashboard-columns">
         <div class="dashboard-main">
           <NCard

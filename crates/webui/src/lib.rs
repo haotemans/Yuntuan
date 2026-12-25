@@ -69,6 +69,7 @@ pub async fn serve_on(
         .route("/api/overview", get(overview::overview))
         .route("/api/platforms", get(overview::platforms))
         .route("/api/dashboard", get(dashboard::dashboard))
+        .route("/api/dashboard/token-heatmap", get(dashboard::token_heatmap))
         .route("/api/events", get(events_api::list))
         .route("/api/logs", get(logs_api::logs))
         .route("/api/runtime/status", get(logs_api::status))

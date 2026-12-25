@@ -162,7 +162,11 @@ pub async fn runtime(State(state): State<AppState>, Query(q): Query<RuntimeQuery
     let (models, bindings) = if let Some(gateway) = &gateway {
         let bindings: Vec<Value> = [Role::Decision,Role::BotChat,Role::AgentExec].into_iter().map(|role| {
             let binding = gateway.role(role);
-            json!({"role":role.public_name(),"provider":binding.map(|b|b.provider.as_str()),"model":binding.map(|b|b.model.as_str())})
+            json!({
+                "role":role.public_name(), "provider":binding.map(|b|b.provider.as_str()),
+                "model":binding.map(|b|b.model.as_str()),
+                "reasoning_effort":binding.and_then(|b|b.reasoning_effort),
+            })
         }).collect();
         (gateway.model_catalog(),bindings)
     } else { (vec![],vec![]) };

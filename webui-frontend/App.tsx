@@ -40,7 +40,7 @@ function App() {
           <View style={{ flex: 1 }}>
             <Head title={screen().label + ' · 云团'} lang="zh-CN" />
             <If when={screen().name === 'login'} else={<Workspace state={state()!} route={screen()} />}>
-              <Login dark={state()!.dark} onLogin={value => state.set(value)} />
+              <Login preset={state()!.preset} dark={state()!.dark} onLogin={value => state.set(value)} />
             </If>
           </View>
         )}

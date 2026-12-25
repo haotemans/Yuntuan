@@ -2,10 +2,11 @@ import { expect, test } from '@playwright/test'
 import path from 'node:path'
 import fs from 'node:fs'
 
-async function openAdminNavigation(page,preference){
+async function openAdminNavigation(page,preference,heatmap){
   await page.addInitScript(value=>{localStorage.setItem('yt_token','test-only');if(value)localStorage.setItem('yt_sider',value)},preference)
   await page.routeWebSocket('**/ws**',()=>{})
   await page.route('**/api/**',route=>route.fulfill({json:new URL(route.request().url()).pathname==='/api/events'?{events:[]}:{messages_in_today:0,messages_out_today:0,decision_calls_today:0,active_tasks:0,mood:'calm',platforms:[],hour_series:Array.from({length:24},()=>({in:0,out:0}))}}))
+  if (heatmap) await page.route('**/api/dashboard/token-heatmap**',heatmap)
   await page.goto('/dashboard')
 }
 
@@ -41,9 +42,11 @@ for (const width of [1440, 960, 390]) {
     fs.mkdirSync('../data/artifacts',{recursive:true})
     await page.screenshot({path:`../data/artifacts/modern-workspace-${width}.png`,animations:'disabled'})
     if(width>=900) {
-      await page.getByRole('button',{name:'切换导航栏'}).click()
+      if(width!==960) await page.getByRole('button',{name:'切换导航栏'}).click()
       const nav=page.getByRole('navigation',{name:'主导航'})
-      await expect(nav.getByRole('region',{name:'接入与扩展'})).toBeVisible()
+      await expect(nav.getByRole('region',{name:'运行总览'})).toBeVisible()
+      await nav.getByRole('link',{name:'记忆',exact:true}).click()
+      await expect(nav.getByRole('region',{name:'OneBot 11'})).toBeVisible()
       await nav.getByRole('link',{name:'知识库',exact:true}).click()
       await expect(page).toHaveTitle('知识库 · 云团')
       await expect(nav.locator('[aria-current="page"]')).toHaveAttribute('aria-label','知识库')
@@ -71,9 +74,9 @@ test('system theme follows the OS until an explicit choice and survives reload',
   fs.mkdirSync('../data/artifacts',{recursive:true})
   await page.screenshot({path:'../data/artifacts/modern-workspace-dark.png'})
   await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'})
-  await page.locator('.yt-rail-item[aria-current="page"]').focus()
-  await expect(page.locator('.yt-rail-item[aria-current="page"]')).toHaveCSS('outline-style','solid')
-  expect(await page.locator('.yt-rail-item').first().evaluate(el=>parseFloat(getComputedStyle(el).transitionDuration)<.001)).toBe(true)
+  await page.locator('.yt-domain-btn.is-active').focus()
+  await expect(page.locator('.yt-domain-btn.is-active')).toHaveCSS('outline-style','solid')
+  expect(await page.locator('.yt-domain-btn').first().evaluate(el=>parseFloat(getComputedStyle(el).transitionDuration)<.001)).toBe(true)
   await page.getByRole('button',{name:'切换主题',exact:true}).click()
   expect(await page.evaluate(()=>localStorage.getItem('yt_theme'))).toBeNull()
   await page.emulateMedia({colorScheme:'dark',forcedColors:'none'})
@@ -91,28 +94,28 @@ test('admin icons replace the legacy expanded preference and keep new explicit c
   await openAdminNavigation(page,'expanded')
   const navigation=page.getByRole('navigation',{name:'主导航'})
   await expect(navigation).toHaveClass(/is-collapsed/)
-  const memories=navigation.getByRole('link',{name:'记忆库',exact:true})
-  await expect(memories.locator('.yt-rail-label')).toBeHidden()
+  await expect(navigation.locator('.yt-sub-rail')).toHaveCount(0)
+  const memoryDomain=navigation.getByRole('link',{name:'记忆',exact:true})
   await expect(page.getByRole('tooltip')).toHaveCount(0)
-  await memories.hover()
-  await expect(page.getByRole('tooltip',{name:'记忆库',exact:true})).toBeVisible()
-  const hintId=await memories.getAttribute('aria-describedby')
-  await expect(page.locator(`[id="${hintId}"]`)).toHaveText('记忆库')
-  expect(await page.getByRole('tooltip',{name:'记忆库',exact:true}).evaluate(el=>el.closest('.yt-rail')===null)).toBe(true)
+  await memoryDomain.hover()
+  await expect(page.getByRole('tooltip',{name:'记忆',exact:true})).toBeVisible()
+  const hintId=await memoryDomain.getAttribute('aria-describedby')
+  await expect(page.locator(`[id="${hintId}"]`)).toHaveText('记忆')
+  expect(await page.getByRole('tooltip',{name:'记忆',exact:true}).evaluate(el=>el.closest('.yt-rail')===null)).toBe(true)
   await page.screenshot({path:'../data/artifacts/admin-icon-hints-desktop.png'})
   await page.mouse.move(450,200)
   await expect(page.getByRole('tooltip')).toHaveCount(0)
-  await page.keyboard.press('Tab');await memories.focus()
-  await expect(page.getByRole('tooltip',{name:'记忆库',exact:true})).toBeVisible()
+  await page.keyboard.press('Tab');await memoryDomain.focus()
+  await expect(page.getByRole('tooltip',{name:'记忆',exact:true})).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('tooltip')).toHaveCount(0)
-  await expect(memories).toBeFocused()
+  await expect(memoryDomain).toBeFocused()
   await page.setViewportSize({width:1280,height:540})
-  await navigation.getByRole('link',{name:'数据备份',exact:true}).hover()
-  await expect(page.getByRole('tooltip',{name:'数据备份',exact:true})).toBeVisible()
-  await expect(navigation.getByRole('link',{name:'总览',exact:true})).toHaveAttribute('aria-current','page')
+  await navigation.getByRole('link',{name:'配置',exact:true}).hover()
+  await expect(page.getByRole('tooltip',{name:'配置',exact:true})).toBeVisible()
+  await expect(navigation.getByRole('link',{name:'总览',exact:true})).toHaveClass(/is-active/)
   await page.getByRole('button',{name:'切换导航栏',exact:true}).click()
-  await expect(memories.locator('.yt-rail-label')).toBeVisible()
+  await expect(navigation.locator('.yt-sub-rail')).toBeVisible()
   await page.reload()
   await expect(navigation).not.toHaveClass(/is-collapsed/)
   await page.getByRole('button',{name:'切换主题',exact:true}).hover()
@@ -134,7 +137,7 @@ test('mobile admin navigation keeps touch labels and closes after choosing a pag
   await openAdminNavigation(page,'collapsed')
   await page.getByRole('button',{name:'切换导航栏',exact:true}).tap()
   const navigation=page.getByRole('navigation',{name:'主导航'})
-  const memories=navigation.getByRole('link',{name:'记忆库',exact:true})
+  const memories=navigation.getByRole('link',{name:'记忆库',exact:true}).first()
   await expect(memories.locator('.yt-rail-label')).toBeVisible()
   await expect(page.getByRole('tooltip')).toHaveCount(0)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
@@ -324,4 +327,105 @@ test('today and cumulative model consumption remain distinct on desktop and mobi
   await expect(total).toBeVisible()
   expect(await page.locator('.resource-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.screenshot({ path: path.join(artifacts, 'dashboard-mobile.png'), fullPage: true })
+})
+
+test('preset picker persists all six palettes, dismisses outside and restores focus on Escape', async ({page}) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('yt_preset')) localStorage.setItem('yt_preset','unknown')
+  })
+  await openAdminNavigation(page)
+  const root = page.locator('html')
+  const trigger = page.getByRole('button',{name:'主题风格',exact:true})
+  const menu = page.getByRole('menu',{name:'选择主题风格'})
+  await expect(root).toHaveAttribute('data-theme-preset','cobalt-crimson')
+  await trigger.click()
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(6)
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await page.getByRole('heading',{name:'总览',level:1}).click()
+  await expect(menu).toHaveCount(0)
+  for (const id of ['tricolor-silk','obsidian-mono','celadon-jade','amber-paper','cobalt-crimson','nebula-indigo']) {
+    await trigger.click()
+    await menu.locator('[data-preset-id="'+id+'"]').click()
+    await expect(root).toHaveAttribute('data-theme-preset',id)
+    await expect(menu).toHaveCount(0)
+    expect(await page.evaluate(() => localStorage.getItem('yt_preset'))).toBe(id)
+  }
+  await page.reload()
+  await expect(root).toHaveAttribute('data-theme-preset','nebula-indigo')
+  await page.getByRole('button',{name:'切换主题',exact:true}).click()
+  await expect(root).toContainClass('dark')
+  await expect(page.locator('.yt-heatmap-card')).toHaveCSS('background-color','rgb(19, 18, 38)')
+  await page.keyboard.press('Control+k')
+  const search = page.getByRole('combobox',{name:'搜索页面、渠道或功能'})
+  await search.fill('OneBot 记忆库')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await search.press('Enter')
+  await expect(page).toHaveURL(/\/memories\/onebot$/)
+  await expect(page.getByRole('dialog',{name:'快速跳转命令面板'})).toHaveCount(0)
+})
+
+function usageSnapshot(total=123) {
+  const bucket = active => ({
+    tokens: active ? total : 0, calls: active ? 2 : 0, input_tokens: active ? total - 3 : 0,
+    output_tokens: active ? 3 : 0, cache_hit_tokens: 0, cache_hit_rate: 0,
+    is_peak:active, level:active ? 4 : 0, est_cost_usd: active ? 0.02 : 0,
+  })
+  const daily = Array.from({length:364},(_,i) => ({
+    date:new Date(Date.UTC(2024,0,1+i)).toISOString().slice(0,10), weekday:i%7, ...bucket(i===2 && total>0),
+  }))
+  return {
+    daily, models:['model/a','model+b'],
+    summary:{total_tokens:total,total_calls:total ? 2 : 0,cache_hit_rate:0,est_cost_usd:total ? 0.02 : 0,
+      p95_daily_tokens:total,p95_hourly_tokens:total,peak_day:total ? daily[2].date : ''},
+    weekday_hours:Array.from({length:7},(_,weekday)=>Array.from({length:24},(_,hour)=>({
+      weekday,hour,...bucket(weekday===2 && hour===8 && total>0),
+    }))),
+  }
+}
+
+test('heatmap inspects 52 weeks and 7×24 slots, cancels superseded filters and retries a failed request',async ({page})=>{
+  let release, blocked = false, retry = false
+  const gate = new Promise(resolve=>{release=resolve})
+  await openAdminNavigation(page,null,async route=>{
+    const params = new URL(route.request().url()).searchParams
+    expect(params.get('days')).toBe('364')
+    expect(params.has('utc_offset_minutes')).toBe(true)
+    const model = params.get('model')
+    if(model==='model/a' && !blocked) {
+      blocked = true
+      await gate
+    }
+    if(model==='model+b' && !retry) return route.fulfill({status:503,json:{}})
+    return route.fulfill({json:usageSnapshot(model==='model+b'? 456 : model ? 0 : 123)})
+  })
+  const card=page.getByRole('region',{name:'Token 消耗热力图'})
+  const info=card.locator('.yt-hm-inspector')
+  await expect(card.locator('.yt-hm-cell')).toHaveCount(364)
+  await expect(info).toContainText('2024-01-03')
+  await card.locator('.yt-hm-cell.is-selected').press('ArrowRight')
+  await expect(info).toContainText('2024-01-10')
+  await card.getByRole('button',{name:'7×24 时段'}).click()
+  await expect(card.locator('.yt-hm-wh-cell')).toHaveCount(168)
+  await expect(info).toContainText('周三 08:00')
+  await card.locator('.yt-hm-wh-cell').first().click()
+  await expect(info).toContainText('周一 00:00')
+  await card.getByText('model/a',{exact:true}).click()
+  await expect.poll(()=>blocked).toBe(true)
+  await card.getByText('model+b',{exact:true}).click()
+  release()
+  await expect(card.getByRole('alert')).toContainText('热力图加载失败')
+  await expect(info).toHaveCount(0)
+  retry=true
+  await card.getByRole('button',{name:'重试'}).click()
+  await expect(info).toContainText('456')
+  await expect(info).toContainText('453 / 3')
+  await page.setViewportSize({width:390,height:844})
+  await expect.poll(()=>card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  await card.getByText('model/a',{exact:true}).click()
+  await expect(card.getByText('近 52 周暂无 Token 消耗记录')).toBeVisible()
+  await card.getByRole('button',{name:'全部模型'}).click()
+  await expect(info).toContainText('123')
 })

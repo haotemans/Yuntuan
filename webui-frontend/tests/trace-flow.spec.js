@@ -51,7 +51,7 @@ for (const width of [1280, 960, 390]) {
     if (width >= 900) {
       const nav = page.getByRole('navigation', { name: '主导航' })
       await expect(nav).not.toHaveClass(/is-collapsed/)
-      for (const name of ['机器人管理', '运行控制台', '决策追踪']) {
+      for (const name of ['决策追踪', '任务回放', '运行控制台']) {
         const link = nav.getByRole('link', { name, exact: true })
         expect(await link.evaluate(el => {
           const text=el.querySelector('.yt-rail-label'),icon=el.querySelector('svg')
@@ -73,13 +73,97 @@ for (const width of [1280, 960, 390]) {
     if (width===1280) {
       await page.getByRole('button', { name: '切换主题', exact: true }).click()
       await page.mouse.move(500, 100)
-      await expect(page.locator('.tl-card').first()).toHaveCSS('background-color', 'rgb(32, 33, 36)')
-      await expect(page.locator('.yt-rail-label').first()).toHaveCSS('color', 'rgb(209, 213, 219)')
+      await expect(page.locator('.tl-card').first()).toHaveCSS('background-color', 'rgb(17, 24, 39)')
+      await expect(page.getByRole('link', { name: '任务回放', exact: true }).locator('.yt-rail-label')).toHaveCSS('color', 'rgb(203, 213, 225)')
       await page.screenshot({ path: '../data/artifacts/admin-layout-dark.png' })
     }
     expect(writes).toEqual([])
   })
 }
+
+test('channel overview and tabs keep each platform’s data and search isolated', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('yt_admin_navigation', 'expanded'))
+  await setup(page)
+  await page.route('**/api/memories/platforms', route => route.fulfill({ json: { platforms: [
+    { id: 'onebot', people: 5, memories: 17, summaries: 0, nodes: 6, edges: 12 },
+  ] } }))
+  await page.route('**/api/memories/people?**', route => {
+    const platform = new URL(route.request().url()).searchParams.get('platform')
+    return route.fulfill({ json: { people: [{ id: platform, name: platform, profile: [] }], total: 1 } })
+  })
+  await page.route('**/api/relations?**', route => {
+    const platform = new URL(route.request().url()).searchParams.get('platform')
+    return route.fulfill({ json: { nodes: [{ id: 'self', name: '云团' }, { id: platform, name: platform }], edges: [] } })
+  })
+  await page.goto('/memories')
+  await expect(page.locator('.yt-page-title')).toHaveText('全部渠道')
+  const card = page.locator('.channel-card[data-platform="onebot"]')
+  await expect(card.locator('dd')).toHaveText(['—', '5', '17 / 0', '6', '12'])
+  await expect(card.getByRole('button', { name: '进入 OneBot 11关系图谱' })).toBeVisible()
+  await card.getByRole('button', { name: '进入 OneBot 11记忆库' }).click()
+  await expect(page.locator('.portrait-card')).toContainText('onebot')
+  const search = page.getByPlaceholder('搜索昵称、账号或记忆内容')
+  await search.fill('仅限 OneBot')
+  await page.locator('.yt-rail-item[href="/memories/qq_official"]').click()
+  await expect(search).toHaveValue('')
+  await expect(page.locator('.portrait-card')).toContainText('qq_official')
+  const tabs = page.getByRole('tablist', { name: '渠道视图切换' })
+  await tabs.getByRole('tab', { name: '关系图谱' }).click()
+  await expect(page).toHaveURL('/relations/qq_official')
+  await expect(page.locator('.graph-canvas canvas')).toBeVisible()
+  await page.locator('.n-select').click()
+  await page.getByText('qq_official', { exact: true }).click()
+  await expect(page.locator('.person-name')).toHaveText('qq_official')
+  await page.locator('.yt-rail-item[href="/relations/onebot"]').click()
+  await expect(page.locator('.person-drawer')).toHaveCount(0)
+  await expect(page.locator('.graph-canvas canvas')).toBeVisible()
+  await tabs.getByRole('tab', { name: '记忆库' }).click()
+  await expect(page).toHaveURL('/memories/onebot')
+  await expect(page.locator('.portrait-card')).toContainText('onebot')
+})
+
+test('legacy person links retain node and edge focus across palette changes', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setup(page)
+  await page.addInitScript(() => {
+    const stroke = CanvasRenderingContext2D.prototype.stroke
+    CanvasRenderingContext2D.prototype.stroke = function (...args) {
+      if (this.canvas.closest('.graph-canvas')) {
+        // Selected node and edge use distinct stroke widths on the same canvas.
+        const colors = this.canvas.strokes ??= new Map()
+        if (!colors.has(this.strokeStyle)) colors.set(this.strokeStyle, new Set())
+        colors.get(this.strokeStyle).add(this.lineWidth)
+      }
+      return stroke.apply(this, args)
+    }
+  })
+  let loads = 0
+  const id = 'qq-official_user_1906510453_B'
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('**/api/relations?**', route => {
+    loads++
+    return route.fulfill({ json: { nodes: [{ id: 'self', name: '云团' }, { id, name: '吾鱼' }], edges: [{ from: 'self', to: id, familiar: 0.4 }] } })
+  })
+  await page.goto('/relations?person=' + id)
+  await expect(page).toHaveURL('/relations/qq_official?person=' + id)
+  await expect(page.locator('.person-name')).toHaveText('吾鱼')
+  const canvas = page.locator('.graph-canvas canvas')
+  const expectFocus = async color => {
+    await expect.poll(() => canvas.evaluate((el, color) => el.strokes?.get(color)?.size || 0, color)).toBeGreaterThanOrEqual(2)
+  }
+  await expectFocus('#dc2626')
+  await page.getByRole('button', { name: '主题风格', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: /星云靛紫/ }).click()
+  await expectFocus('#e11d48')
+  await page.getByRole('button', { name: '切换主题', exact: true }).click()
+  await expectFocus('#fb7185')
+  await expect(page.locator('.person-name')).toHaveText('吾鱼')
+  expect(loads).toBe(1)
+  expect(errors).toEqual([])
+})
 
 test('JSON details preserve valid data and report clipboard failure honestly', async ({ page }) => {
   await setup(page)
@@ -121,6 +205,9 @@ test('source and queue show real author, batch and uncertainty without replay', 
   await expect(page.locator('.queue-list')).toContainText('小冰猪')
   await expect(page.locator('.queue-list')).toContainText('等待重试')
   await page.getByRole('button', { name: '待核实 1' }).click()
+  await expect(page.getByRole('button', { name: '待核实 1' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: '待判断 3' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: '待核实 1' }).locator('strong')).toHaveCSS('color', 'rgb(220, 38, 38)')
   await expect(page.locator('.queue-list')).toContainText('上一次操作结果未知')
   await expect(page.locator('.queue-list')).not.toContainText('刚才的问题还有一条补充')
   await expect(page.getByRole('button', { name: /重新执行|重试操作/ })).toHaveCount(0)

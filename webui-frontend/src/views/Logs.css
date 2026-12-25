@@ -1,4 +1,5 @@
 @scope ([data-screen="Logs"]) {
+  .runtime-metrics, time, .log-level, .log-target, .log-field { font-variant-numeric: tabular-nums; }
   .runtime-metrics {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -22,8 +23,8 @@
     display: grid;
     place-items: center;
     border-radius: 9px;
-    color: var(--yt-ink-3);
-    background: var(--yt-soft-bg);
+    color: var(--yt-primary);
+    background: var(--yt-primary-soft);
   }
   .runtime-metrics article div > span {
     color: var(--yt-ink-3);
@@ -62,7 +63,8 @@
     border-radius: 50%;
   }
   .capture-state i.live {
-    background: var(--yt-ok);
+    background: var(--yt-danger);
+    box-shadow: 0 0 0 3px var(--yt-danger-soft);
   }
   .log-filters > .n-select-wrap {
     width: 130px;
@@ -183,7 +185,8 @@
     display: flex;
     flex-direction: column;
     color: var(--yt-ink-3);
-    font: 11px/1.8 var(--yt-mono);
+    font-size: 11px;
+    line-height: 1.8;
   }
   .log-row time span:last-child {
     color: var(--yt-ink-2);
@@ -198,7 +201,9 @@
     background: var(--yt-soft-bg);
     border-radius: 5px;
     padding: 2px 7px;
-    font: 500 10px/1.8 var(--yt-mono);
+    font-size: 10px;
+    line-height: 1.8;
+    font-weight: 500;
   }
   .log-level.info {
     color: var(--yt-primary);
@@ -220,7 +225,8 @@
     min-width: 0;
     overflow-wrap: anywhere;
     color: var(--yt-ink-3);
-    font: 11px/1.8 var(--yt-mono);
+    font-size: 11px;
+    line-height: 1.8;
   }
   .log-content {
     display: -webkit-box;
@@ -274,7 +280,7 @@
     margin-top: 20px;
   }
   .detail-summary time {
-    font: 11px var(--yt-mono);
+    font-size: 11px;
     color: var(--yt-ink-3);
   }
   .log-detail h2 {
@@ -317,7 +323,7 @@
   .log-field > span {
     display: block;
     padding: 8px 12px;
-    font: 11px var(--yt-mono);
+    font-size: 11px;
     color: var(--yt-ink-3);
     background: var(--yt-elevated);
     border-bottom: 1px solid var(--yt-card-border);
@@ -325,7 +331,9 @@
   .log-field pre {
     margin: 0;
     padding: 12px;
-    font: 12px/1.8 var(--yt-mono);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.8;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     color: var(--yt-ink-2);
