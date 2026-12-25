@@ -1,1 +1,2 @@
 deploy/sandbox/verify.sh text eol=lf
+webui-frontend/scripts/install-nsh.sh text eol=lf

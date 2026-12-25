@@ -62,7 +62,7 @@ OneBot 在登录握手后接收 NapCat 的 `notice/notify/poke`。事件账号�
 - [`crates/adapter-qq/src/platform.rs`](../../../crates/adapter-qq/src/platform.rs)
 - [`crates/adapter-qq/src/server.rs`](../../../crates/adapter-qq/src/server.rs)
 - [`crates/core/src/platform.rs`](../../../crates/core/src/platform.rs)
-- [`webui-frontend/src/views/Platform.vue`](../../../webui-frontend/src/views/Platform.vue)
+- [`webui-frontend/src/views/Platform.jsx`](../../../webui-frontend/src/views/Platform.jsx)
 
 ## 验证入口
 

@@ -62,7 +62,7 @@ test('daily Agent plan has bounded tools, queued state, dated failures and task 
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({path:'test-results/agent-schedules-mobile.png',fullPage:true})
   await page.getByRole('button',{name:'切换主题'}).click()
-  await expect(page.locator('html')).toHaveClass('dark')
+  await expect(page.locator('html')).toContainClass('dark')
   await expect(page.getByLabel('云团每日执行时间')).toHaveCSS('color-scheme','dark')
   await page.screenshot({path:'test-results/agent-schedules-dark.png',fullPage:true})
 })

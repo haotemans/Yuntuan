@@ -24,7 +24,7 @@
 
 - [`crates/core/src/mcp.rs`](../../../crates/core/src/mcp.rs)
 - [`crates/webui/src/mcp_api.rs`](../../../crates/webui/src/mcp_api.rs)
-- [`webui-frontend/src/views/Mcp.vue`](../../../webui-frontend/src/views/Mcp.vue)
+- [`webui-frontend/src/views/Mcp.jsx`](../../../webui-frontend/src/views/Mcp.jsx)
 
 ## 验证入口
 

@@ -33,7 +33,7 @@
 
 具体工具能力取决于插件开关、模型与外部服务配置。**功能、源码、测试和实现状态请以[功能对应索引](docs/features/README.md)为入口**；设计目标不等于已经交付，已知差距另见[信息流实现参考](docs/reference/message-flow-rules.md)。
 
-**技术栈**：Rust + Axum + Tokio + SQLx + SQLite；Vue 3 + Vite + TypeScript + Naive UI。
+**技术栈**：Rust + Axum + Tokio + SQLx + SQLite；Native Shell (NSH) Web + TypeScript，浏览器组件使用 Preact 和 Signals。
 
 ### 识图、人物画像与关系语境
 
@@ -240,6 +240,9 @@ cd Yuntuan
 
 # 构建前端，产物将嵌入 Rust 二进制
 cd webui-frontend
+# Linux x86_64，安装版本匹配的 NSH CLI 和 Web 运行时
+sh scripts/install-nsh.sh "$HOME/.local/yuantuan-nsh"
+export PATH="$HOME/.local/yuantuan-nsh/bin:$PATH"
 npm ci
 npm run build
 cd ..
@@ -248,7 +251,7 @@ cd ..
 cargo run --locked -p yuantuan
 ```
 
-前端产物写入 `crates/webui/static/` 并随仓库保留，因此也可以使用已有产物直接构建后端；修改前端后需要重新构建前端，再构建 Rust 二进制。缺少完整前端产物时，内嵌的 `static/legacy-index.html` 仅作为占位兜底。
+GitHub Actions 将 [NSH Web 面板](docs/features/webui/admin-ui.md) 打包到 `crates/webui/static/` 后再构建 Rust 二进制。生成的站点不提交到仓库。缺少完整前端产物时，内嵌的 `static/legacy-index.html` 仅作为占位兜底。
 
 ### 完成配置与 QQ 连接
 
@@ -289,7 +292,7 @@ cargo run --locked -p yuantuan
 | 后端 API 与事件推送 | `http://127.0.0.1:8085/api/*`、`ws://127.0.0.1:8085/ws` | 与管理面板同源。 |
 | NapCat 反向 WebSocket | `ws://127.0.0.1:6199/ws` | 云团监听，NapCat 的 Websockets 客户端主动连接。 |
 | NapCat WebUI | `http://127.0.0.1:6099/webui` | NapCat 自身的管理面板，以实际部署配置为准。 |
-| 前端开发服务 | `http://127.0.0.1:5173/` | 在 `webui-frontend/` 中执行 `npm run dev`，仅用于前端开发。 |
+| 前端开发服务 | `http://127.0.0.1:4176/` | 在 `webui-frontend/` 中执行 `npm run dev`，预览已打包的站点。 |
 
 管理面板和 OneBot 接口不要直接暴露到公网。需要远程访问时，使用受控网络或带 TLS 与访问控制的反向代理，并在开放访问前完成管理员密码和 Token 配置。插件、MCP 与开发沙箱可能访问外部服务或执行操作，仅启用你信任且确有需要的能力。
 
@@ -315,7 +318,7 @@ crates/
   webui/         Axum API、WebSocket 事件推送与内嵌前端
   yuantuan/      配置加载、系统装配与程序入口（保留现有包名）
 plugins/         搜索、社交媒体解析、生图与群管理等插件
-webui-frontend/  Vue 3 + Vite + Naive UI 管理面板
+webui-frontend/  NSH Web 管理面板及浏览器组件
                   构建产物写入 crates/webui/static/
 deploy/          部署脚本与容器配置
 data/            运行时生成：yuantuan.db、memes/、artifacts/、logs/ 等
@@ -357,6 +360,9 @@ cargo test --locked --workspace
 
 ```bash
 cd webui-frontend
+# Linux x86_64，安装版本匹配的 NSH CLI 和 Web 运行时
+sh scripts/install-nsh.sh "$HOME/.local/yuantuan-nsh"
+export PATH="$HOME/.local/yuantuan-nsh/bin:$PATH"
 npm ci
 npm run build
 ```

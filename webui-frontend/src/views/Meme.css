@@ -1,0 +1,28 @@
+@scope ([data-screen="Meme"]) {
+  .gallery-help { color: var(--yt-ink-3); font-size: 13px; margin: 14px 0; }
+  .meme-filter { display: grid; grid-template-columns: minmax(180px, 1fr) 160px 180px 150px; gap: 10px; }
+  .gallery-message { margin-top: 14px; }
+  .batch-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; min-height: 44px; padding: 14px 0; }
+  .selection-count { font-size: 12px; color: var(--yt-ink-3); }
+  .batch-category { width: 180px; }
+  .meme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+  .meme-card { min-width: 0; border: 1px solid var(--yt-card-border); border-radius: 10px; background: var(--yt-elevated); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .meme-card.selected { border-color: var(--yt-primary); box-shadow: 0 0 0 1px var(--yt-primary); }
+  .meme-card-head { display: flex; align-items: center; gap: 8px; color: var(--yt-ink-3); font-size: 12px; }
+  .meme-card-head .n-tag { margin-left: auto; }
+  .meme-preview { background: var(--yt-surface); border: 1px solid var(--yt-card-border); border-radius: 8px; padding: 6px; }
+  .meme-filename { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 12px; color: var(--yt-ink-3); }
+  .meme-review { font-size: 12px; color: var(--yt-ink-3); overflow-wrap: anywhere; }
+  .meme-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; color: var(--yt-ink-3); }
+  .meme-meta .n-tag { max-width: 60%; overflow: hidden; }
+  .meme-actions { display: flex; gap: 8px; align-items: center; }
+  .meme-actions > :first-child { flex: 1; }
+  .gallery-loading { min-height: 160px; display: grid; place-items: center; color: var(--yt-ink-3); }
+  .gallery-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; font-size: 12px; color: var(--yt-ink-3); }
+  @media (max-width: 600px) {
+    .meme-filter { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .meme-filter > :first-child { grid-column: 1 / -1; }
+    .meme-grid { grid-template-columns: minmax(0, 1fr); }
+    .batch-category { width: 100%; }
+  }
+}

@@ -40,8 +40,8 @@ BotChat 视觉输入统一携带 PNG 像素：定向消息先在应用侧下载�
 - [`crates/core/src/llm.rs`](../../../crates/core/src/llm.rs)
 - [`crates/webui/src/config_api.rs`](../../../crates/webui/src/config_api.rs)
 - [`crates/webui/src/llm_test.rs`](../../../crates/webui/src/llm_test.rs)
-- [`webui-frontend/src/views/Models.vue`](../../../webui-frontend/src/views/Models.vue)
-- [`webui-frontend/src/views/Params.vue`](../../../webui-frontend/src/views/Params.vue)
+- [`webui-frontend/src/views/Models.jsx`](../../../webui-frontend/src/views/Models.jsx)
+- [`webui-frontend/src/views/Params.jsx`](../../../webui-frontend/src/views/Params.jsx)
 
 ## 验证入口
 

@@ -29,7 +29,7 @@
 ## 对应实现（本页负责的主源码）
 
 - [`crates/webui/src/relations.rs`](../../../crates/webui/src/relations.rs)
-- [`webui-frontend/src/views/Relations.vue`](../../../webui-frontend/src/views/Relations.vue)
+- [`webui-frontend/src/views/Relations.jsx`](../../../webui-frontend/src/views/Relations.jsx)
 
 ## 验证入口
 

@@ -1,0 +1,17 @@
+@scope ([data-screen="PlatformHub"]) {
+  .hub-alert { margin-bottom: 16px; }
+  .platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+  .channel-card { display: flex; flex-direction: column; background: var(--yt-surface); border: 1px solid var(--yt-card-border); border-radius: 12px; box-shadow: var(--yt-card-shadow); overflow: hidden; transition: border-color 0.15s ease; }
+  .channel-card:hover { border-color: var(--yt-primary); }
+  .channel-open { display: flex; flex-direction: column; width: 100%; padding: 18px; border: 0; text-align: left; color: inherit; background: transparent; cursor: pointer; font: inherit; }
+  .channel-open:focus-visible { outline: 2px solid var(--yt-primary); outline-offset: -4px; border-radius: 12px; }
+  .channel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .channel-title { margin: 0; font-size: 17px; font-weight: 600; color: var(--yt-ink-1); }
+  .channel-open:hover .channel-title { color: var(--yt-primary); }
+  .channel-description { margin: 0; min-height: 40px; color: var(--yt-ink-2); font-size: 13px; line-height: 1.55; }
+  .channel-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin: 18px 0 14px; }
+  dt { color: var(--yt-ink-3); font-size: 12px; }
+  dd { margin: 4px 0 0; overflow-wrap: anywhere; font-weight: 600; color: var(--yt-ink-1); }
+  .channel-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--yt-card-border); font-size: 13px; color: var(--yt-primary); font-weight: 500; }
+  .channel-footer span[aria-hidden='true'] { font-size: 19px; line-height: 14px; }
+}

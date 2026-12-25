@@ -1,0 +1,7 @@
+.preflight-form { padding: 0; border: 0; box-shadow: none; }
+.preflight-form .n-select-wrap { width: 100px; }
+.preflight-form .n-input { flex: 1 1 160px; }
+.preflight-result p { color: var(--yt-ink-3); font-size: 13px; }
+.preflight-result ul { list-style: none; margin: 0; padding: 0; }
+.preflight-result li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 0; border-top: 1px solid var(--yt-card-border); overflow-wrap: anywhere; }
+.preflight-result small { color: var(--yt-ink-3); }

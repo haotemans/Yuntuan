@@ -23,8 +23,13 @@ jobs:
             python3 scripts/check_feature_docs.py
           fi
 
-  meme-gallery-ui:
+  build-webui:
     runs-on: ubuntu-latest
+    outputs:
+      site: ${{ steps.site.outputs.artifact-id }}
+    defaults:
+      run:
+        working-directory: webui-frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,23 +37,65 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: webui-frontend/package-lock.json
-      - name: Install frontend and browser
+      - name: Cache the pinned NSH CLI and Web runtime
+        id: nsh
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/yuantuan-nsh
+          key: nsh-linux-x64-${{ hashFiles('webui-frontend/scripts/install-nsh.sh') }}
+      - name: Install NSH
+        if: steps.nsh.outputs.cache-hit != 'true'
+        run: sh scripts/install-nsh.sh "$HOME/.local/yuantuan-nsh"
+      - name: Package the panel for browser tests and rust-embed
+        run: |
+          echo "$HOME/.local/yuantuan-nsh/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/yuantuan-nsh/bin:$PATH"
+          npm ci
+          npm run package:web
+      - name: Share the exact packaged site
+        id: site
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuantuan-webui
+          path: crates/webui/static/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Type check NSH screens and browser components
+        run: npm run typecheck
+
+  meme-gallery-ui:
+    needs: build-webui
+    # Collect browser diagnostics even on a separate type-check failure.
+    if: ${{ !cancelled() && needs.build-webui.outputs.site != '' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
         working-directory: webui-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: webui-frontend/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: yuantuan-webui
+          path: crates/webui/static/
+      - name: Install browser dependencies
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: Meme gallery browser tests
-        working-directory: webui-frontend
-        run: npm run test:memes
-      - name: Relationship graph browser tests
-        working-directory: webui-frontend
-        run: npm run test:relations
-      - name: Memory browser tests
-        working-directory: webui-frontend
-        run: npm run test:memories
-      - name: Task runtime browser tests
-        working-directory: webui-frontend
-        run: npm run test:tasks
+      - name: Exercise all panel routes on the packaged NSH site
+        run: npm run test:browser
+      - name: Save browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panel-browser-failures
+          path: webui-frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Save execution replay screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -57,15 +104,6 @@ jobs:
           path: data/artifacts/tasks-unified-*.png
           if-no-files-found: ignore
           retention-days: 7
-      - name: Agent schedule and sandbox browser tests
-        working-directory: webui-frontend
-        run: npx playwright test agent-schedules.spec.js
-      - name: Bot management browser tests
-        working-directory: webui-frontend
-        run: npx playwright test management-flow.spec.js
-      - name: Decision scheduling browser tests
-        working-directory: webui-frontend
-        run: npm run test:trace
       - name: Save administration layout screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -74,9 +112,6 @@ jobs:
           path: data/artifacts/admin-layout-*.png
           if-no-files-found: ignore
           retention-days: 7
-      - name: Dashboard event stream browser tests
-        working-directory: webui-frontend
-        run: npx playwright test dashboard-flow.spec.js
       - name: Upload modern workspace screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -85,18 +120,6 @@ jobs:
           path: data/artifacts/modern-workspace-*.png
           if-no-files-found: warn
           retention-days: 7
-      - name: Runtime console browser tests
-        working-directory: webui-frontend
-        run: npx playwright test logs-flow.spec.js
-      - name: Plugin tool controls browser tests
-        working-directory: webui-frontend
-        run: npm run test:plugins
-      - name: Model configuration browser tests
-        working-directory: webui-frontend
-        run: npm run test:models
-      - name: Web chat browser tests
-        working-directory: webui-frontend
-        run: npx playwright test chat-flow.spec.js
       - name: Save chat UI screenshots for visual review
         if: always()
         uses: actions/upload-artifact@v4
@@ -105,20 +128,20 @@ jobs:
           path: data/artifacts/chat-*.png
           if-no-files-found: ignore
           retention-days: 7
-      - name: Platform connection browser tests
-        working-directory: webui-frontend
-        run: npx playwright test platforms-flow.spec.js
 
   build-linux:
+    needs: build-webui
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: yuantuan-webui
+          path: crates/webui/static/
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: webui-frontend/package-lock.json
 
       - name: Rust toolchain (stable + musl target)
         uses: dtolnay/rust-toolchain@stable
@@ -130,14 +153,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: 前端构建（产物直写 crates/webui/static，rust-embed 随包体编译）
-        working-directory: webui-frontend
-        run: |
-          npm ci
-          npm run build
-
       - name: 全量测试（mock WS/LLM、SQLx 存储，不依赖外部服务）
         run: |
+          cargo test --locked -p yuantuan-webui --lib static_files
           cargo test --locked -p yuantuan-mcp-http
           cargo test --locked -p yuantuan-plugin-tencent-docs -p yuantuan-plugin-quark-drive -p yuantuan-plugin-douyin
           cargo test --locked -p yuantuan-webui --lib douyin_auth
@@ -237,17 +255,17 @@ jobs:
             /tmp/yuantuan-binary.sha256
 
   build-windows:
+    needs: build-webui
     # Routine validation uses Linux Actions; Windows packaging is release-only.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: webui-frontend/package-lock.json
+          name: yuantuan-webui
+          path: crates/webui/static/
 
       - name: Rust toolchain (stable + MSVC target)
         uses: dtolnay/rust-toolchain@stable
@@ -255,12 +273,6 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - uses: Swatinem/rust-cache@v2
-
-      - name: 前端构建
-        working-directory: webui-frontend
-        run: |
-          npm ci
-          npm run build
 
       - name: 全量测试
         run: |

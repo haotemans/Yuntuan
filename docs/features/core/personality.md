@@ -20,7 +20,7 @@
 
 - [`crates/core/src/personality.rs`](../../../crates/core/src/personality.rs)
 - [`crates/webui/src/personality.rs`](../../../crates/webui/src/personality.rs)
-- [`webui-frontend/src/views/Personality.vue`](../../../webui-frontend/src/views/Personality.vue)
+- [`webui-frontend/src/views/Personality.jsx`](../../../webui-frontend/src/views/Personality.jsx)
 
 ## 验证入口
 

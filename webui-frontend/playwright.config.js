@@ -2,8 +2,8 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['management-flow.spec.js', 'agent-schedules.spec.js', 'trace-flow.spec.js', 'logs-flow.spec.js', 'tasks-flow.spec.js', 'models-flow.spec.js', 'plugins-flow.spec.js', 'dashboard-flow.spec.js', 'personality-flow.spec.js', 'memes-flow.spec.js', 'relations-flow.spec.js', 'memories-flow.spec.js', 'platforms-flow.spec.js', 'chat-flow.spec.js'],
-  workers: 2,
+  workers: process.env.CI ? 3 : 2,
+  reporter: process.env.CI ? [['list'], ['github'], ['./scripts/browser-summary.mjs']] : 'list',
   use: {
     baseURL: 'http://127.0.0.1:4176',
     launchOptions: {
@@ -13,7 +13,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 4176 --strictPort',
+    command: 'npm run dev',
     url: 'http://127.0.0.1:4176',
     reuseExistingServer: !process.env.CI,
   },

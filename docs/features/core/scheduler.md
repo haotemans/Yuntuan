@@ -44,7 +44,7 @@
 - [`crates/core/src/scheduler.rs`](../../../crates/core/src/scheduler.rs)
 - [`crates/webui/src/schedule_api.rs`](../../../crates/webui/src/schedule_api.rs)
 - [`crates/core/src/db/scheduler_v20.sql`](../../../crates/core/src/db/scheduler_v20.sql)
-- [`webui-frontend/src/views/Schedules.vue`](../../../webui-frontend/src/views/Schedules.vue)
+- [`webui-frontend/src/views/Schedules.jsx`](../../../webui-frontend/src/views/Schedules.jsx)
 
 相关测试：
 - [`crates/core/tests/sqlx_storage.rs`](../../../crates/core/tests/sqlx_storage.rs)
@@ -52,7 +52,7 @@
 - [`crates/webui/tests/pages_api.rs`](../../../crates/webui/tests/pages_api.rs)
 - [`webui-frontend/tests/tasks-flow.spec.js`](../../../webui-frontend/tests/tasks-flow.spec.js)
 
-该功能复用插件专属页面 [`webui-frontend/src/views/PluginSettings.vue`](../../../webui-frontend/src/views/PluginSettings.vue)，页面本身的主源码归属见[扩展宿主](../extensions/host.md)，不重复归档。
+该功能复用插件专属页面 [`webui-frontend/src/views/PluginSettings.jsx`](../../../webui-frontend/src/views/PluginSettings.jsx)，页面本身的主源码归属见[扩展宿主](../extensions/host.md)，不重复归档。
 
 
 `scheduler.rs` 内新增真实 SQLite + fake Tool 回归，覆盖重复登记、成功/失败区分、持久停用/范围、未过期与过期租约、重新打开数据库后的恢复及暂停/删除。该回归不访问夸克账号。`check_now` 完成表示检查结果已记入库，检查失败仍以 `check_failed` 呈现，不能等同于可访问。
@@ -79,7 +79,7 @@
 - GET /api/runtime/agent：模型绑定、Bash 注册及定时权限、候选工具。已配置/已注册不证明实时调用成功。
 - POST /api/runtime/bash/check：串行 Docker daemon/镜像预检，不执行命令、不安装依赖、不改配置；详情写入脱敏运行日志。
 
-实现：[Agent 调度](../../../crates/core/src/scheduler/agents.rs)、[管理接口](../../../crates/webui/src/agent_api.rs)、[界面](../../../webui-frontend/src/components/AgentSchedules.vue)、[V23](../../../crates/core/src/db/scheduled_agents_v23.sql)。验证：[事务与权限回归](../../../crates/core/src/scheduler/agents.rs)、[mock 模型 Runner 链路](../../../crates/core/tests/agent_loop.rs)、[浏览器回归](../../../webui-frontend/tests/agent-schedules.spec.js)。
+实现：[Agent 调度](../../../crates/core/src/scheduler/agents.rs)、[管理接口](../../../crates/webui/src/agent_api.rs)、[界面](../../../webui-frontend/src/components/AgentSchedules.jsx)、[V23](../../../crates/core/src/db/scheduled_agents_v23.sql)。验证：[事务与权限回归](../../../crates/core/src/scheduler/agents.rs)、[mock 模型 Runner 链路](../../../crates/core/tests/agent_loop.rs)、[浏览器回归](../../../webui-frontend/tests/agent-schedules.spec.js)。
 
 
 页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。

@@ -52,7 +52,7 @@ Skill 委托 Publisher 前调用 `HostServices::authorize_tool_for_skill`；这�
 - [`crates/core/src/plugins/qzone.rs`](../../../../crates/core/src/plugins/qzone.rs)：宿主能力与安全图片转换边界。
 - [`crates/adapter-qq/src/qzone.rs`](../../../../crates/adapter-qq/src/qzone.rs)：账号权限、原生动作和回执。
 
-共享类型由 [`crates/plugin-api/src/qzone.rs`](../../../../crates/plugin-api/src/qzone.rs) 提供；独立页面使用 [`PluginSettings.vue`](../../../../webui-frontend/src/views/PluginSettings.vue)。
+共享类型由 [`crates/plugin-api/src/qzone.rs`](../../../../crates/plugin-api/src/qzone.rs) 提供；独立页面使用 [`PluginSettings.jsx`](../../../../webui-frontend/src/views/PluginSettings.jsx)。
 
 ## 验证入口
 

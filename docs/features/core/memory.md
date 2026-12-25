@@ -80,7 +80,7 @@ V11将原始消息、带出处事实、会话日记、画像当前投影和版�
 - [`crates/core/src/memory/processing.rs`](../../../crates/core/src/memory/processing.rs)
 - [`crates/webui/src/memories.rs`](../../../crates/webui/src/memories.rs)
 - [`crates/webui/src/memories/activity.rs`](../../../crates/webui/src/memories/activity.rs)
-- [`webui-frontend/src/views/Memories.vue`](../../../webui-frontend/src/views/Memories.vue)
+- [`webui-frontend/src/views/Memories.tsx`](../../../webui-frontend/src/views/Memories.tsx)
 
 ## 验证入口
 
@@ -191,7 +191,7 @@ Context为实际发送来源或精确文件命中附加registered_asset，包含
 
 ## V24：平台无关记忆身份接口
 
-新增迁移 [`memory_identity_v24.sql`](../../../crates/core/src/db/memory_identity_v24.sql)，在核心层建立平台无关的 `memory_identity_links`、`memory_aliases` 与 `memory_directory`（自动回填既有 `qq_memory_links` 并通过触发器保持向后兼容）。核心记忆查询（[`memory.rs`](../../../crates/core/src/memory.rs)、[`semantic.rs`](../../../crates/core/src/memory/semantic.rs)）、上下文构建（[`context_builder.rs`](../../../crates/core/src/context_builder.rs) 自身多平台别名）与 WebUI `/memories`（[`memories.rs`](../../../crates/webui/src/memories.rs)、[`Memories.vue`](../../../webui-frontend/src/views/Memories.vue)）改为使用通用身份视图、由平台适配器注入 `AvatarResolver`（`adapter-qq` 提供 QQ 头像格式化），并支持按 `platform`（`onebot` / `qq_official` / `web_chat`）筛选隔离不同平台记忆与会话列表。V27 起跨渠道关联表已删除、`memory_aliases` / `memory_directory` 重建为渠道原生视图（一个人物一张卡、无跨渠道别名），详见[独立记忆空间](memory-spaces.md)。
+新增迁移 [`memory_identity_v24.sql`](../../../crates/core/src/db/memory_identity_v24.sql)，在核心层建立平台无关的 `memory_identity_links`、`memory_aliases` 与 `memory_directory`（自动回填既有 `qq_memory_links` 并通过触发器保持向后兼容）。核心记忆查询（[`memory.rs`](../../../crates/core/src/memory.rs)、[`semantic.rs`](../../../crates/core/src/memory/semantic.rs)）、上下文构建（[`context_builder.rs`](../../../crates/core/src/context_builder.rs) 自身多平台别名）与 WebUI `/memories`（[`memories.rs`](../../../crates/webui/src/memories.rs)、[`Memories.tsx`](../../../webui-frontend/src/views/Memories.tsx)）改为使用通用身份视图、由平台适配器注入 `AvatarResolver`（`adapter-qq` 提供 QQ 头像格式化），并支持按 `platform`（`onebot` / `qq_official` / `web_chat`）筛选隔离不同平台记忆与会话列表。V27 起跨渠道关联表已删除、`memory_aliases` / `memory_directory` 重建为渠道原生视图（一个人物一张卡、无跨渠道别名），详见[独立记忆空间](memory-spaces.md)。
 
 `/memories` 入口路由改为先展示各接入平台的状态与统计卡片（经 `GET /api/memories/platforms` 返回各平台的人物、记忆、摘要及图谱节点/连线数），点击平台卡片进入 `/memories/:platform` 后按所选平台隔离展示原有记忆库详情页，并可跳转同平台的 `/relations/:platform?person=<id>`。
 

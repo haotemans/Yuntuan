@@ -18,7 +18,7 @@
 
 ## 对应实现（本页负责的主源码）
 
-- [`webui-frontend/src/views/Kb.vue`](../../../webui-frontend/src/views/Kb.vue)
+- [`webui-frontend/src/native/Kb.tsx`](../../../webui-frontend/src/native/Kb.tsx)
 
 ## 验证入口
 

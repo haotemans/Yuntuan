@@ -1,0 +1,68 @@
+@scope ([data-screen="Memories"]) {
+  .topbar { margin-bottom: 12px; }
+  .memory-toolbar { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(180px, 280px); gap: 12px; }
+  .memory-toolbar.profile-toolbar { grid-template-columns: 1fr; }
+  .person-activity, .message-filters { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin: 12px 0; color: var(--yt-ink-3); font-size: 12px; }
+  .message-filters input { background: var(--yt-card-bg); color: var(--yt-ink-2); border: 1px solid var(--yt-card-border); border-radius: 6px; padding: 5px 8px; font: inherit; }
+  .memory-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .people-panel, .memory-content { min-width: 0; }
+  .people-heading { color: var(--yt-ink-3); font-size: 12px; margin-bottom: 10px; }
+  .person-option { display: flex; width: 100%; gap: 10px; align-items: center; text-align: left; border: 0; border-radius: 8px; background: transparent; color: var(--yt-ink-2); padding: 10px 8px; margin-bottom: 4px; font: inherit; cursor: pointer; }
+  .person-option:hover { background: var(--yt-hover-bg); }
+  .person-option.active { background: var(--yt-active-bg); color: var(--yt-primary); }
+  .memory-avatar { display: inline-flex; flex: none; width: 36px; height: 36px; align-items: center; justify-content: center; overflow: hidden; border-radius: 50%; color: var(--yt-primary); background: var(--yt-active-bg); font-size: 15px; }
+  .memory-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .memory-avatar.small { width: 28px; height: 28px; font-size: 12px; }
+  .memory-avatar.large { width: 48px; height: 48px; font-size: 20px; }
+  .identity-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+  .identity-name { font-weight: 600; overflow-wrap: anywhere; }
+  .identity-id, .record-qq { font-size: 12px; color: var(--yt-ink-3); overflow-wrap: anywhere; }
+  .identity-details { position: relative; color: var(--yt-ink-3); font-size: 12px; flex-shrink: 0; }
+  .identity-details summary { cursor: pointer; }
+  .identity-details[open] > span { position: absolute; z-index: 2; top: 24px; left: 0; width: min(280px, 65vw); padding: 12px; background: var(--yt-elevated); border: 1px solid var(--yt-card-border); border-radius: 8px; overflow-wrap: anywhere; }
+  .selected-person { display: flex; align-items: center; gap: 12px; padding-bottom: 18px; }
+  .selected-name { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+  .relations-link { margin-left: auto; }
+  .memory-records { min-height: 220px; }
+  .portrait-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 16px; font-weight: 600; border-bottom: 1px solid var(--yt-card-border); }
+  .portrait-directory { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; padding-top: 18px; }
+  .portrait-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--yt-card-border); border-radius: 10px; background: var(--yt-elevated); color: var(--yt-ink-1); text-align: left; font: inherit; cursor: pointer; min-width: 0; }
+  .portrait-card:hover { border-color: var(--yt-primary); }
+  .portrait-card-head { display: flex; align-items: center; gap: 10px; }
+  .portrait-preview { line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .portrait-record { padding-top: 20px; }
+  .portrait-fields { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 18px 14px; margin: 0; }
+  .portrait-fields dt { color: var(--yt-ink-3); }
+  .portrait-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--yt-ink-1); }
+  .portrait-evidence { margin-top: 24px; }
+  .profile-evidence { padding-bottom: 12px; }
+  .profile-evidence blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--yt-card-border); color: var(--yt-ink-3); overflow-wrap: anywhere; }
+  .memory-record { padding: 20px 0; border-bottom: 1px solid var(--yt-card-border); }
+  .memory-record:last-child { border-bottom: 0; }
+  .record-owner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border: 0; padding: 0; background: transparent; color: var(--yt-ink-2); font: inherit; text-align: left; }
+  button.record-owner { cursor: pointer; }
+  .memory-text { color: var(--yt-ink-1); white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; line-height: 1.75; }
+  .record-meta { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; color: var(--yt-ink-3); font-size: 12px; }
+  .record-time { color: var(--yt-ink-3); font-size: 12px; }
+  .memory-pagination, .people-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-top: 16px; color: var(--yt-ink-3); font-size: 12px; }
+  .memory-alert { margin: 14px 0; }
+  .memory-empty-small { padding: 20px 0; color: var(--yt-ink-3); font-size: 12px; text-align: center; }
+  .source-conversation { color: var(--yt-ink-3); margin-bottom: 16px; }
+  .source-message { padding: 14px 0; border-bottom: 1px solid var(--yt-card-border); }
+  .source-author { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--yt-ink-3); font-size: 12px; }
+  .source-message p { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--yt-ink-1); }
+  @media (max-width: 760px) {
+    .memory-layout { grid-template-columns: minmax(0, 1fr); }
+    .memory-toolbar { grid-template-columns: minmax(0, 1fr); }
+    .people-panel .n-card__content { display: flex; flex-direction: column; }
+    .people-panel .n-spin-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    .person-option { min-width: 0; padding: 8px 5px; }
+    .people-panel .identity-id { font-size: 11px; }
+    .selected-person { flex-wrap: wrap; }
+    .relations-link { margin-left: 0; }
+    .memory-pagination { justify-content: center; }
+    .portrait-directory { grid-template-columns: minmax(0, 1fr); }
+    .portrait-fields { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .portrait-fields dd { margin-bottom: 12px; }
+  }
+}

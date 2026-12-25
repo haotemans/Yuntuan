@@ -44,7 +44,7 @@
 
 ## 验证边界
 
-源码与验证映射：`plugins/douyin/src/lib.rs`、`plugins/douyin/src/process.rs`、`plugins/douyin/src/auth.rs`、`plugins/douyin/src/device.rs`、`plugins/douyin/src/tests.rs`；管理接口 `crates/webui/src/douyin_auth.rs`，界面 `webui-frontend/src/components/DouyinAuth.vue`；API回归 `crates/webui/tests/pages_api.rs`，浏览器回归 `webui-frontend/tests/plugins-flow.spec.js`。
+源码与验证映射：`plugins/douyin/src/lib.rs`、`plugins/douyin/src/process.rs`、`plugins/douyin/src/auth.rs`、`plugins/douyin/src/device.rs`、`plugins/douyin/src/tests.rs`；管理接口 `crates/webui/src/douyin_auth.rs`，界面 `webui-frontend/src/components/DouyinAuth.jsx`；API回归 `crates/webui/tests/pages_api.rs`，浏览器回归 `webui-frontend/tests/plugins-flow.spec.js`。
 
 `src/tests.rs` 覆盖参数注入、ID精度、分页界限、业务失败、脱敏、管理员/共享开关先于进程、真实Node fixture的有界输出。WebUI单元及API测试覆盖会话、过期、旧任务、匿名拒绝及未登录探测；浏览器使用模拟API覆盖私有Blob图片、显式扫码确认、占用与过期。模拟测试不证明抖音实服能力。
 

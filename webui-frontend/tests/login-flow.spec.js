@@ -1,0 +1,71 @@
+import { expect, test } from '@playwright/test'
+
+test('NSH guards deep links, initializes the account and handles an expired session', async ({ page }) => {
+  let authorized = false
+  const failures = []
+  page.on('pageerror', error => { failures.push(error.message); console.error(error.message) })
+  page.on('console', message => {
+    if (message.type() === 'error' && !message.text().includes('401')) console.error(message.text())
+  })
+  await page.routeWebSocket('**/ws**', () => {})
+  await page.route('**/api/**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/auth/status') return route.fulfill({ json: { need_setup: !authorized } })
+    if (path === '/api/auth/login') {
+      if (request.postDataJSON().password !== 'mock-password') {
+        return route.fulfill({ status: 401, json: { error: '密码错误' } })
+      }
+      authorized = true
+      return route.fulfill({ json: { token: 'session-test-only' } })
+    }
+    if (!authorized || request.headers().authorization !== 'Bearer session-test-only') {
+      return route.fulfill({ status: 401, json: { error: '会话已过期' } })
+    }
+    return route.fulfill({ json: { sessions: [], model_ready: true } })
+  })
+  await page.goto('/plugins/qq')
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByText('初始化管理员密码', { exact: true })).toBeVisible()
+  const password = page.getByPlaceholder('设置初始管理员密码')
+  await password.fill('wrong')
+  await page.getByText('完成设置并登录').click()
+  await expect(page.getByText('密码错误')).toBeVisible()
+  await password.fill('mock-password')
+  await password.press('Enter')
+  await expect(page).toHaveURL(/\/chat$/)
+  await expect(page.locator('.chat-layout')).toBeVisible()
+  authorized = false
+  await page.goto('/dashboard')
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByPlaceholder('设置初始管理员密码')).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('yt_token'))).toBeNull()
+  expect(failures).toEqual([])
+})
+
+test('navigating between browser components and an NSH page preserves history', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt_token', 'session-test-only'))
+  await page.routeWebSocket('**/ws**', () => {})
+  const replies = {
+    '/api/config': { config: {} },
+    '/api/backup/list': { backups: [{ name: 'sample.zip', size_bytes: 100, created_at: 1700000000 }] },
+    '/api/mcp/list': { servers: [] },
+    '/api/kb/status': { enabled: true, docs: 321 },
+  }
+  await page.route('**/api/**', route => route.fulfill({
+    json: replies[new URL(route.request().url()).pathname] ?? {},
+  }))
+  await page.goto('/backup')
+  await expect(page.getByText('sample.zip')).toBeVisible()
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  await nav.getByRole('link', { name: 'MCP 服务', exact: true }).click()
+  await page.getByRole('button', { name: '新增服务' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: '取消' }).click()
+  await nav.getByRole('link', { name: '知识库', exact: true }).click()
+  await expect(page.getByText('321', { exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByText('暂未配置 MCP 服务')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByText('sample.zip')).toBeVisible()
+})

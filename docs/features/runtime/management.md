@@ -38,7 +38,7 @@
 
 ## 实现与验证
 
-- [核心边界](../../../crates/core/src/management.rs)、[WebUI API](../../../crates/webui/src/management_api.rs)、[管理页](../../../webui-frontend/src/views/Management.vue)。
+- [核心边界](../../../crates/core/src/management.rs)、[WebUI API](../../../crates/webui/src/management_api.rs)、[管理页](../../../webui-frontend/src/views/Management.jsx)。
 - [权限/重载/密钥保留/重启信号回归](../../../crates/core/tests/management.rs)、[插件生命周期](../../../crates/core/tests/plugin_host.rs)、[认证接口](../../../crates/webui/tests/pages_api.rs)、[浏览器流程](../../../webui-frontend/tests/management-flow.spec.js)。
 
 以上测试是可追踪入口，真实模型选择正确管理工具、实际 QQ 消息交互、Docker 自动重启与部署健康需要分别现场验收，不能由静态设计或 mock 测试替代。
