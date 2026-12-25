@@ -10,7 +10,7 @@
 
 面板使用 [Native Shell 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0) 的 Web 目标。[应用入口](../../../webui-frontend/App.tsx) 根据会话和 [路由表](../../../webui-frontend/src/native/routes.ts) 选择页面，工作区控制导航、抽屉和页面生命周期。登录、知识库和记忆与图谱共用的渠道概览使用 NSH 组件。其余 18 个业务页面由 [浏览器宿主](../../../webui-frontend/src/host.jsx) 按需加载为 NSH Web 组件，使用 Preact 和 Signals 渲染表单、图谱和聊天等 DOM 内容。它们依赖浏览器 API，其他原生平台需要另行适配。
 
-宿主保管会话令牌，通过同源 HTTP 和 WebSocket 访问原接口。退出或凭据失效后关闭连接，历史记录与查询参数由宿主同步给 NSH。构建时预加载浏览器宿主，并将入口直接引用的 NSH 接口模块加入运行时预取队列，按需加载的业务页保持独立。CI 生成一次静态站点，浏览器回归和 Linux 发布构建使用相同产物。Axum 为 WebAssembly 返回 application/wasm，HTML 需重新验证，带内容哈希的 panel 资源允许长期缓存。
+宿主保管会话令牌，通过同源 HTTP 和 WebSocket 访问原接口。退出或凭据失效后关闭连接，历史记录与查询参数由宿主同步给 NSH。构建时预加载浏览器宿主，导航优先复用 NSH 生成的 180 像素图标，按需加载的业务页保持独立。CI 生成一次静态站点，浏览器回归和 Linux 发布构建使用相同产物。Axum 为 WebAssembly 返回 application/wasm，HTML 需重新验证，带内容哈希的面板资源、NSH 引擎、宿主和图标允许长期缓存。未带指纹的入口及清单仍须重新验证。
 
 管理外壳桌面导航默认收为图标，名称通过统一悬浮提示展示。新布局使用独立偏好键`yt_admin_navigation`，首次升级时旧`yt_sider=expanded`不再覆盖图标默认值，之后手动展开/收起的选择仍会保存。侧栏与顶部的导航、主题、管理员图标支持鼠标悬停提示、键盘聚焦提示和Escape关闭，点击后收起提示；链接保留可访问名称与当前页标识，提示在body浮层显示以避开侧栏滚动裁切。管理员菜单改为点击打开。触屏导航抽屉始终显示文字，不依赖悬停；连接状态与页面正文保持直接可读。
 

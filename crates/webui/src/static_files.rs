@@ -26,6 +26,21 @@ pub async fn serve(uri: axum::http::Uri, headers: HeaderMap) -> Response {
     (StatusCode::NOT_FOUND, "not found").into_response()
 }
 
+// NSH emits <name>.<10 hex characters>.<extension>. Only content-addressed
+// assets can outlive a deployment. The manifest and SPA entry stay revalidated.
+fn immutable_asset(path: &str) -> bool {
+    if path.starts_with("assets/") || path.starts_with("panel/") {
+        return true;
+    }
+    let Some((stem, extension)) = path.rsplit_once('.') else {
+        return false;
+    };
+    matches!(extension, "js" | "css" | "wasm" | "png")
+        && stem.rsplit_once('.').is_some_and(|(_, hash)| {
+            hash.len() == 10 && hash.bytes().all(|c| c.is_ascii_hexdigit())
+        })
+}
+
 fn asset_response(path: &str, request: &HeaderMap) -> Option<Response> {
     // Compress once at build time, not on the small production server per request.
     let compressed = accepts_gzip(request)
@@ -33,7 +48,7 @@ fn asset_response(path: &str, request: &HeaderMap) -> Option<Response> {
         .flatten();
     let gzip = compressed.is_some();
     let file = compressed.or_else(|| Assets::get(path))?;
-    let cache = if path.starts_with("assets/") || path.starts_with("panel/") {
+    let cache = if immutable_asset(path) {
         "public, max-age=31536000, immutable"
     } else {
         // Reload the entry document after deployments, while reusing hashed assets.
@@ -103,6 +118,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_fingerprinted_nsh_resources_are_immutable() {
+        for kind in ["app.", "host.", "nsh.", "facades/", "icons/180."] {
+            let path = Assets::iter()
+                .find(|p| p.starts_with(kind) && p.ends_with(if kind == "icons/180." { ".png" } else { ".js" }))
+                .expect("missing packaged NSH module or icon");
+            let response = asset_response(&path, &HeaderMap::new()).unwrap();
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "public, max-age=31536000, immutable");
+        }
+        for path in ["index.html", "manifest.webmanifest", "app.js", "nsh.wasm", "nsh.not-a-hash.js"] {
+            assert!(!immutable_asset(path));
+        }
+    }
+
+    #[test]
     fn gzip_negotiation_respects_explicit_exclusions() {
         for (encoding, expected) in [
             ("gzip, deflate, br", true),
@@ -157,6 +186,7 @@ mod tests {
         let path = Assets::iter().find(|p| p.ends_with(".wasm")).expect("NSH engine");
         let response = serve(format!("/{path}").parse().unwrap(), HeaderMap::new()).await;
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/wasm");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "public, max-age=31536000, immutable");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert!(body.starts_with(b"\0asm"));
     }

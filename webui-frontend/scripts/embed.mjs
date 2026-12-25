@@ -17,22 +17,11 @@ cpSync(source, output, {
   filter: file => !file.endsWith('.br') && !file.endsWith('index.html.gz'),
 })
 cpSync('dist/panel', join(output, 'panel'), { recursive: true })
-// NSH loads its entry as source and resolves its facade imports through the
-// player's fetch hook. Put only those tiny, directly imported modules in the
-// same one-shot queue as the WASM and entry. Lazy screens stay lazy.
-const files = readdirSync(source)
-const entry = files.find(file => /^app\.[a-f\d]+\.js$/.test(file))
-const host = files.find(file => /^host\.[a-f\d]+\.js$/.test(file))
-if (!entry || !host) throw new Error('Missing NSH entry or Web host')
-const code = readFileSync(join(source, entry), 'utf8')
-const facades = readdirSync(join(source, 'facades'))
-  .filter(file => /^[\w.-]+\.js$/.test(file) && code.includes('./facades/' + file))
-  .map(file => '/facades/' + file)
+const host = readdirSync(source).find(file => /^host\.[a-f\d]+\.js$/.test(file))
+if (!host) throw new Error('Missing NSH Web host')
 const preload = `<link rel="modulepreload" href="/${host}">`
 const index = join(output, 'index.html')
 const html = readFileSync(index, 'utf8')
-  .replace(/(<script type="application\/json" id="nsh-fetch">)([^<]+)/, (_, tag, paths) =>
-    tag + JSON.stringify([...new Set([...JSON.parse(paths), ...facades])]))
   .replace('<html lang="en">', '<html lang="zh-CN">')
   .replace('maximum-scale=1, ', '')
   .replace('</head>', preload + '\n' + `<link rel="stylesheet" href="/panel/${styles[0]}">\n</head>`)
