@@ -202,7 +202,7 @@ export default screen(function Relations(props) {
       data.value = d
       if (!hasNodes.value) return
       await nextTick()
-      if (disposed) return
+      if (disposed || request.signal.aborted) return
 
       const degree = Object.create(null)
       for (const e of d.edges) {
@@ -406,8 +406,8 @@ export default screen(function Relations(props) {
             <span>{loadError.value}</span>
             <NButton size="small" onClick={loadGraph}>{"重新加载"}</NButton>
           </div> : (!hasNodes.value) ? <EmptyState title="暂无关系图谱数据" /> : null}
-          <Transition name="slide-in">
-            {(sel.value) ? <aside key={sel.value.id} class="person-drawer">
+          {sel.value && (
+            <aside key={sel.value.id} class="person-drawer">
               <div class="person-drawer-head">
                 <img
                   src={avatarUrl(sel.value)}
@@ -505,8 +505,8 @@ export default screen(function Relations(props) {
                   </div>
                 </button>))}
               </div> : <div class="edge-empty">{"暂无与其他节点的关系记录"}</div>}
-            </aside> : null}
-          </Transition>
+            </aside>
+          )}
         </div>
       </NCard>
     </div>

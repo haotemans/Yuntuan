@@ -215,11 +215,13 @@ export default screen(function Trace(props) {
         {(view.value === 'events') ? <label class="trace-date">
           {" 日期 "}
           <input
-            onInput={$event => { date.value = $event.currentTarget.value }}
+            onInput={event => {
+              date.value = event.currentTarget.value
+              resetEvents()
+            }}
             value={date.value}
             type="date"
             aria-label="决策日期"
-            onChange={resetEvents}
            />
         </label> : null}
         {(view.value === 'events' && date.value) ? <NButton size="small" text onClick={clearDate}>{"清除日期"}</NButton> : null}

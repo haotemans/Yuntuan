@@ -4,7 +4,7 @@ import Kb from './Kb'
 import { palette } from './palette'
 import { resolveRoute, type Route } from './routes'
 
-export interface AppState {
+export type AppState = {
   url: string
   authenticated: boolean
   dark: boolean

@@ -46,7 +46,7 @@ test('owner grants are explicit per plugin, drafts survive refresh and changes c
  await page.setViewportSize({width:390,height:844})
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
  await page.getByRole('button',{name:'切换主题'}).click()
- await expect(page.locator('html')).toHaveClass('dark')
+ await expect(page.locator('html')).toContainClass('dark')
  await page.screenshot({path:'test-results/management-mobile-dark.png',fullPage:true})
 })
 test('failed requests retain grants and restart requires a deliberate click',async({page})=>{

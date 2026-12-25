@@ -181,7 +181,13 @@
     .graph-canvas { min-height: 420px; }
     .person-drawer { top: 8px; right: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 14px; }
   }
+  @keyframes relation-drawer-in {
+    from { opacity: 0; transform: translateX(12px); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .person-drawer { animation: relation-drawer-in .2s ease; }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .edge-item, .slide-in-enter-active { transition: none; }
+    .edge-item { transition: none; }
   }
 }

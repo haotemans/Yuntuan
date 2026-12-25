@@ -3,7 +3,10 @@ import { expect, test } from '@playwright/test'
 test('NSH guards deep links, initializes the account and handles an expired session', async ({ page }) => {
   let authorized = false
   const failures = []
-  page.on('pageerror', error => failures.push(error.message))
+  page.on('pageerror', error => { failures.push(error.message); console.error(error.message) })
+  page.on('console', message => {
+    if (message.type() === 'error' && !message.text().includes('401')) console.error(message.text())
+  })
   await page.routeWebSocket('**/ws**', () => {})
   await page.route('**/api/**', route => {
     const request = route.request()
@@ -38,4 +41,31 @@ test('NSH guards deep links, initializes the account and handles an expired sess
   await expect(page.getByPlaceholder('设置初始管理员密码')).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('yt_token'))).toBeNull()
   expect(failures).toEqual([])
+})
+
+test('navigating between browser components and an NSH page preserves history', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt_token', 'session-test-only'))
+  await page.routeWebSocket('**/ws**', () => {})
+  const replies = {
+    '/api/config': { config: {} },
+    '/api/backup/list': { backups: [{ name: 'sample.zip', size_bytes: 100, created_at: 1700000000 }] },
+    '/api/mcp/list': { servers: [] },
+    '/api/kb/status': { enabled: true, docs: 321 },
+  }
+  await page.route('**/api/**', route => route.fulfill({
+    json: replies[new URL(route.request().url()).pathname] ?? {},
+  }))
+  await page.goto('/backup')
+  await expect(page.getByText('sample.zip')).toBeVisible()
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  await nav.getByRole('link', { name: 'MCP 服务', exact: true }).click()
+  await page.getByRole('button', { name: '新增服务' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: '取消' }).click()
+  await nav.getByRole('link', { name: '知识库', exact: true }).click()
+  await expect(page.getByText('321', { exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByText('暂未配置 MCP 服务')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByText('sample.zip')).toBeVisible()
 })

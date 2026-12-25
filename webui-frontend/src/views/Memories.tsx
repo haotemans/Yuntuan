@@ -40,7 +40,7 @@ export default screen(function Memories(props) {
   const tab = ref<Tab>('profile')
   const records = ref<Memory[]>([])
   const messages = ref<Message[]>([])
-  const messagesDate = ref<string | null>(localDate())
+  const messagesDate = ref(localDate())
   const activity = ref<Activity | null>(null)
   const activityError = ref('')
   const profile = ref<Profile[]>([])
@@ -482,14 +482,13 @@ export default screen(function Memories(props) {
             <label>
               {"日期 "}
               <input
-                onInput={$event => { messagesDate.value = $event.currentTarget.value }}
+                onInput={event => { messagesDate.value = event.currentTarget.value; resetRecords() }}
                 value={messagesDate.value}
                 type="date"
                 aria-label="发言日期"
-                onChange={resetRecords}
                />
             </label>
-            <NButton text size="small" onClick={$event => { messagesDate.value = null; resetRecords() }}>{"全部日期"}</NButton>
+            <NButton text size="small" onClick={() => { messagesDate.value = ''; resetRecords() }}>{"全部日期"}</NButton>
           </div> : null}
           <NSpin show={loading.value || (!selectedPerson.value && peopleLoading.value)}>
             {(tab.value === 'profile') ? <div class="memory-records">

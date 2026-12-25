@@ -2,7 +2,7 @@ import { cleanup, computed, host, Scroll, signal, Text, View, windowSize } from 
 import { Button } from 'nsh/base'
 import { palette } from './palette'
 
-interface Status {
+type Status = {
   enabled: boolean
   docs: number
 }

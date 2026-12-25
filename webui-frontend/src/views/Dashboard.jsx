@@ -11,10 +11,14 @@ import { mergeEventRows, messageEventKey } from '../event-feed'
 import { Fragment } from 'preact'
 import { RouterLink } from '../router'
 import { NAlert, NButton, NCard, NSpace, NTag } from '../controls'
-import { computed, onMounted, onUnmounted, ref, screen } from '../screen'
+import { computed, onMounted, onUnmounted, reactive, ref, screen } from '../screen'
 import './Dashboard.css'
 
+const TREND_CAP = 40
+
 export default screen(function Dashboard(props) {
+  // Keep samples local to this mounted dashboard, including across refreshes.
+  const trend = reactive({ inToday: [], outToday: [], decision: [], tasks: [] })
   /** @type {import('@preact/signals').Signal<Record<string, any>>} */
   const d = ref({})
   /** @type {import('@preact/signals').Signal<any[]>} */
@@ -135,8 +139,6 @@ export default screen(function Dashboard(props) {
       sample('outToday', data.messages_out_today)
       sample('decision', data.decision_calls_today)
       sample('tasks', data.active_tasks)
-      sample('tokens', data.tokens_today)
-      sample('mem', Math.round((data.mem_rss_bytes ?? 0) / 1048576))
     } catch (error) {
       if (!stopped) metricsError.value = requestError(error,'运行指标',d.value.messages_in_today != null)
     } finally {

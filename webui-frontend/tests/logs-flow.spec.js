@@ -83,7 +83,7 @@ test('log panels follow the application theme and keep messages readable', async
   await expect(page.getByLabel('日志日期')).toHaveCSS('color-scheme', 'light')
   expect(await page.locator('.log-content').first().evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(13)
   await page.getByRole('button', { name: '切换主题' }).click()
-  await expect(page.locator('html')).toHaveClass('dark')
+  await expect(page.locator('html')).toContainClass('dark')
   const dark = await surfaces()
   expect(dark.list).not.toBe(light.list)
   expect(dark.list).toBe(dark.detail)

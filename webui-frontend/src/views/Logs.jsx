@@ -98,7 +98,11 @@ export default screen(function Logs(props) {
         </div>
         <NButton secondary size="small" loading={loading.value} onClick={refresh}>{"刷新"}</NButton>
       </header>
-      {(error.value) ? <NAlert type="error" bordered={false} closable onClose={$event => { error.value = '' }}>{error.value}</NAlert> : null}
+      {error.value && (
+        <NAlert type="error" bordered={false} closable onClose={() => { error.value = '' }}>
+          <span>{error.value}</span>
+        </NAlert>
+      )}
       {(statusError.value) ? <NAlert type="warning" bordered={false}>{statusError.value}</NAlert> : null}
       <section class="runtime-metrics" aria-label="主进程状态">
         <article>
@@ -142,20 +146,8 @@ export default screen(function Logs(props) {
           role="tablist"
           aria-label="控制台视图"
         >
-          <NTab
-            name="logs"
-            role="tab"
-            tabindex="0"
-            aria-selected={tab.value === 'logs'}
-            onKeyDown={$event => { if ($event.key !== 'Enter') return; tab.value = 'logs' ; if ($event.key !== ' ') return; $event.preventDefault(); tab.value = 'logs' }}
-          >{"运行日志"}</NTab>
-          <NTab
-            name="process"
-            role="tab"
-            tabindex="0"
-            aria-selected={tab.value === 'process'}
-            onKeyDown={$event => { if ($event.key !== 'Enter') return; tab.value = 'process' ; if ($event.key !== ' ') return; $event.preventDefault(); tab.value = 'process' }}
-          >{"进程与组件"}</NTab>
+          <NTab name="logs">运行日志</NTab>
+          <NTab name="process">进程与组件</NTab>
         </NTabs>
         <span class="capture-state">
           <i class={classes({ live: tab.value === 'process' || (!paused.value && !date.value) })} />
@@ -194,11 +186,13 @@ export default screen(function Logs(props) {
           <label class="log-date">
             {"日期"}
             <input
-              onInput={$event => { date.value = $event.currentTarget.value }}
+              onInput={event => {
+                date.value = event.currentTarget.value
+                reset()
+              }}
               value={date.value}
               aria-label="日志日期"
               type="date"
-              onChange={reset}
              />
           </label>
           <NButton attrType="submit" size="small" secondary type="primary">{"筛选"}</NButton>

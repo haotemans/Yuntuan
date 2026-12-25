@@ -1,8 +1,9 @@
 import { computed, screen } from '../screen'
 import './Sparkline.css'
 
+let seq = 0
+
 export default screen(function Sparkline(props) {
-  let seq = 0
   const gid = `sg-${++seq}`
 
   // 纯 SVG 手写迷你趋势：归一化到画布，首尾留 1px 呼吸边；单点/全等退化为平线

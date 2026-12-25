@@ -20,7 +20,7 @@ window.addEventListener('popstate', () => { currentRoute.value = readLocation() 
 function href(to) {
   if (typeof to === 'string') return to
   const route = to.name && routes.find(item => item.name === to.name)
-  const path = route ? route.path.replace(/:(\w+)/g, (_, key) => encodeURIComponent(to.params[key])) : location.pathname
+  const path = route ? route.path.replace(/:(\w+)/g, (_, key) => encodeURIComponent(to.params[key])) : to.path || location.pathname
   const query = new URLSearchParams(to.query).toString()
   return path + (query ? '?' + query : '')
 }

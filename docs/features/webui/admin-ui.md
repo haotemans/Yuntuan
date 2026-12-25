@@ -70,7 +70,7 @@ Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏�
 
 ## 验证入口
 
-- [登录与会话回归](../../../webui-frontend/tests/login-flow.spec.js) 覆盖受保护页面、首次设置、错误密码、成功登录和会话失效。
+- [登录、会话与导航回归](../../../webui-frontend/tests/login-flow.spec.js) 覆盖受保护页面、首次设置、错误密码、成功登录和会话失效，以及备份、MCP 和知识库之间的页面切换与后退。
 
 - [`crates/webui/tests/auth_status.rs`](../../../crates/webui/tests/auth_status.rs)
 - [`crates/webui/tests/pages_api.rs`](../../../crates/webui/tests/pages_api.rs)
