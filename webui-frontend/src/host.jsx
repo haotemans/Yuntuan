@@ -1,6 +1,7 @@
 import { render } from 'preact'
 import { effect } from '@preact/signals'
 import axios from 'axios'
+import { PLATFORMS } from './platforms'
 import { api, isLoggedIn, TOKEN_KEY } from './api'
 import { ensureWs, disconnectWs, wsConnected } from './ws'
 import router, { currentRoute } from './router'
@@ -57,15 +58,70 @@ function browserScreen(name, load) {
 function snapshot() {
   return {
     url: currentRoute.value.url, authenticated: isLoggedIn(),
+    channels: overview?.preview,
     connected: wsConnected.value, dark: ui.dark, preset: ui.preset, collapsed: ui.collapsed, mood: ui.mood,
   }
 }
 
 function sessionChanged() {
+  recent = undefined
+  overview?.controller.abort()
+  overview = undefined
+  connectSession()
+}
+
+function connectSession() {
   disconnectWs()
   if (!isLoggedIn()) return
   ensureWs()
   api.get('/dashboard').then(({ data }) => ui.setMood(data.mood)).catch(() => {})
+}
+
+// Start both authenticated reads as soon as the browser knows the route.
+// Only the first NSH read consumes the pending snapshot. Refresh always reads anew.
+let overview, recent
+function prepareOverview() {
+  const { name } = currentRoute.value
+  if (!isLoggedIn()) recent = undefined
+  if (overview?.name === name && isLoggedIn()) return
+  overview?.controller.abort()
+  overview = undefined
+  if (!isLoggedIn() || (name !== 'memories' && name !== 'relations')) return
+  const controller = new AbortController()
+  // A short-lived preview is only for the first frame on return. Never use
+  // it to skip either API read. No account data is written to storage.
+  const preview = recent && performance.now() < recent.until ? recent.data : undefined
+  overview = { name, controller, preview, initial: readChannels(controller.signal) }
+}
+
+async function readChannels(signal) {
+  async function rows(path) {
+    try {
+      const { data } = await api.get(path, { signal })
+      return Array.isArray(data?.platforms) ? data.platforms : null
+    } catch {
+      return null
+    }
+  }
+  const [status, stats] = await Promise.all([rows('/platforms'), rows('/memories/platforms')])
+  const errors = []
+  if (!status) errors.push('无法读取渠道连接状态')
+  if (!stats) errors.push('无法读取平台统计数据')
+  const channels = PLATFORMS.map(({ id }) => {
+    const connection = status?.find(item => item?.id === id)
+    const counts = stats?.find(item => item?.id === id)
+    return {
+      id, state: connection?.state, account: connection?.account ? String(connection.account) : undefined,
+      people: counts?.people, memories: counts?.memories, summaries: counts?.summaries,
+      nodes: counts?.nodes, edges: counts?.edges,
+    }
+  })
+  const data = { channels, error: errors.join('，') }
+  if (!signal.aborted) {
+    recent = data.error ? undefined : { data, until: performance.now() + 15000 }
+    if (overview?.controller.signal === signal) overview.preview = data
+  }
+  return data
 }
 
 async function call(name, args) {
@@ -93,10 +149,19 @@ async function call(name, args) {
       localStorage.removeItem(TOKEN_KEY)
       sessionChanged()
       return router.replace('/login')
+    case 'channels.read': {
+      if (!overview || !isLoggedIn()) throw Error('渠道页面已关闭')
+      const result = overview.initial || readChannels(overview.controller.signal)
+      overview.initial = undefined
+      return result
+    }
     case 'kb.status': return (await api.get('/kb/status')).data
     default: throw Error('不支持的面板操作')
   }
 }
+
+// Importing the host and starting the NSH player run in parallel.
+effect(prepareOverview)
 
 export function createHost(player) {
   registerNavigation(player)
@@ -120,7 +185,7 @@ export function createHost(player) {
       router.replace(location.pathname + location.search)
     }
   })
-  sessionChanged()
+  connectSession()
   let initialized = false
   effect(() => {
     const state = snapshot()

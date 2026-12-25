@@ -353,7 +353,7 @@
         "webui-frontend/src/native/navigation-host.jsx",
         "webui-frontend/src/views/Dashboard.jsx",
         "webui-frontend/src/native/Login.tsx",
-        "webui-frontend/src/views/PlatformHub.jsx",
+        "webui-frontend/src/native/PlatformHub.tsx",
         "webui-frontend/src/views/Trace.jsx"
       ],
       "tests": [

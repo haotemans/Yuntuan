@@ -17,11 +17,14 @@ cpSync(source, output, {
   filter: file => !file.endsWith('.br') && !file.endsWith('index.html.gz'),
 })
 cpSync('dist/panel', join(output, 'panel'), { recursive: true })
+const host = readdirSync(source).find(file => /^host\.[a-f\d]+\.js$/.test(file))
+if (!host) throw new Error('Missing NSH Web host')
+const preload = `<link rel="modulepreload" href="/${host}">`
 const index = join(output, 'index.html')
 const html = readFileSync(index, 'utf8')
   .replace('<html lang="en">', '<html lang="zh-CN">')
   .replace('maximum-scale=1, ', '')
-  .replace('</head>', `<link rel="stylesheet" href="/panel/${styles[0]}">\n</head>`)
+  .replace('</head>', preload + '\n' + `<link rel="stylesheet" href="/panel/${styles[0]}">\n</head>`)
 writeFileSync(index, html)
 writeFileSync(index + '.gz', gzipSync(html, { level: 9 }))
 for (const file of readdirSync('dist/panel', { recursive: true, encoding: 'utf8' })) {

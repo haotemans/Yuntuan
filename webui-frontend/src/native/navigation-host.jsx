@@ -2,11 +2,14 @@ import { render } from 'preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Floating } from '../controls/floating'
 import YtIcon from '../components/YtIcon'
-import mascot from '../assets/mascot.png'
+import fullMascot from '../assets/mascot.png'
 import { THEME_PRESETS } from './palette'
 import { activeNavPath, domains } from './routes'
 import { createPortal } from 'preact/compat'
 import './navigation.css'
+
+// The NSH package already contains a 180 px render of the same application icon.
+const mascot = document.querySelector('link[rel="apple-touch-icon"]')?.href || fullMascot
 
 // Preserve native browser anchor actions, keyboard hints and tab order. NSH
 // owns the active page, drawer, rail width and session; the host sends intents.

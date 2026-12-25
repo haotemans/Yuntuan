@@ -97,9 +97,11 @@ test('channel overview and tabs keep each platform’s data and search isolated'
     return route.fulfill({ json: { nodes: [{ id: 'self', name: '云团' }, { id: platform, name: platform }], edges: [] } })
   })
   await page.goto('/memories')
-  await expect(page.locator('.yt-page-title')).toHaveText('全部渠道')
-  const card = page.locator('.channel-card[data-platform="onebot"]')
-  await expect(card.locator('dd')).toHaveText(['—', '5', '17 / 0', '6', '12'])
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('全部渠道')
+  const card = page.getByRole('article', { name: 'OneBot 11' })
+  for (const value of ['—', '5', '17 / 0', '6', '12']) {
+    await expect(card.getByText(value, { exact: true })).toBeVisible()
+  }
   await expect(card.getByRole('button', { name: '进入 OneBot 11关系图谱' })).toBeVisible()
   await card.getByRole('button', { name: '进入 OneBot 11记忆库' }).click()
   await expect(page.locator('.portrait-card')).toContainText('onebot')
@@ -309,4 +311,67 @@ test('parameters display server policy without saving read-only fields', async (
   await expect(page.getByText(/已保存/)).toBeVisible()
   expect(writes).toHaveLength(1)
   expect(writes[0].config.pipeline).toEqual({ per_chat_queue_cap: 32, self_msg_ids_cap: 512, decision_cost_per_min_init: 30 })
+})
+
+test('native channel cards stay readable on mobile and retry a partial failure without duplicate reads', async ({page}) => {
+  await page.setViewportSize({width:390,height:844})
+  await setup(page)
+  let reads = 0
+  await page.route('**/api/platforms', route => route.fulfill({json:{platforms:[
+    {id:'onebot',state:'online',account:'12345678'}, {id:'qq_official',state:'disabled'},
+  ]}}))
+  await page.route('**/api/memories/platforms', route => {
+    reads++
+    return reads === 1 ? route.fulfill({status:503,json:{}}) : route.fulfill({json:{platforms:[
+      {id:'onebot',people:301,memories:623,summaries:9,nodes:402,edges:0},
+    ]}})
+  })
+  await page.goto('/relations')
+  const onebot = page.getByRole('article',{name:'OneBot 11'})
+  const qq = page.getByRole('article',{name:'QQ 官方机器人'})
+  await expect(onebot).toContainText('12345678')
+  await expect(page.getByRole('alert')).toHaveText('无法读取平台统计数据')
+  await page.getByRole('button',{name:'重试'}).click()
+  await expect(onebot).toContainText('623 / 9')
+  await expect(qq).toContainText('未启用')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.locator('[data-screen="PlatformHub"]')).toHaveCount(0)
+  expect(await onebot.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  const first = await onebot.boundingBox()
+  expect((await qq.boundingBox()).y).toBeGreaterThanOrEqual(first.y + first.height)
+  await page.getByRole('button',{name:'切换主题',exact:true}).click()
+  await expect(page.locator('html')).toContainClass('dark')
+  expect(reads).toBe(2)
+  await page.getByRole('button',{name:'刷新',exact:true}).click()
+  await expect.poll(() => reads).toBe(3)
+})
+
+test('returning to a channel shows the last snapshot only while fetching new counts', async ({page}) => {
+  await setup(page)
+  await page.addInitScript(() => localStorage.setItem('yt_admin_navigation','expanded'))
+  let reads = 0, release
+  const gate = new Promise(resolve => { release=resolve })
+  await page.route('**/api/platforms', route => route.fulfill({json:{platforms:[{id:'onebot',state:'online'}]}}))
+  await page.route('**/api/memories/platforms', async route => {
+    const people = ++reads === 1 ? 201 : 202
+    if (people === 202) await gate
+    return route.fulfill({json:{platforms:[{id:'onebot',people}]}})
+  })
+  await page.goto('/memories')
+  const card = page.getByRole('article',{name:'OneBot 11'})
+  await expect(card).toContainText('201')
+  const logo = page.locator('.yt-brand-logo').first()
+  await expect(logo).toHaveAttribute('src', /\/icons\/180\.[0-9a-f]+\.png$/)
+  await expect.poll(() => logo.evaluate(el => el.naturalWidth)).toBe(180)
+  await page.getByRole('link',{name:'知识库',exact:true}).click()
+  await expect(page.getByRole('heading',{level:1,name:'知识库'})).toBeVisible()
+  await page.goBack()
+  try {
+    await expect.poll(() => reads).toBe(2)
+    await expect(card).toContainText('201')
+    await expect(page.getByRole('button',{name:'刷新中…'})).toBeVisible()
+  } finally { release() }
+  await expect(card).toContainText('202')
+  await expect(card).not.toContainText('201')
+  expect(reads).toBe(2)
 })

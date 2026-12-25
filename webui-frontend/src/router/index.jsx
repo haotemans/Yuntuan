@@ -2,6 +2,12 @@ import { signal } from '@preact/signals'
 import { resolveRoute, routes } from '../native/routes'
 
 function readLocation() {
+  // Canonicalize old person links before mounting a screen or fetching its data.
+  const query = Object.fromEntries(new URLSearchParams(location.search))
+  if (location.pathname.replace(/\/$/, '') === '/relations' && query.person) {
+    const channel = query.person.startsWith('qq-official_') ? 'qq_official' : 'onebot'
+    history.replaceState(history.state, '', '/relations/' + channel + location.search + location.hash)
+  }
   const url = location.pathname + location.search
   const screen = resolveRoute(url)
   const params = {}
@@ -11,7 +17,7 @@ function readLocation() {
       try { params[part.slice(1)] = decodeURIComponent(parts[i]) } catch { /* invalid escape */ }
     }
   })
-  return { url, name: screen?.name, params, query: Object.fromEntries(new URLSearchParams(location.search)) }
+  return { url, name: screen?.name, params, query }
 }
 
 export const currentRoute = signal(readLocation())

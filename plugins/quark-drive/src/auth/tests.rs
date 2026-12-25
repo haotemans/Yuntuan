@@ -42,15 +42,11 @@ fn official_package_redirects_allow_only_https_quark_download_cdn() {
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "quark-auth-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(path.join("scripts")).unwrap();
+        // Concurrent tests can observe the same system clock tick. Never reuse
+        // an existing directory: these scripts intentionally return opposite results.
+        let path = std::env::temp_dir().join(format!("quark-auth-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&path).unwrap();
+        std::fs::create_dir(path.join("scripts")).unwrap();
         Self(path)
     }
     fn script(&self) -> PathBuf {

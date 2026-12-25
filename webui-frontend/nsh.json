@@ -16,6 +16,7 @@
       "auth.status",
       "auth.login",
       "auth.logout",
+      "channels.read",
       "kb.status"
     ]
   },
