@@ -6,8 +6,8 @@ import type { AppState } from './Workspace'
 
 const highlights = ['实时决策追踪与任务回放', '长期记忆与关系网络图谱', '多模型路由与扩展插件管理']
 
-export default function Login(props: { dark: boolean, onLogin: (state: AppState) => void }) {
-  const colors = computed(() => palette(props.dark))
+export default function Login(props: { dark: boolean, preset?: string, onLogin: (state: AppState) => void }) {
+  const colors = computed(() => palette(props.dark, props.preset))
   const compact = computed(() => windowSize().width <= 860)
   const setup = signal(false)
   const password = signal('')

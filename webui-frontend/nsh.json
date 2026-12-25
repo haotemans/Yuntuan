@@ -12,6 +12,7 @@
       "app.replace",
       "app.collapse",
       "app.theme",
+      "app.preset",
       "auth.status",
       "auth.login",
       "auth.logout",

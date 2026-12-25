@@ -16,11 +16,13 @@
 
 外壳源码：`webui-frontend/App.tsx`、`webui-frontend/src/native/navigation-host.jsx`、`webui-frontend/src/native/Workspace.tsx`、`webui-frontend/src/store/ui.js`。`dashboard-flow.spec.js`覆盖默认图标、悬停/焦点提示、Escape、展开持久化、主题/账号菜单和手机导航。
 
-展开导航采用208px的“图标＋文字”横向列表，保留完整菜单名称和左对齐分组；收起仍为56px图标栏并提供悬浮提示，移动端沿用文字抽屉。滚动条采用细线样式，偏好键和路由不变。决策页将五项处理计数收进同一统计区，调度策略使用次要文字；列表突出原因、动作和时间，完整会话编号保留在提示及详情中，不再在每张卡片重复长内部ID。列表使用键盘可选按钮，详情仍保留原始事件和来源，未修改判断或执行逻辑。`trace-flow.spec.js`新增1280/960/390像素、展开名称不截断、长编号无横向溢出及键盘选择回归，GitHub Actions保存浅色/深色截图 `admin-layout-screenshots`；截图使用模拟数据，不代表真实模型调用结果。
+桌面导航收起时宽 64px，展开后两栏共 276px。一级入口分为对话、总览、追踪、记忆和配置，二级菜单显示所在分组。宽度不足 900px 时，抽屉列出全部入口。按 Ctrl+K 或点击命令面板可按页面、渠道或关键词检索，方向键选择，回车跳转，Escape 关闭。
+
+决策页将五项处理计数收进同一统计区，调度策略使用次要文字；列表突出原因、动作和时间，完整会话编号保留在提示及详情中，不再在每张卡片重复长内部ID。列表使用键盘可选按钮，详情仍保留原始事件和来源，未修改判断或执行逻辑。`trace-flow.spec.js`新增1280/960/390像素、展开名称不截断、长编号无横向溢出及键盘选择回归，GitHub Actions保存浅色/深色截图 `admin-layout-screenshots`；截图使用模拟数据，不代表真实模型调用结果。
 
 自知核心插件的连接配置页提供本地上传、GitHub/官方下载链接及服务器inbox导入，显示实际验证回执、启停与回退。`/api/extensions`复用管理员会话校验，仅该上传路由提高JSON请求体限额；具体协议及执行边界见[自知](../extensions/plugins/self-manager.md)。
 
-Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏；侧栏底部“管理控制台”可回到总览，其他页面仍使用原管理外壳。模型选择位于聊天顶部，Router / Chat / Agent、上下文及调用统计收进默认关闭的会话信息抽屉，速度统一显示 `t/s`。聊天页直接采用动态视口高度，浏览器可用空间缩小时同步限制输入区位置，不必等待 NSH 刷新宿主尺寸。接口、指标口径和界面行为见[Web聊天](../adapter-webchat/web-chat.md)，旧配置键兼容见[模型角色](models.md)。配置热重载继续安装用量统计与会话指标保存器，避免保存模型服务后统计中断。
+Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏；侧栏底部“管理控制台”可回到总览，其他页面仍使用原管理外壳。模型选择位于输入区底部，Router / Chat / Agent、上下文及调用统计收进默认关闭的会话信息抽屉，速度统一显示 `t/s`。聊天页直接采用动态视口高度，浏览器可用空间缩小时同步限制输入区位置，不必等待 NSH 刷新宿主尺寸。接口、指标口径和界面行为见[Web聊天](../adapter-webchat/web-chat.md)，旧配置键兼容见[模型角色](models.md)。配置热重载继续安装用量统计与会话指标保存器，避免保存模型服务后统计中断。
 
 总览 `GET /api/dashboard` 从同一 SQLite 快照返回当天计数及完整24个小时的 `hour_series`，不依赖最近500条事件推算消息量。`utc_offset_minutes` 接受浏览器当前时区偏移（-840至840分钟，兼容未传参数时默认北京时间），消息、决策和今日模型用量使用同一日边界，累计用量不随时区改变；数据库查询失败返回错误，不用0替代。接口附带真实平台状态，页面分别展示 QQ 官方 Bot 与 OneBot 的连接情况，停用的 OneBot 不代表官方 Bot 断开。
 
@@ -95,7 +97,7 @@ V12在现有session保护层注册 `/api/capabilities`、`/api/tasks/{id}/runtim
 Trace的policy版本5可展示“计划表情”的类别及云团专属/其他图库/优先云团范围；它是Decision的已校验计划，实际图片发送以BubbleSent回执为准。旧事件没有计划字段时不补造，trace-flow浏览器回归同时覆盖新计划标签与既有热度/失败状态。
 
 
-V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/DELETE 接口；API 实际实现见 [\`crates/webui/src/schedule_api.rs\`](../../../crates/webui/src/schedule_api.rs) ，业务规则由[统一每日只读工具调度](../core/scheduler.md)维护。按钮不直接执行外部 Shell，使用核心 ToolRegistry 及 SQLite 状态。此源码修改尚未经过真实夸克账号联调。
+V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/DELETE 接口；API 实际实现见 [`crates/webui/src/schedule_api.rs`](../../../crates/webui/src/schedule_api.rs) ，业务规则由[统一每日只读工具调度](../core/scheduler.md)维护。按钮不直接执行外部 Shell，使用核心 ToolRegistry 及 SQLite 状态。此源码修改尚未经过真实夸克账号联调。
 
 插件中心使用共享 `/plugins/:name` 独立配置页，复用已认证插件与能力API；设置草稿、secret保留、应用等待、会话范围和工具参数查看保持。QQ空间使用该模板配置可见范围与额度，没有单独Cookie表单；插件已加载不等于已完成真实发布。详见[宿主](../extensions/host.md)和[QQ空间](../extensions/plugins/qzone.md)。
 
@@ -129,9 +131,13 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 
 ## 共享工作空间界面
 
-依据 [Google Chrome Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance) 的导航、响应式、颜色与可访问性指南调整外壳。`App.jsx`、`NavRail.jsx`、`styles.css`、`theme.js` 和 `store/ui.js` 共同维护主题与页面骨架；聊天和管理页使用同一组中性明暗色，蓝色用于交互与选中提示。保留 56px 图标导航及 208px 横向展开列表，分组为有名称的 section 和链接列表；当前页面使用 `aria-current` 及侧边短线，图标提示继续支持鼠标、键盘和 Escape。
+主题风格菜单提供蓝白红、红白蓝、曜石、青瓷、琥珀和靛紫六套预设，均可单独切换明暗模式。[调色板](../../../webui-frontend/src/native/palette.ts) 和共享样式为 NSH 组件与浏览器组件提供配色。宿主校验并持久化 `yt_preset`，缺省或未知值回退到 `cobalt-crimson`。当前页通过 `aria-current` 标记。
 
 每页使用一个真实的 `h1`，管理顶栏显示当前位置，SPA 路由更新文档标题。页面首个键盘入口“跳到主要内容”直接聚焦标题；窄屏仍用NSH 抽屉。首次访问跟随系统明暗偏好，显式切换后保留本地设置；切回系统当前主题时恢复跟随系统。面板宿主声明 `color-scheme` 并应用本地偏好，运行时同步系统变化、跨标签页设置与 UA 控件主题。共享规则提供清晰焦点、强制颜色模式当前页标记、触屏导航最小 44px 点击范围和减少动画支持。
+
+[用量热力图](../../../webui-frontend/src/components/TokenHeatmap.jsx) 调用受保护的 `GET /api/dashboard/token-heatmap`。服务端按查询中的固定 UTC 偏移（分钟，默认 480，允许 ±840）统计含当天的自然日，`days` 默认 364，限 7 到 366。可按 `model` 筛选，留空或传 `all` 查询全部模型。SQLite 同一读事务返回模型列表、每日用量和周一开始的 7×24 分时累计。Rust 对非零样本分别计算日度与分时 P95，达到阈值的格子标注峰值。估价按每百万 Token 的未缓存输入 0.50 美元、缓存命中 0.10 美元、输出 2 美元计算，仅作参考。
+
+总览展示最近 52 周，选择格子或用方向键查看详情。模型切换取消旧请求，加载失败可重试，空数据独立提示。刷新总览也会更新热力图。
 
 总览指标根据内容容器宽度采用 4 列、2 列或 1 列，避免出现“3 张加 1 张”的孤立排列；主内容列在容器宽度不足 820px 时堆叠，适应展开导航后可用空间变化，视口断点作为兼容回退。滚动容器使用标准 `scrollbar-width/color`，旧 WebKit 样式仅位于不支持标准属性的 fallback 中。项目仍以 ES2022 为目标，保留兼容的复制后排序/反转写法，不为静态扫描改成 ES2023 API。
 

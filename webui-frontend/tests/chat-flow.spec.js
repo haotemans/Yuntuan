@@ -333,7 +333,7 @@ test('chat shares workspace themes and a single keyboard reachable page heading'
   await expect(page.getByRole('link',{name:'跳到主要内容'})).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading',{level:1,name:'云团',exact:true})).toBeFocused()
-  await expect(page.locator('.chat-layout')).toHaveCSS('background-color','rgb(32, 33, 36)')
+  await expect(page.locator('.chat-layout')).toHaveCSS('background-color','rgb(17, 24, 39)')
   await page.emulateMedia({colorScheme:'light'})
   await expect(page.locator('.chat-layout')).toHaveCSS('background-color','rgb(255, 255, 255)')
 })

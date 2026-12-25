@@ -169,7 +169,10 @@ export default screen(function Trace(props) {
       {(statusError.value) ? <NAlert type="error" bordered={false}>{statusError.value}</NAlert> : null}
       {(view.value === 'events' && eventsError.value) ? <NAlert type="error" bordered={false}>{eventsError.value}</NAlert> : null}
       <div class="decision-metrics">
-        {((metrics) ?? []).map((metric) => (<button key={metric.key} class="decision-metric" onClick={$event => { showQueue(metric.key) }}>
+        {metrics.map(metric => (<button key={metric.key} type="button" class="decision-metric"
+          aria-pressed={view.value === 'queue' && queueState.value === metric.key}
+          data-alert={['uncertain', 'failed'].includes(metric.key) && status.value?.counts?.[metric.key] > 0 ? 'true' : undefined}
+          onClick={() => showQueue(metric.key)}>
           <span>{metric.label}</span>
           <strong class="mono">{status.value?.counts?.[metric.key] ?? '—'}</strong>
         </button>))}

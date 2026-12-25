@@ -4,6 +4,7 @@ import { api } from '../api'
 import { fmtTs } from '../fmt'
 import { normalizePlatform, platformTitle } from '../platforms'
 import { useUiStore } from '../store/ui'
+import { palette } from '../native/palette'
 import EmptyState from '../components/EmptyState'
 import mascot from '../assets/mascot.png'
 import { Fragment } from 'preact'
@@ -11,7 +12,12 @@ import { NButton, NCard, NSelect, NSpace } from '../controls'
 import { computed, nextTick, onMounted, onUnmounted, ref, screen, watch } from '../screen'
 import './Relations.css'
 
-export default screen(function Relations(props) {
+export default function Relations() {
+  const route = useRoute()
+  return route.name === 'relations-platform' ? <ChannelGraph key={route.params.platform} /> : null
+}
+
+const ChannelGraph = screen(function ChannelGraph() {
   const el = ref(null)
   const hasNodes = computed(() => data.value.nodes.length > 0)
   const loading = ref(true)
@@ -27,7 +33,7 @@ export default screen(function Relations(props) {
   const ui = useUiStore()
   const route = useRoute()
   const router = useRouter()
-  const activePlatform = computed(() => normalizePlatform(route.params.platform))
+  const activePlatform = ref(normalizePlatform(route.params.platform))
   const currentPlatformTitle = computed(() => platformTitle(activePlatform.value) || '未知平台')
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   /** @type {any} */
@@ -134,7 +140,7 @@ export default screen(function Relations(props) {
     // make encodeURIComponent throw and prevent the entire graph from rendering.
     const initial = Array.from(String(label || '?').replace(/^['"\s]+/, ''))[0] || 'U'
     const ch = initial.toUpperCase().replace(/[\uD800-\uDFFF]/gu, '\uFFFD')
-    const bg = isSelf ? '#2563eb' : '#475569'
+    const bg = isSelf ? '#1d4ed8' : '#475569'
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" rx="60" fill="${bg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="52" font-weight="600">${ch.replace(/[<>&"']/g, '')}</text></svg>`
     return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
   }
@@ -155,17 +161,29 @@ export default screen(function Relations(props) {
     if (e.target && e.target.src !== fallback) e.target.src = fallback
   }
 
-  const selfBorder = () => ui.dark ? '#60a5fa' : '#2563eb'
-  const peerBorder = () => ui.dark ? '#475569' : '#cbd5e1'
-  const labelColor = () => ui.dark ? '#f1f5f9' : '#0f172a'
+  const colors = computed(() => palette(ui.dark, ui.preset))
+  const focusBorder = () => colors.value.danger
+
+  function nodeStyle(id) {
+    const { primary, border, surfaceSoft: background, text } = colors.value
+    return {
+      color: {
+        border: id === 'self' ? primary : border,
+        background,
+        highlight: { border: focusBorder(), background },
+        hover: { border: primary, background },
+      },
+      font: { color: text, size: 13, vadjust: 6 },
+    }
+  }
 
   function edgeColor(edge) {
     const touchesSelf = edge.from === 'self' || edge.to === 'self'
     return {
-      color: touchesSelf ? (ui.dark ? '#83a4df' : '#86a3ea') : (ui.dark ? '#8395af' : '#8b9db5'),
-      highlight: selfBorder(),
-      hover: selfBorder(),
-      opacity: ui.dark ? 0.7 : 0.65,
+      color: touchesSelf ? colors.value.primary : colors.value.muted,
+      highlight: focusBorder(),
+      hover: colors.value.primary,
+      opacity: 0.55,
       inherit: false,
     }
   }
@@ -232,23 +250,7 @@ export default screen(function Relations(props) {
         size: baseSize(n.id),
         borderWidth: n.id === 'self' ? 3 : 2,
         borderWidthSelected: 4,
-        color: {
-          border: n.id === 'self' ? selfBorder() : peerBorder(),
-          background: ui.dark ? '#1e293b' : '#f1f5f9',
-          highlight: {
-            border: selfBorder(),
-            background: ui.dark ? '#1e293b' : '#f1f5f9',
-          },
-          hover: {
-            border: selfBorder(),
-            background: ui.dark ? '#1e293b' : '#f1f5f9',
-          },
-        },
-        font: {
-          color: labelColor(),
-          size: 13,
-          vadjust: 6,
-        },
+        ...nodeStyle(n.id),
       })))
 
       const edges = new DataSet(d.edges.map((e) => ({
@@ -280,7 +282,7 @@ export default screen(function Relations(props) {
           font: {
             face: getComputedStyle(document.documentElement).getPropertyValue('--yt-font'),
             size: 13,
-            color: labelColor(),
+            color: colors.value.text,
             strokeWidth: 0,
           },
         },
@@ -320,14 +322,11 @@ export default screen(function Relations(props) {
     void loadGraph()
   })
 
-  watch(activePlatform, next => {
-    if (route.name === 'relations-platform' && !next) {
-      void router.replace({ name: 'relations' })
-      return
+  watch(() => route.query.person, id => {
+    if (!loading.value && route.name === 'relations-platform' && route.params.platform === activePlatform.value) {
+      selectPerson(typeof id === 'string' ? id : null)
     }
-    if (next) void loadGraph()
   })
-  watch(() => route.query.person, id => { if (!loading.value) selectPerson(typeof id === 'string' ? id : null) })
 
   onUnmounted(() => {
     disposed = true
@@ -336,28 +335,27 @@ export default screen(function Relations(props) {
     destroyGraph()
   })
 
-  watch(() => ui.dark, () => {
+  watch(colors, () => {
     if (!net || !graphNodes) return
-    graphNodes.update(data.value.nodes.map(n => ({
-      id: n.id,
-      color: {
-        border: n.id === 'self' ? selfBorder() : peerBorder(),
-        background: ui.dark ? '#1e293b' : '#f1f5f9',
-        highlight: { border: selfBorder(), background: ui.dark ? '#1e293b' : '#f1f5f9' },
-        hover: { border: selfBorder(), background: ui.dark ? '#1e293b' : '#f1f5f9' },
-      },
-      font: { color: labelColor(), size: 13, vadjust: 6 },
-    })))
+    graphNodes.update(data.value.nodes.map(n => ({ id: n.id, ...nodeStyle(n.id) })))
     graphEdges.update(graphEdges.get().map(e => ({
       id: e.id,
       color: edgeColor(e),
     })))
+    net.redraw()
   })
 
   return () => (
     <div class="yt-page">
-      <div class="topbar">
+      <div class="topbar yt-channel-bar">
         <NButton text onClick={$event => { router.push({ name: 'relations' }) }} aria-label="返回平台列表">{"〈 返回平台列表"}</NButton>
+        <div class="yt-channel-switch" role="tablist" aria-label="渠道视图切换">
+          <button type="button" role="tab" aria-selected={false} class="yt-channel-tab"
+            onClick={() => { router.push({ name: 'memories-platform', params: { platform: activePlatform.value || 'onebot' } }) }}>
+            {"记忆库"}
+          </button>
+          <button type="button" role="tab" aria-selected={true} class="yt-channel-tab is-active">{"关系图谱"}</button>
+        </div>
       </div>
       <div class="yt-page-head">
         <div class="yt-page-head-left">

@@ -3,6 +3,7 @@ import { useUiStore } from '../store/ui'
 import { kindColor, kindLabel, eventSummary, fmtAgo, fmtUptime } from '../fmt'
 import Sparkline from '../components/Sparkline'
 import HourBars from '../components/HourBars'
+import TokenHeatmap from '../components/TokenHeatmap'
 import EmptyState from '../components/EmptyState'
 import CountUp from '../components/CountUp'
 import YtSkeleton from '../components/YtSkeleton'
@@ -29,6 +30,7 @@ export default screen(function Dashboard(props) {
   const metricsLoadingFirst = ref(true), eventsLoadingFirst = ref(true)
   const authoritativeHours = ref(false)
   const refreshing = ref(false)
+  const heatmapRefresh = ref(0)
   const metricsError = ref(''), eventsError = ref('')
   const loadError = computed(() => metricsError.value || eventsError.value)
   const ui = useUiStore()
@@ -220,7 +222,7 @@ export default screen(function Dashboard(props) {
         </div>
         <NSpace align="center" size={10}>
           {((connectionTags.value) ?? []).map((platform) => (<NTag key={platform.id} size="small" type={platform.tone} bordered={false}>{platform.label}</NTag>))}
-          <NButton size="small" secondary loading={refreshing.value} onClick={load}>{"刷新"}</NButton>
+          <NButton size="small" secondary loading={refreshing.value} onClick={() => { heatmapRefresh.value++; void load() }}>{"刷新"}</NButton>
         </NSpace>
       </div>
       {(loadError.value) ? <NAlert type="warning" bordered={false}>{loadError.value}</NAlert> : null}
@@ -241,6 +243,7 @@ export default screen(function Dashboard(props) {
           </NCard>
         </Fragment>))}
       </div>
+      <TokenHeatmap refresh={heatmapRefresh.value} />
       <div class="dashboard-columns">
         <div class="dashboard-main">
           <NCard

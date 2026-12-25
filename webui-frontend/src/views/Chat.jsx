@@ -522,7 +522,7 @@ export default screen(function Chat(props) {
                 <div class="chat-composer-status">
                   <button class="chat-inline-metrics mono" onClick={$event => { panelOpen.value = true }} aria-label="查看生成统计">
                     <span>{speed(latestCall.value?.tokens_per_second)}</span>
-                    <span>
+                    <span class={classes({ 'is-high': (contextPercent.value ?? 0) >= 85 })}>
                       {"上下文 "}
                       {contextPercent.value != null ? contextPercent.value + '%' : '—'}
                     </span>
@@ -600,7 +600,7 @@ export default screen(function Chat(props) {
         show={panelOpen.value}
         width={Math.min(360, viewportWidth.value - 24)}
         placement="right"
-        style={{ background: ui.dark ? '#212121' : '#fff' }}
+        style={{ background: ui.dark ? '#111827' : '#ffffff' }}
       >
         <NDrawerContent
           title="会话信息"
@@ -664,7 +664,7 @@ export default screen(function Chat(props) {
                 aria-valuenow={contextPercent.value ?? undefined}
                 aria-valuemin={0}
                 aria-valuemax={100}
-              ><span style={{ width: `${contextPercent.value || 0}%` }} /></div>
+              ><span class={classes({ 'is-high': (contextPercent.value ?? 0) >= 85 })} style={{ width: `${contextPercent.value || 0}%` }} /></div>
               <p class="metric-note">
                 {latestCall.value?.context_window ? '按该次请求返回的输入 token 计算；不等于完整聊天历史。' : '窗口容量未设置，暂不计算占用比例。'}
                 {" 未返回用量时显示 —。"}

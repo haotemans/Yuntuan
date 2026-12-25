@@ -10,7 +10,14 @@ import { NAlert, NButton, NCard, NCollapse, NCollapseItem, NDrawer, NDrawerConte
 import { classes, computed, onBeforeUnmount, onMounted, reactive, ref, screen, watch } from '../screen'
 import './Memories.css'
 
-export default screen(function Memories(props) {
+// NSH reuses the same view across platform routes. Each channel owns its
+// requests, profile drawers, date filter, search debounce and refresh timer.
+export default function Memories() {
+  const route = useRoute()
+  return route.name === 'memories-platform' ? <ChannelMemories key={route.params.platform} /> : null
+}
+
+const ChannelMemories = screen(function ChannelMemories() {
   type Person = { id: string; name: string; platform?: string | null; qq?: string | null; avatar_url?: string | null; kind?: string; profile?: Profile[]; profile_updated_at?: number | null; portrait_preview?: string | null; imported_only?: boolean; can_refresh?: boolean }
   type Conversation = { id: string; chat_type: string | null; label: string }
   type Memory = { id: number; owner_type: string; owner_id: string; owner: Person; content: string; source: string; updated_at: number; date?: string; source_msg_id?: number; source_end_msg_id?: number; conversation?: Conversation; group_card?: string }
@@ -23,7 +30,7 @@ export default screen(function Memories(props) {
   type Tab = 'memories' | 'summaries' | 'profile' | 'messages'
   const route = useRoute()
   const router = useRouter()
-  const activePlatform = computed(() => normalizePlatform(route.params.platform))
+  const activePlatform = ref(normalizePlatform(route.params.platform))
   const currentPlatformTitle = computed(() => platformTitle(activePlatform.value) || '未知平台')
   const search = ref('')
   const conversationKey = ref<string | null>(null)
@@ -228,11 +235,6 @@ export default screen(function Memories(props) {
     }, 250)
   })
   watch(conversationKey, () => { peoplePage.value = 1; void loadPeople(); resetRecords() })
-  watch(activePlatform, next => {
-    if (route.name === 'memories-platform' && !next) { void router.replace({ name: 'memories' }); return }
-    if (!next) return
-    selectedPerson.value = null; conversationKey.value = null; peoplePage.value = 1; tab.value = 'profile'; refresh()
-  })
   async function loadSource() {
     if (!sourceRecord) return
     sourceController?.abort()
@@ -259,8 +261,15 @@ export default screen(function Memories(props) {
 
   return () => (
     <div class="yt-page memories-page">
-      <div class="topbar">
+      <div class="topbar yt-channel-bar">
         <NButton text onClick={$event => { router.push({ name: 'memories' }) }} aria-label="返回平台列表">{"〈 返回平台列表"}</NButton>
+        <div class="yt-channel-switch" role="tablist" aria-label="渠道视图切换">
+          <button type="button" role="tab" aria-selected={true} class="yt-channel-tab is-active">{"记忆库"}</button>
+          <button type="button" role="tab" aria-selected={false} class="yt-channel-tab"
+            onClick={() => { router.push({ name: 'relations-platform', params: { platform: activePlatform.value || 'onebot' } }) }}>
+            {"关系图谱"}
+          </button>
+        </div>
       </div>
       <div class="yt-page-head">
         <div class="yt-page-head-left">

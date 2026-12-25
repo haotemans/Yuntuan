@@ -265,7 +265,7 @@ GitHub Actions 将 [NSH Web 面板](docs/features/webui/admin-ui.md) 打包到 `
 
 启动前检查 `config.toml` 的 `[napcat]` 段。仅使用官方机器人时设为 `enabled = false`。使用 NapCat 时设为 `enabled = true`，并将 `token` 改为自己的随机值。
 
-启动云团，打开管理面板 `http://127.0.0.1:8085/`，首次登录时设置管理员密码。在「配置 / 模型」中配置模型服务，绑定 `decision`、`bot_chat` 和 `agent_exec` 角色。按需选择下面的 QQ 通道。
+启动云团，打开管理面板 `http://127.0.0.1:8085/`，首次登录时设置管理员密码。在[工作台](docs/features/webui/admin-ui.md)可用 Ctrl+K 搜索入口，在总览查看近 52 周用量和分时热力图。在「配置 / 模型服务」中配置模型服务，绑定 `decision`、`bot_chat` 和 `agent_exec` 角色。按需选择下面的 QQ 通道。
 
 #### QQ 官方机器人
 
