@@ -172,6 +172,9 @@ pre,
 
 /* 聊天视图使用独立会话布局，不需要外层留白 */
 .yt-content.is-chat {
+  /* NSH updates the host bounds on a later frame after a viewport resize. */
+  height: 100dvh;
+  max-height: 100dvh;
   padding: 0;
   overflow: hidden;
 }

@@ -316,6 +316,10 @@ test('mobile sidebar restores focus and composer grows without overflowing the v
   await input.fill('换行测试')
   await input.press('Shift+Enter')
   await expect(input).toHaveValue('换行测试\n')
+  await page.setViewportSize({width:390,height:844})
+  const restored = page.getByRole('button',{name:'发送',exact:true})
+  await expect.poll(async () => (await restored.boundingBox()).y).toBeGreaterThan(500)
+  await expect(restored).toBeInViewport({ratio:1})
 })
 
 test('chat shares workspace themes and a single keyboard reachable page heading',async({page})=>{
