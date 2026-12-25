@@ -42,7 +42,7 @@
 .n-btn-text { padding: 0; min-height: 0; border: 0; }
 .n-block { width: 100%; }
 :is(.n-button,.n-switch,.n-select,.n-time-picker,.n-input button,.n-pagination button,.n-base-select-option,.n-tabs-nav button):disabled,
-.n-input:has(:disabled), .n-checkbox:has(:disabled) { cursor: not-allowed; opacity: .55; }
+.n-input:has(:is(input,textarea):disabled), .n-checkbox:has(:disabled) { cursor: not-allowed; opacity: .55; }
 
 .n-space, .n-card-header {
   display: flex;
