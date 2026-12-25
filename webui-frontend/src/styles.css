@@ -2,6 +2,7 @@
 
 :root {
   color-scheme: light dark;
+  --yt-controls-scheme: light;
   --yt-bg: #f7f7f8;
   --yt-sidebar-bg: #fafafa;
   --yt-surface: #ffffff;
@@ -63,6 +64,7 @@
 }
 
 html.dark {
+  --yt-controls-scheme: dark;
   --yt-bg: #18181b;
   --yt-sidebar-bg: #1b1b1e;
   --yt-surface: #202124;

@@ -49,7 +49,7 @@ export default screen(function Management(props) {
     <main class="yt-page management-page">
       <header class="yt-page-head">
         <div>
-          <h1 class="yt-page-title" tabindex="-1">{"机器人管理"}</h1>
+          <h1 class="yt-page-title" tabIndex={-1}>{"机器人管理"}</h1>
           <p class="yt-page-sub">{"身份授权、插件维护与应用重启"}</p>
         </div>
         <NButton size="small" secondary loading={loading.value} onClick={load}>{"刷新"}</NButton>

@@ -87,7 +87,7 @@ export default screen(function Params(props) {
   return () => (
     <div class="yt-page">
       <div class="yt-page-head">
-        <div class="yt-page-head-left"><h1 class="yt-page-title" tabindex="-1">{"运行参数"}</h1></div>
+        <div class="yt-page-head-left"><h1 class="yt-page-title" tabIndex={-1}>{"运行参数"}</h1></div>
         <NSpace align="center" size={10}>
           {(text.value) ? <span class={classes(['save-msg', ok.value ? 'ok' : 'fail'])}>{text.value}</span> : null}
           <NButton type="primary" size="small" loading={saving.value} onClick={save}>{"保存运行参数"}</NButton>

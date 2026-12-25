@@ -212,7 +212,7 @@ export default screen(function Dashboard(props) {
     <div class="yt-page">
       <div class="yt-page-head">
         <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabindex="-1">{"总览"}</h1>
+          <h1 class="yt-page-title" tabIndex={-1}>{"总览"}</h1>
           {(d.value.uptime_secs != null) ? <span class="yt-page-sub mono">
             {"运行 "}
             {fmtUptime(d.value.uptime_secs)}

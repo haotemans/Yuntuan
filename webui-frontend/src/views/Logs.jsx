@@ -93,7 +93,7 @@ export default screen(function Logs(props) {
     <div class="yt-page runtime-page">
       <header class="yt-page-head">
         <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabindex="-1">{"运行控制台"}</h1>
+          <h1 class="yt-page-title" tabIndex={-1}>{"运行控制台"}</h1>
           <span class="yt-page-sub">{"日志与运行状态"}</span>
         </div>
         <NButton secondary size="small" loading={loading.value} onClick={refresh}>{"刷新"}</NButton>

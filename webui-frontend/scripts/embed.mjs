@@ -24,7 +24,7 @@ const html = readFileSync(index, 'utf8')
   .replace('</head>', `<link rel="stylesheet" href="/panel/${styles[0]}">\n</head>`)
 writeFileSync(index, html)
 writeFileSync(index + '.gz', gzipSync(html, { level: 9 }))
-for (const file of readdirSync('dist/panel', { recursive: true })) {
+for (const file of readdirSync('dist/panel', { recursive: true, encoding: 'utf8' })) {
   if (!/\.(js|css|svg|json)$/.test(file)) continue
   const path = join(output, 'panel', file)
   const bytes = readFileSync(path)

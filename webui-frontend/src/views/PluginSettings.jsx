@@ -297,7 +297,7 @@ export default screen(function PluginSettings(props) {
       {(loading.value) ? <NSkeleton height="360px" /> : (detail.value) ? <Fragment>
         <header class="yt-page-head plugin-heading">
           <div>
-            <h1 class="yt-page-title" tabindex="-1">{detail.value.display_name || detail.value.name}</h1>
+            <h1 class="yt-page-title" tabIndex={-1}>{detail.value.display_name || detail.value.name}</h1>
             <p>{detail.value.presentation?.purpose || detail.value.description}</p>
           </div>
           <div class="heading-right">

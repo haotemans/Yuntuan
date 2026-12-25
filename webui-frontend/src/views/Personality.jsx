@@ -136,7 +136,7 @@ export default screen(function Personality(props) {
     <div class="yt-page">
       <div class="yt-page-head">
         <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabindex="-1">{"人设设置"}</h1>
+          <h1 class="yt-page-title" tabIndex={-1}>{"人设设置"}</h1>
           <span class="yt-page-sub mono">
             {versions.value.length}
             {" 个版本"}

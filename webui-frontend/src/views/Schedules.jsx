@@ -115,7 +115,7 @@ export default screen(function Schedules(props) {
     <main class="yt-page schedules-page">
       <header class="yt-page-head">
         <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabindex="-1">{"定时任务"}</h1>
+          <h1 class="yt-page-title" tabIndex={-1}>{"定时任务"}</h1>
           <span class="yt-page-sub">{"北京时间"}</span>
         </div>
         <NButton size="small" secondary loading={loading.value} onClick={load}>{"刷新"}</NButton>

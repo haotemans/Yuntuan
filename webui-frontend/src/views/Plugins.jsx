@@ -99,7 +99,7 @@ export default screen(function Plugins(props) {
   return () => (
     <div class="yt-page plugins-page">
       <header class="yt-page-head">
-        <h1 class="yt-page-title" tabindex="-1">{"插件"}</h1>
+        <h1 class="yt-page-title" tabIndex={-1}>{"插件"}</h1>
         {(!loading.value && !loadError.value) ? <div class="yt-page-sub" aria-live="polite">
           {readyCount.value}
           {" 个工具插件已加载 · "}

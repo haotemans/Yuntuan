@@ -90,10 +90,7 @@
     height: 28px;
     padding: 0 8px;
     min-width: 0;
-    color-scheme: light;
-  }
-  html.dark .log-date input {
-    color-scheme: dark;
+    color-scheme: var(--yt-controls-scheme);
   }
   .log-workspace {
     display: grid;

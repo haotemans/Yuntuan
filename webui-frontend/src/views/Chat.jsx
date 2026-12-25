@@ -349,7 +349,7 @@ export default screen(function Chat(props) {
 
   return () => (
     <div class={classes("chat-layout", { 'is-dark': ui.dark })}>
-      {(compact.value && listOpen.value) ? <button class="chat-backdrop" tabindex="-1" aria-label="关闭会话列表" onClick={$event => { closeSidebar() }} /> : null}
+      {(compact.value && listOpen.value) ? <button class="chat-backdrop" tabIndex={-1} aria-label="关闭会话列表" onClick={$event => { closeSidebar() }} /> : null}
       <aside
         style={(compact.value ? listOpen.value : !sidebarHidden.value) ? undefined : { display: 'none' }}
         ref={node => { sidebarEl.value = node }}
@@ -441,7 +441,7 @@ export default screen(function Chat(props) {
               <path d="M9 4v16" />
             </svg>
           </button> : null}
-          <h1 class="chat-title" tabindex="-1">{"云团"}</h1>
+          <h1 class="chat-title" tabIndex={-1}>{"云团"}</h1>
           <span class="chat-head-spacer" />
           <button
             class="chat-details-trigger"

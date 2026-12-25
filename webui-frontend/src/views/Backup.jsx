@@ -146,7 +146,7 @@ export default screen(function Backup(props) {
     <div class="yt-page">
       <div class="yt-page-head">
         <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabindex="-1">{"数据备份"}</h1>
+          <h1 class="yt-page-title" tabIndex={-1}>{"数据备份"}</h1>
           <span class="yt-page-sub mono">
             {backups.value.length}
             {" 个归档"}

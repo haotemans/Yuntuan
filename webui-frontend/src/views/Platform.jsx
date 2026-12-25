@@ -121,7 +121,7 @@ export default screen(function Platform(props) {
   return () => (
     <div class="yt-page">
       <div class="yt-page-head">
-        <h1 class="yt-page-title" tabindex="-1">{"平台接入"}</h1>
+        <h1 class="yt-page-title" tabIndex={-1}>{"平台接入"}</h1>
         <NButton size="small" secondary loading={loading.value} disabled={busy.value} onClick={load}>{"刷新"}</NButton>
       </div>
       {(loadError.value) ? <NAlert type="error" bordered={false}>{loadError.value}</NAlert> : null}

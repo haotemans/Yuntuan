@@ -8,14 +8,14 @@
 .plugin-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--yt-ink-3); }
 .plugin-state i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .plugin-state.success { color: #258073; }
-:global(html.dark .plugin-card .plugin-state.success) { color: #74c7b8; }
+html.dark .plugin-card .plugin-state.success { color: #74c7b8; }
 .plugin-state.working { color: var(--yt-primary); }
 .plugin-state.warning { color: var(--yt-jk-num); }
 .plugin-state.error { color: var(--yt-danger); }
-h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; color: var(--yt-ink-1); }
+.plugin-card h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; color: var(--yt-ink-1); }
 .plugin-purpose { margin: 0; min-height: 34px; color: var(--yt-ink-2); font-size: 13px; line-height: 1.5; }
 .plugin-call-note { margin-top: 10px; color: var(--yt-ink-3); font-size: 12px; display: flex; align-items: center; gap: 10px; }
 .plugin-call-note span { color: var(--yt-ink-2); font-variant-numeric: tabular-nums; }
-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--yt-card-border); }
+.plugin-card footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--yt-card-border); }
 .plugin-configure { font-size: 12px; color: var(--yt-ink-2); }
 .plugin-configure span { margin-left: 6px; font-size: 19px; line-height: 14px; }

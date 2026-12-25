@@ -101,7 +101,7 @@ export default screen(function PlatformHub(props) {
     <div class="yt-page platform-hub">
       <div class="yt-page-head">
         <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabindex="-1">{isMemories.value ? '记忆库' : '关系图谱'}</h1>
+          <h1 class="yt-page-title" tabIndex={-1}>{isMemories.value ? '记忆库' : '关系图谱'}</h1>
           <span class="yt-page-sub">{isMemories.value ? '按平台隔离浏览人物画像、记忆与原始发言' : '按平台独立查看人物关系图谱'}</span>
         </div>
         <NButton size="small" secondary loading={loading.value} onClick={load}>{"刷新"}</NButton>

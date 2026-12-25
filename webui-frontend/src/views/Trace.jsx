@@ -157,7 +157,7 @@ export default screen(function Trace(props) {
     <div class="yt-page">
       <div class="yt-page-head">
         <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabindex="-1">{"决策追踪"}</h1>
+          <h1 class="yt-page-title" tabIndex={-1}>{"决策追踪"}</h1>
           <span class="yt-page-sub mono">
             {items.value.length}
             {" 条记录"}

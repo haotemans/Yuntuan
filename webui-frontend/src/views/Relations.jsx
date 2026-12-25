@@ -361,7 +361,7 @@ export default screen(function Relations(props) {
       </div>
       <div class="yt-page-head">
         <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabindex="-1">
+          <h1 class="yt-page-title" tabIndex={-1}>
             {"关系图谱 · "}
             {currentPlatformTitle.value}
           </h1>

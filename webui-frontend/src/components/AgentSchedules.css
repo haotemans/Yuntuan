@@ -7,10 +7,9 @@
 .capability-row p,.agent-note {color:var(--yt-ink-3);font-size:12px;line-height:1.7;margin:6px 0 12px}
 .capability-actions,.job-actions,.job-tools {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .capability-actions {margin:8px 0 12px}
-a {color:var(--yt-primary);font-size:13px;text-decoration:none}
+.agent-schedules a {color:var(--yt-primary);font-size:13px;text-decoration:none}
 .budget-fields {display:grid;grid-template-columns:1fr 1fr;gap:12px}
-input[type=time] {padding:7px 10px;border:1px solid var(--yt-card-border);border-radius:6px;color:var(--yt-ink-1);background:var(--yt-surface);font:inherit;color-scheme:light}
-:global(html.dark .agent-schedules input[type=time]) {color-scheme:dark}
+.agent-schedules input[type=time] {padding:7px 10px;border:1px solid var(--yt-card-border);border-radius:6px;color:var(--yt-ink-1);background:var(--yt-surface);font:inherit;color-scheme:var(--yt-controls-scheme)}
 .agent-job {padding:16px 0;border-bottom:1px solid var(--yt-card-border)}
 .agent-job:first-of-type {padding-top:0}.agent-job:last-of-type {border-bottom:0}
 .job-goal,.job-result p {white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}
