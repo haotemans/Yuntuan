@@ -88,8 +88,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Exercise all panel routes on the packaged NSH site
         run: npm run test:browser
-      - name: Compare packaged channels with the base revision
-        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '<!-- compare-channels -->')
+      - name: Download the base panel for the requested comparisons
+        if: github.event_name == 'pull_request' && (contains(github.event.pull_request.body, '<!-- compare-channels -->') || contains(github.event.pull_request.body, '<!-- compare-live -->'))
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -100,8 +100,12 @@ jobs:
             exit 1
           fi
           gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n yuantuan-webui -D "$RUNNER_TEMP/base-panel"
-          unset GH_TOKEN
-          node scripts/compare-channels.mjs "$RUNNER_TEMP/base-panel" ../crates/webui/static
+      - name: Compare channels performance with the base revision
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '<!-- compare-channels -->')
+        run: node scripts/compare-channels.mjs "$RUNNER_TEMP/base-panel" ../crates/webui/static
+      - name: Compare live performance with the base revision
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '<!-- compare-live -->')
+        run: node scripts/compare-live.mjs "$RUNNER_TEMP/base-panel" ../crates/webui/static
       - name: Save browser failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

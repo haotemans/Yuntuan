@@ -1,0 +1,282 @@
+// CI: node scripts/compare-live.mjs <baseline static root> <candidate static root>
+import { chromium } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { once } from 'node:events'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { extname, resolve, sep } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const pairs = 6, probes = 24, warmup = 3, interval = 150, apiDelay = 15, settle = 1400
+const chatId = 'web-chat_private_s1'
+const seed = 'YTinitial'
+const now = () => Math.floor(Date.now() / 1000)
+const mime = { '.html':'text/html; charset=utf-8', '.js':'application/javascript', '.wasm':'application/wasm',
+  '.css':'text/css', '.png':'image/png', '.svg':'image/svg+xml', '.json':'application/json', '.woff2':'font/woff2' }
+
+// Keep the dashboard's full grid mounted during the live feed workload.
+const bucket = calls => ({ calls, tokens: calls * 100, input_tokens: calls * 80, output_tokens: calls * 20,
+  cache_hit_tokens: 0, cache_hit_rate: 0, level: 4, is_peak: true, est_cost_usd: calls * .001 })
+const daily = Array.from({ length: 364 }, (_, i) => ({
+  date: new Date(Date.UTC(2025, 0, 6 + i)).toISOString().slice(0, 10), weekday: i % 7, ...bucket(24),
+}))
+const heatmap = {
+  daily, models: ['mock/base'],
+  summary: { total_tokens: 873600, total_calls: 8736, cache_hit_rate: 0, est_cost_usd: 8.736,
+    p95_daily_tokens: 2400, p95_hourly_tokens: 5200, peak_day: daily[0].date },
+  weekday_hours: Array.from({ length: 7 }, (_, weekday) =>
+    Array.from({ length: 24 }, (_, hour) => ({ weekday, hour, ...bucket(52) }))),
+}
+
+function fixture(route) {
+  const events = [], messages = []
+  function append(text) {
+    if (route === 'dashboard') {
+      const payload = { kind: 'MessageReceived', msg_id: events.length + 1, chat_id: '42',
+        chat_type: 'group', sender_pid: 'p_2001', text, ts: now() }
+      events.unshift({ id: payload.msg_id, kind: payload.kind, payload, ts: payload.ts })
+      return payload
+    }
+    messages.push({ msg_id: messages.length + 1, sender: 'bot', sender_pid: 'self', nickname: '云团',
+      text, ts: now(), has_image: false, images: [], state: 'done', reply_anchor_id: null })
+    // The frame deliberately omits the marker. Only the incremental HTTP response contains it.
+    return { kind: 'BubbleSent', chat_id: chatId, bubble_index: 1, total: 1, ok: true, note: null }
+  }
+  for (let i = 1; i < 80; i++) append('历史消息 ' + i)
+  append(seed)
+  function read({ pathname, searchParams }) {
+    switch (pathname) {
+      case '/api/dashboard': return {
+        mood: 'calm', uptime_secs: 9000, cpu_percent: 2, mem_rss_bytes: 50000000, mem_total_bytes: 4000000000,
+        messages_in_today: events.length, messages_out_today: 32, decision_calls_today: 28, active_tasks: 1,
+        platforms: [{ id: 'onebot', state: 'online' }, { id: 'qq_official', state: 'online' }],
+        hour_series: Array.from({ length: 24 }, (_, h) => h === new Date().getUTCHours()
+          ? { in: events.length, out: 32 } : { in: 0, out: 0 }),
+      }
+      case '/api/dashboard/token-heatmap': return heatmap
+      case '/api/events': return { events: events.slice(0, Number(searchParams.get('limit') || 500)) }
+      case '/api/chat/status': return { platform: 'web_chat', state: 'online', model_ready: true, detail: null }
+      case '/api/chat/sessions': return { sessions: [{ chat_id: chatId, title: '第一个会话',
+        created_at: messages[0].ts, updated_at: now(), last_ts: now(), message_count: messages.length, preview: '固定摘要' }] }
+      case '/api/chat/runtime': return { chat_id: chatId, selection: null, models: [{ provider: 'mock', model: 'base' }],
+        bindings: [{ role: 'router', model: 'router-model' }, { role: 'chat', provider: 'mock', model: 'base' },
+          { role: 'agent', model: 'agent-model' }], calls: [], context_budget_chars: 40000 }
+      case '/api/chat/messages': {
+        const rows = messages.filter(m => m.msg_id > Number(searchParams.get('after_id') || 0))
+        const limit = Number(searchParams.get('limit') || 200)
+        return { messages: rows.slice(0, limit), has_more: rows.length > limit }
+      }
+      default: return null
+    }
+  }
+  return { read, append }
+}
+
+async function serve(root, route) {
+  const data = fixture(route)
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost')
+    const path = url.pathname
+    if (path.startsWith('/api/')) {
+      const json = JSON.stringify(data.read(url))
+      res.writeHead(json === 'null' ? 404 : 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      setTimeout(() => res.end(json), apiDelay)
+      return
+    }
+    const file = resolve(root, extname(path) ? '.' + path : 'index.html')
+    if (!file.startsWith(root + sep) || !mime[extname(file)] || !existsSync(file)) return res.writeHead(404).end()
+    const compressed = existsSync(file + '.gz')
+    if (compressed) res.setHeader('Content-Encoding', 'gzip')
+    res.setHeader('Content-Type', mime[extname(file)])
+    res.end(readFileSync(compressed ? file + '.gz' : file))
+  })
+  // A receive-only client and short, unfragmented server frames. Keep the browser's
+  // native WebSocket dispatch, rather than Playwright's in-page socket emulation.
+  let socket
+  server.on('upgrade', (req, client) => {
+    const key = req.headers['sec-websocket-key']
+    if (!key || new URL(req.url, 'http://localhost').pathname !== '/ws') return client.destroy()
+    const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
+    client.on('error', () => client.destroy())
+    client.setNoDelay(true)
+    client.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')
+    socket = client
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    url: 'http://127.0.0.1:' + server.address().port + '/' + route,
+    send(text) {
+      if (!socket?.writable) throw Error('Missing /ws connection')
+      const body = Buffer.from(JSON.stringify(data.append(text)))
+      const header = body.length < 126 ? [0x81, body.length] : [0x81, 126, body.length >> 8, body.length & 255]
+      socket.write(Buffer.concat([Buffer.from(header), body]))
+    },
+    close() { socket?.destroy(); server.close() },
+  }
+}
+
+// Installed before the application's onmessage handler. Only scan changed subtrees,
+// so a polling loop over the entire dashboard doesn't become the workload.
+function installProbe() {
+  localStorage.setItem('yt_token', 'fixture')
+  let pending
+  window.WebSocket = class extends WebSocket {
+    constructor(...args) {
+      super(...args)
+      this.addEventListener('message', () => {
+        const start = performance.now()
+        const { marker, done } = pending
+        const observer = new MutationObserver(records => {
+          for (const record of records) {
+            const nodes = record.type === 'characterData' ? [record.target] : record.addedNodes
+            for (const node of nodes) {
+              if (!node.textContent?.includes(marker)) continue
+              const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+              let hit = node
+              while (hit && !hit.nodeValue?.includes(marker)) hit = walker.nextNode()
+              if (!hit) continue
+              const current = () => pending?.marker === marker && hit.isConnected && hit.nodeValue.includes(marker)
+              if (!current()) continue
+              // Intersection also accounts for the scroll container. A second
+              // unconditional rAF would penalize DOM updates made inside rAF.
+              const visible = new IntersectionObserver(([entry]) => {
+                if (!current()) return visible.disconnect()
+                if (entry.intersectionRatio < .01) return
+                visible.disconnect()
+                requestAnimationFrame(function finish() {
+                  if (!current()) return
+                  if (!hit.parentElement.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+                    requestAnimationFrame(finish)
+                    return
+                  }
+                  observer.disconnect()
+                  pending = null
+                  done(performance.now() - start)
+                })
+              }, { threshold: .01 })
+              visible.observe(hit.parentElement)
+            }
+          }
+        })
+        observer.observe(document.body, { childList: true, characterData: true, subtree: true })
+      })
+    }
+  }
+  window.runLive = async ({ offset, count, interval }) => {
+    const times = []
+    for (let i = 0; i < count; i++) {
+      const marker = 'YTlive' + (i + offset) + 'X'
+      const sent = performance.now()
+      times.push(await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('No visible WS update for ' + marker)), 5000)
+        pending = { marker, done(ms) { clearTimeout(timer); resolve(ms) } }
+        window.sendFixture(marker).catch(reject)
+      }))
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, sent + interval - performance.now())))
+    }
+    return times
+  }
+}
+
+async function processes(cdp) {
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo')
+  return { time: performance.now(), cpu: new Map(processInfo.map(p => [p.id, p.cpuTime])) }
+}
+
+function footprint(pids) {
+  let pss = 0, rss = 0
+  for (const pid of pids) {
+    let status
+    try { status = readFileSync('/proc/' + pid + '/status', 'utf8') }
+    catch (error) {
+      if (error.code === 'ENOENT') continue // A short-lived utility process exited.
+      throw error
+    }
+    const resident = status.match(/^VmRSS:\s+(\d+)/m)
+    if (!resident) continue
+    rss += Number(resident[1])
+    try {
+      const rollup = readFileSync('/proc/' + pid + '/smaps_rollup', 'utf8')
+      pss += Number(rollup.match(/^Pss:\s+(\d+)/m)[1])
+    } catch { pss = NaN } // Some Linux runners restrict access to smaps.
+  }
+  if (!rss) throw Error('No Chromium process memory available in /proc')
+  return { pss: pss / 1024, rss: rss / 1024 }
+}
+
+async function sample(root, route) {
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined })
+  const host = await serve(root, route)
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1440 }, timezoneId: 'UTC', reducedMotion: 'reduce' })
+    const cdp = await browser.newBrowserCDPSession()
+    const renderer = await page.context().newCDPSession(page)
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.exposeFunction('sendFixture', host.send)
+    await page.addInitScript(installProbe)
+    await page.goto(host.url, { waitUntil: 'networkidle', timeout: 15000 })
+    await page.getByText(seed).first().waitFor({ timeout: 8000 })
+    const run = (offset, count) => page.evaluate(options => window.runLive(options), { offset, count, interval })
+    await run(0, warmup)
+    const start = await processes(cdp)
+    const times = await run(warmup, probes)
+    const end = await processes(cdp)
+    const seconds = (end.time - start.time) / 1000
+    let cpu = 0
+    for (const [pid, time] of end.cpu) cpu += time - (start.cpu.get(pid) ?? 0)
+    await sleep(settle)
+    await renderer.send('HeapProfiler.collectGarbage')
+    const { usedSize } = await renderer.send('Runtime.getHeapUsage')
+    const memory = footprint((await processes(cdp)).cpu.keys())
+    if (errors.length) throw Error(errors.join('\n'))
+    return { times, seconds, cpu: cpu / seconds * 100, heap: usedSize / 1048576, ...memory }
+  } finally {
+    host.close()
+    await browser.close()
+  }
+}
+
+function percentile(values, q = .5) {
+  return values.sort((a, b) => a - b)[Math.ceil(values.length * q) - 1].toFixed(2)
+}
+
+const roots = process.argv.slice(2).map(path => resolve(path))
+if (roots.length !== 2 || roots.some(root => !existsSync(resolve(root, 'index.html')))) {
+  throw Error('Expected baseline and candidate directories with index.html')
+}
+const results = { dashboard: [[], []], chat: [[], []] }
+for (let i = 0; i <= pairs; i++) {
+  for (const route of i % 2 ? ['chat', 'dashboard'] : ['dashboard', 'chat']) {
+    for (const variant of i % 2 ? [1, 0] : [0, 1]) {
+      console.log(route, variant ? 'candidate' : 'baseline', i ? 'pair ' + i : 'warmup')
+      const row = await sample(roots[variant], route)
+      if (i) results[route][variant].push(row)
+    }
+  }
+}
+const mem = Object.values(results).flat(2).every(row => Number.isFinite(row.pss)) ? 'pss' : 'rss'
+const summary = [
+  '### Live panel benchmark · Chromium / Linux · local mock',
+  '',
+  '| Route | Build | WS → frame P50 ms | P95 ms | CPU % | ' + mem.toUpperCase() + ' MiB | JS heap MiB | Load s |',
+  '|---|---|---:|---:|---:|---:|---:|---:|',
+]
+for (const [route, variants] of Object.entries(results)) {
+  for (const [index, rows] of variants.entries()) {
+    const label = index ? 'candidate' : 'baseline'
+    const times = rows.flatMap(row => row.times)
+    const values = [percentile(times), percentile(times, .95), ...['cpu', mem, 'heap', 'seconds'].map(k => percentile(rows.map(r => r[k])))]
+    summary.push('| /' + route + ' | ' + label + ' | ' + values.join(' | ') + ' |')
+    const units = ['P50 ms', 'P95 ms', 'CPU %', mem.toUpperCase() + ' MiB', 'JS heap MiB', 'load s']
+    const report = values.map((v, i) => units[i] + ' ' + v).join(' · ')
+    console.log('::notice title=Live mock /' + route + ' ' + label + '::n=' + times.length + ', pairs=' + pairs + ' · ' + report.replaceAll('%', '%25'))
+  }
+}
+summary.push('',
+  '- Alternating AB/BA, one discarded pair. Each route/build: ' + pairs + ' fresh browsers × ' + probes + ' messages (' + pairs * probes + ' timings), after ' + warmup + ' warmups per page. Minimum ' + interval + ' ms spacing, one outstanding. Nearest-rank pooled latency, other columns P50 across loads.',
+  '- 1440×1440, reduced motion, 80 initial rows. Dashboard MessageReceived with 364-day heatmap. Chat BubbleSent includes client scheduling and incremental HTTP fetch (' + apiDelay + ' ms mock API delay).',
+  '- Native WebSocket message listener → matching DOM text intersects viewport → next visible rAF. Includes browser instrumentation, excludes upstream delivery and physical presentation. No model or real service.',
+  '- CPU = sum of Chromium CDP process CPU deltas / load wall time (one core = 100%, exited processes excluded). After ' + settle + ' ms settling and renderer GC: summed /proc ' + mem.toUpperCase() + (mem === 'rss' ? ' (shared pages counted per process)' : '') + ' and CDP page V8 used heap.', '')
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n')

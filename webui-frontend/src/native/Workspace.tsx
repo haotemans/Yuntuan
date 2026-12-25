@@ -1,6 +1,8 @@
 import { computed, effect, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog } from 'nsh/base'
 import PlatformHub, { type Overview } from './PlatformHub'
+import Chat from './Chat'
+import Dashboard from './Dashboard'
 import Kb from './Kb'
 import { palette } from './palette'
 import { domainForRoute, resolveRoute, type Route } from './routes'
@@ -30,7 +32,9 @@ const Header = nativeComponent<{
   events: ['navigate', 'toggleMenu', 'toggleTheme', 'selectPreset', 'logout'],
 })
 
-function Page(props: { route: Route, url: string, dark: boolean, preset?: string, channels?: Overview }) {
+function Page(props: { route: Route, url: string, dark: boolean, preset?: string, collapsed: boolean, channels?: Overview }) {
+  if (props.route.view === 'Dashboard') return <Dashboard dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Chat') return <Chat dark={props.dark} preset={props.preset} />
   if (props.route.view === 'PlatformHub') return <PlatformHub initial={props.channels} dark={props.dark} preset={props.preset} />
   if (props.route.view === 'Kb') return <Kb dark={props.dark} preset={props.preset} />
   const Screen = nativeComponent<{ route: string }>('yuntuan.' + props.route.view, { props: ['route'] })
@@ -82,7 +86,7 @@ export default function Workspace(props: { state: AppState, route: Route }) {
             A new screen destroys the old view and its subscriptions. */}
         <Each of={[props.route]} key={route => route.name}>
           {route => (
-            <Page route={route()} channels={props.state.channels} dark={props.state.dark} preset={props.state.preset}
+            <Page route={route()} collapsed={props.state.collapsed} channels={props.state.channels} dark={props.state.dark} preset={props.state.preset}
               url={resolveRoute(props.state.url) === props.route ? props.state.url : props.route.path} />
           )}
         </Each>

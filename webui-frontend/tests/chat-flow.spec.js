@@ -95,7 +95,7 @@ test('default route opens the chat view and sends a message that reaches the bot
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   await expect(page).toHaveURL('/chat')
-  await expect(page.locator('.chat-session').filter({ hasText: '第一个会话' })).toBeVisible()
+  await expect(page.getByRole('region', { name: '历史会话' }).getByRole('button').filter({ hasText: '第一个会话' })).toBeVisible()
   await expect(page.locator('.chat-row.is-user .chat-text')).toHaveText('你好云团')
 
   await page.getByLabel('消息输入框').fill('帮我总结今天的群聊')
@@ -116,21 +116,45 @@ test('default route opens the chat view and sends a message that reaches the bot
   expect(state.reads.at(-1).chatId).toBe(CHAT_ID)
 })
 
+test('live updates preserve media, reconcile receipts and follow a full window', async ({ page }) => {
+  const state = await setup(page)
+  state.messages = Array.from({ length: 300 }, (_, i) => userMessage({ msg_id: i + 1, text: '消息 ' + (i + 1) }))
+  state.messages[299] = userMessage({
+    msg_id: 300, state: 'pending', media: [{ url: '/api/chat/media/1', mime: 'video/mp4' }],
+  })
+  await page.goto('/chat')
+  await expect(page.getByRole('article')).toHaveCount(300)
+  const video = await page.locator('video').elementHandle()
+  await page.getByLabel('消息输入框').fill('保留这条草稿')
+  state.messages[299].state = 'done'
+  state.messages.push(userMessage({ msg_id: 307, sender: 'bot', text: '窗口末尾的新回复' }))
+  for (let i = 0; i < 4; i++) {
+    state.socket.send(JSON.stringify({ kind: 'BubbleSent', payload: { chat_id: CHAT_ID, ok: true } }))
+  }
+  await expect(page.getByText('窗口末尾的新回复')).toBeInViewport()
+  await expect(page.getByText('消息 1', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('article')).toHaveCount(300)
+  await expect(page.getByText('思考中', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('消息输入框')).toHaveValue('保留这条草稿')
+  expect(await video.evaluate(node => node === document.querySelector('video'))).toBe(true)
+  expect(state.reads.at(-1).afterId).toBeGreaterThan(0)
+})
+
 test('a new session starts empty and can be searched', async ({ page }) => {
   const state = await setup(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/chat')
-  await expect(page.locator('.chat-session')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: '历史会话' }).getByRole('button')).toHaveCount(1)
 
   await page.getByRole('button', { name: '新建会话' }).first().click()
-  await expect(page.locator('.chat-session')).toHaveCount(2)
+  await expect(page.getByRole('region', { name: '历史会话' }).getByRole('button')).toHaveCount(2)
   await expect(page.getByRole('heading', { name: '今天想聊些什么？' })).toBeVisible()
   await expect(page.getByLabel('消息输入框')).toBeEnabled()
 
   await page.getByLabel('搜索会话').fill('不存在的会话')
   await expect(page.getByText('没有匹配的会话', { exact: true })).toBeVisible()
   await page.getByLabel('搜索会话').fill('')
-  await expect(page.locator('.chat-session')).toHaveCount(2)
+  await expect(page.getByRole('region', { name: '历史会话' }).getByRole('button')).toHaveCount(2)
   expect(state.created).toBe(1)
 })
 
@@ -146,11 +170,11 @@ test('the chat view fits a narrow screen with a collapsible session list', async
   await setup(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/chat')
-  await expect(page.locator('.chat-sessions')).toBeHidden()
+  await expect(page.getByLabel('会话列表', { exact: true })).toBeHidden()
   await page.getByRole('button', { name: '切换会话列表' }).click()
-  await expect(page.locator('.chat-sessions')).toBeVisible()
-  await page.locator('.chat-session').first().click()
-  await expect(page.locator('.chat-sessions')).toBeHidden()
+  await expect(page.getByLabel('会话列表', { exact: true })).toBeVisible()
+  await page.getByRole('region', { name: '历史会话' }).getByRole('button').first().click()
+  await expect(page.getByLabel('会话列表', { exact: true })).toBeHidden()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
@@ -160,7 +184,7 @@ test('chat workbench selects a session model and displays measured speed and con
   await page.goto('/chat')
   await expect(page.locator('.chat-panel')).toHaveCount(0)
   const footer = page.locator('.chat-composer-foot')
-  await expect(page.locator('.chat-head').getByRole('button',{name:'选择聊天模型'})).toHaveCount(0)
+  await expect(page.getByLabel('聊天操作', { exact: true }).getByRole('button',{name:'选择聊天模型'})).toHaveCount(0)
   await expect(footer.getByRole('button',{name:'选择聊天模型'})).toContainText('base')
   await expect(footer.getByLabel('查看生成统计')).toContainText('上下文 25%')
   await expect(page.getByText('Enter 发送 · Shift + Enter 换行',{exact:true})).toHaveCount(0)
@@ -276,12 +300,12 @@ test('focused chat uses one sidebar, a centered reading column and both themes',
   expect(Math.abs(reading.x + reading.width/2 - composer.x - composer.width/2)).toBeLessThan(2)
   await page.screenshot({path:'../data/artifacts/chat-focused-desktop.png'})
   await page.getByRole('button',{name:'切换主题'}).click()
-  await expect(page.locator('.chat-layout')).toHaveClass(/is-dark/)
+  await expect(page.getByRole('main', { name: '聊天工作台' })).toHaveCSS('background-color', 'rgb(17, 24, 39)')
   await page.screenshot({path:'../data/artifacts/chat-focused-dark.png'})
   await page.getByRole('button',{name:'收起会话列表'}).click()
-  await expect(page.locator('.chat-sessions')).toBeHidden()
+  await expect(page.getByLabel('会话列表', { exact: true })).toBeHidden()
   await page.getByRole('button',{name:'切换会话列表'}).click()
-  await expect(page.locator('.chat-sessions')).toBeVisible()
+  await expect(page.getByLabel('会话列表', { exact: true })).toBeVisible()
   state.calls = []
   await page.getByRole('button',{name:'新建会话',exact:true}).click()
   await expect(page.getByRole('heading',{name:'今天想聊些什么？'})).toBeVisible()
@@ -334,7 +358,7 @@ test('chat shares workspace themes and a single keyboard reachable page heading'
   await expect(page.getByRole('link',{name:'跳到主要内容'})).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading',{level:1,name:'云团',exact:true})).toBeFocused()
-  await expect(page.locator('.chat-layout')).toHaveCSS('background-color','rgb(17, 24, 39)')
+  await expect(page.getByRole('main', { name: '聊天工作台' })).toHaveCSS('background-color','rgb(17, 24, 39)')
   await page.emulateMedia({colorScheme:'light'})
-  await expect(page.locator('.chat-layout')).toHaveCSS('background-color','rgb(255, 255, 255)')
+  await expect(page.getByRole('main', { name: '聊天工作台' })).toHaveCSS('background-color','rgb(255, 255, 255)')
 })
