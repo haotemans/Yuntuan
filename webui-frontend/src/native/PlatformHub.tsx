@@ -13,7 +13,7 @@ type Channel = {
   nodes?: number
   edges?: number
 }
-type Overview = { channels: Channel[], error: string }
+export type Overview = { channels: Channel[], error: string }
 type Theme = { colors: PaletteTokens }
 
 function Fact(props: Theme & { label: string, value: string }) {
@@ -80,9 +80,9 @@ function ChannelCard(props: Theme & {
   )
 }
 
-export default function PlatformHub(props: { dark: boolean, preset?: string }) {
+export default function PlatformHub(props: { dark: boolean, preset?: string, initial?: Overview }) {
   const colors = computed(() => palette(props.dark, props.preset))
-  const data = signal<Overview | null>(null)
+  const data = signal<Overview | null>(props.initial || null)
   const busy = signal(false)
   const error = signal('')
   let disposed = false

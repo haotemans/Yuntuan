@@ -345,3 +345,30 @@ test('native channel cards stay readable on mobile and retry a partial failure w
   await page.getByRole('button',{name:'刷新',exact:true}).click()
   await expect.poll(() => reads).toBe(3)
 })
+
+test('returning to a channel shows the last snapshot only while fetching new counts', async ({page}) => {
+  await setup(page)
+  await page.addInitScript(() => localStorage.setItem('yt_admin_navigation','expanded'))
+  let reads = 0, release
+  const gate = new Promise(resolve => { release=resolve })
+  await page.route('**/api/platforms', route => route.fulfill({json:{platforms:[{id:'onebot',state:'online'}]}}))
+  await page.route('**/api/memories/platforms', async route => {
+    const people = ++reads === 1 ? 201 : 202
+    if (people === 202) await gate
+    return route.fulfill({json:{platforms:[{id:'onebot',people}]}})
+  })
+  await page.goto('/memories')
+  const card = page.getByRole('article',{name:'OneBot 11'})
+  await expect(card).toContainText('201')
+  await page.getByRole('link',{name:'知识库',exact:true}).click()
+  await expect(page.getByRole('heading',{level:1,name:'知识库'})).toBeVisible()
+  await page.goBack()
+  try {
+    await expect.poll(() => reads).toBe(2)
+    await expect(card).toContainText('201')
+    await expect(page.getByRole('button',{name:'刷新中…'})).toBeVisible()
+  } finally { release() }
+  await expect(card).toContainText('202')
+  await expect(card).not.toContainText('201')
+  expect(reads).toBe(2)
+})

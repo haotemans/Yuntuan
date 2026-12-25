@@ -58,13 +58,19 @@ function browserScreen(name, load) {
 function snapshot() {
   return {
     url: currentRoute.value.url, authenticated: isLoggedIn(),
+    channels: overview?.preview,
     connected: wsConnected.value, dark: ui.dark, preset: ui.preset, collapsed: ui.collapsed, mood: ui.mood,
   }
 }
 
 function sessionChanged() {
+  recent = undefined
   overview?.controller.abort()
   overview = undefined
+  connectSession()
+}
+
+function connectSession() {
   disconnectWs()
   if (!isLoggedIn()) return
   ensureWs()
@@ -73,15 +79,19 @@ function sessionChanged() {
 
 // Start both authenticated reads as soon as the browser knows the route.
 // Only the first NSH read consumes the pending snapshot. Refresh always reads anew.
-let overview
+let overview, recent
 function prepareOverview() {
   const { name } = currentRoute.value
+  if (!isLoggedIn()) recent = undefined
   if (overview?.name === name && isLoggedIn()) return
   overview?.controller.abort()
   overview = undefined
   if (!isLoggedIn() || (name !== 'memories' && name !== 'relations')) return
   const controller = new AbortController()
-  overview = { name, controller, initial: readChannels(controller.signal) }
+  // A short-lived preview is only for the first frame on return. Never use
+  // it to skip either API read. No account data is written to storage.
+  const preview = recent && performance.now() < recent.until ? recent.data : undefined
+  overview = { name, controller, preview, initial: readChannels(controller.signal) }
 }
 
 async function readChannels(signal) {
@@ -106,7 +116,12 @@ async function readChannels(signal) {
       nodes: counts?.nodes, edges: counts?.edges,
     }
   })
-  return { channels, error: errors.join('，') }
+  const data = { channels, error: errors.join('，') }
+  if (!signal.aborted) {
+    recent = data.error ? undefined : { data, until: performance.now() + 15000 }
+    if (overview?.controller.signal === signal) overview.preview = data
+  }
+  return data
 }
 
 async function call(name, args) {
@@ -145,6 +160,9 @@ async function call(name, args) {
   }
 }
 
+// Importing the host and starting the NSH player run in parallel.
+effect(prepareOverview)
+
 export function createHost(player) {
   registerNavigation(player)
   for (const [path, load] of Object.entries(pages)) {
@@ -167,8 +185,7 @@ export function createHost(player) {
       router.replace(location.pathname + location.search)
     }
   })
-  sessionChanged()
-  effect(prepareOverview)
+  connectSession()
   let initialized = false
   effect(() => {
     const state = snapshot()

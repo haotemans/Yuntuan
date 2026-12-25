@@ -8,6 +8,7 @@ export default defineConfig({
   // Keep the public createHost export and the host assets separate from NSH's.
   build: {
     outDir: 'dist',
+    manifest: true,
     assetsDir: 'panel',
     cssCodeSplit: false,
     rolldownOptions: {

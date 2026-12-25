@@ -1,6 +1,6 @@
 import { computed, effect, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog } from 'nsh/base'
-import PlatformHub from './PlatformHub'
+import PlatformHub, { type Overview } from './PlatformHub'
 import Kb from './Kb'
 import { palette } from './palette'
 import { domainForRoute, resolveRoute, type Route } from './routes'
@@ -8,6 +8,7 @@ import { domainForRoute, resolveRoute, type Route } from './routes'
 export type AppState = {
   url: string
   authenticated: boolean
+  channels?: Overview
   dark: boolean
   preset?: string
   collapsed: boolean
@@ -29,8 +30,8 @@ const Header = nativeComponent<{
   events: ['navigate', 'toggleMenu', 'toggleTheme', 'selectPreset', 'logout'],
 })
 
-function Page(props: { route: Route, url: string, dark: boolean, preset?: string }) {
-  if (props.route.view === 'PlatformHub') return <PlatformHub dark={props.dark} preset={props.preset} />
+function Page(props: { route: Route, url: string, dark: boolean, preset?: string, channels?: Overview }) {
+  if (props.route.view === 'PlatformHub') return <PlatformHub initial={props.channels} dark={props.dark} preset={props.preset} />
   if (props.route.view === 'Kb') return <Kb dark={props.dark} preset={props.preset} />
   const Screen = nativeComponent<{ route: string }>('yuntuan.' + props.route.view, { props: ['route'] })
   return <Screen route={props.url} style={{ flex: 1, minHeight: 0, minWidth: 0 }} />
@@ -81,7 +82,7 @@ export default function Workspace(props: { state: AppState, route: Route }) {
             A new screen destroys the old view and its subscriptions. */}
         <Each of={[props.route]} key={route => route.name}>
           {route => (
-            <Page route={route()} dark={props.state.dark} preset={props.state.preset}
+            <Page route={route()} channels={props.state.channels} dark={props.state.dark} preset={props.state.preset}
               url={resolveRoute(props.state.url) === props.route ? props.state.url : props.route.path} />
           )}
         </Each>

@@ -25,12 +25,18 @@ const mime = { '.html':'text/html; charset=utf-8', '.js':'application/javascript
 
 async function serve(root) {
   const assets = new Map()
+  let revision = 0
   const server = createServer((req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname
     if (fixtures[path]) {
       res.setHeader('Content-Type','application/json')
       res.setHeader('Cache-Control','no-store')
-      setTimeout(() => res.end(JSON.stringify(fixtures[path])), delay)
+      const response = structuredClone(fixtures[path])
+      if (path === '/api/memories/platforms') {
+        // An updated counter distinguishes a preview from both fresh responses.
+        response.platforms[1].memories = ++revision % 2 ? 307 : 308
+      }
+      setTimeout(() => res.end(JSON.stringify(response)), delay)
       return
     }
     const file = resolve(root, !extname(path) ? 'index.html' : '.' + path)
@@ -60,10 +66,12 @@ async function sample(url) {
     await page.addInitScript(() => {
       localStorage.setItem('yt_token','fixture')
       localStorage.setItem('yt_admin_navigation','expanded')
-      window.measureHub = () => new Promise(resolve => {
+      window.measureHub = (fresh = false) => new Promise((resolve, reject) => {
+        const deadline = performance.now() + 10000
         function frame() {
+          if (performance.now() > deadline) return reject(new Error('Channel counters did not arrive'))
           const text = document.body?.innerText || ''
-          if (text.includes('729153') && text.includes('307 / 9') && text.includes('218 / 5')) {
+          if (text.includes('729153') && (text.includes('308 / 9') || (!fresh && text.includes('307 / 9'))) && text.includes('218 / 5')) {
             requestAnimationFrame(() => resolve(performance.now()))
           } else requestAnimationFrame(frame)
         }
@@ -73,6 +81,7 @@ async function sample(url) {
     })
     await page.goto(url + '/memories', { waitUntil:'commit' })
     await page.waitForFunction(() => document.body?.innerText.includes('307 / 9'), null, { timeout:10000 })
+    await page.waitForLoadState('networkidle', {timeout:10000})
     const cold = await page.evaluate(async () => {
       const ms = await window.firstHub
       const assets = performance.getEntriesByType('resource').filter(entry =>
@@ -85,11 +94,10 @@ async function sample(url) {
     await page.evaluate(() => {
       const start = performance.now()
       history.back()
-      window.returnHub = window.measureHub().then(end => end - start)
+      window.returnHub = Promise.all([window.measureHub(), window.measureHub(true)]).then(times => times.map(end => end - start))
     })
-    await page.waitForFunction(() => document.body?.innerText.includes('307 / 9'), null, { timeout:10000 })
-    const warm = await page.evaluate(() => window.returnHub)
-    return { cold:cold.ms, warm, files:cold.files, bytes:cold.bytes }
+    const [warm, fresh] = await page.evaluate(() => window.returnHub)
+    return { cold:cold.ms, warm, fresh, files:cold.files, bytes:cold.bytes }
   } finally { await context.close() }
 }
 
@@ -105,14 +113,14 @@ try {
     }
   }
   const lines = []
-  for (const [field, quantile] of [['cold',.5],['cold',.9],['warm',.5],['warm',.9],['files',.5],['bytes',.5]]) {
+  for (const [field, quantile] of [['cold',.5],['cold',.9],['warm',.5],['warm',.9],['fresh',.5],['fresh',.9],['files',.5],['bytes',.5]]) {
     const [before, after] = variants.map(({samples}) => samples.map(s => s[field]).sort((a,b) => a-b)[Math.ceil(runs * quantile)-1])
     lines.push(field + ' p' + quantile*100 + ' ' + before.toFixed(1) + ' → ' + after.toFixed(1))
   }
   const report = 'Channels · ' + runs + ' pairs · ' + delay + 'ms/request · ' + lines.join(' | ')
   console.log('::notice title=Channel benchmark::' + report)
   if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Channel benchmark\n\n' + report + '\n\nCold and warm times in ms. Static resource counts and gzip bytes exclude HTML and API payloads. Mock API and local HTTP.\n')
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Channel benchmark\n\n' + report + '\n\nCold, warm (first visible) and fresh (updated after return) in ms. Static resource counts and gzip bytes exclude HTML and API payloads. Mock API and local HTTP.\n')
   }
 } finally {
   await browser.close()
