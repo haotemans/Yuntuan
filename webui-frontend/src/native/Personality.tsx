@@ -1,6 +1,6 @@
 import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
 import { Dialog } from 'nsh/base'
-import { nativeBridge, Panel, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette } from './palette'
 import { Action, Field } from './ProfileFields'
 
@@ -107,7 +107,7 @@ export function Personality(props: PageProps) {
   }
   perform(() => refresh())
   return (
-    <Panel page={props} bridge={nativeBridge} title="人设设置" subtitle={versions().length + ' 个版本'}
+    <Panel page={props} title="人设设置" subtitle={versions().length + ' 个版本'}
       actions={[{ label: '刷新', disabled: busy(), onPress: () => perform(() => refresh()) }]}>
       <View style={{ flexDirection: wide() ? 'row' : 'column', gap: 16 }}>
         <View style={{ width: wide() ? '49%' : '100%', gap: 16 }}>

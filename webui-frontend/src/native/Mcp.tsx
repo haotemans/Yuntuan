@@ -1,6 +1,6 @@
 import { cleanup, computed, host, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog, Input } from 'nsh/base'
-import { Panel, nativeBridge, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 
 type ServiceInfo = {
@@ -253,7 +253,7 @@ export function Mcp(props: PageProps) {
   })
   const locked = computed(() => busy() || !!error())
   return (
-    <Panel page={props} bridge={nativeBridge} title="MCP 服务" subtitle={summaries().length + ' 个服务'}
+    <Panel page={props} title="MCP 服务" subtitle={summaries().length + ' 个服务'}
       notice={message()} tone={ok() ? 'ok' : 'danger'} alert={error()}
       warning={dirty() ? 'MCP 配置存在未保存修改，点击右上角「保存配置」写入配置文件，重启服务后生效。' : ''}
       actions={[

@@ -1,6 +1,6 @@
 import { cleanup, computed, signal, Text, View, windowSize } from 'nsh'
 import { Dialog, Input } from 'nsh/base'
-import { Panel, nativeBridge, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { Action, Metrics, Toggle, request } from './OpsControls'
 
@@ -123,7 +123,7 @@ export function Backup(props: PageProps) {
   void refresh()
 
   return (
-    <Panel page={props} bridge={nativeBridge} title="数据备份" subtitle={archives().length + ' 个归档'}
+    <Panel page={props} title="数据备份" subtitle={archives().length + ' 个归档'}
       alert={failure() || configError() || listError()} notice={notice()} tone="ok"
       actions={[
         { label: '刷新', disabled: busy(), onPress: refresh },

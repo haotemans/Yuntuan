@@ -1,6 +1,6 @@
 import { cleanup, computed, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
 import { Dialog, Input } from 'nsh/base'
-import { nativeBridge, Panel, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette } from './palette'
 import { read, ReplayFilter, surface, type Theme } from './DataControls'
 import { Action } from './ProfileFields'
@@ -160,7 +160,7 @@ export function Meme(props: PageProps) {
     host.post('data.cancelMemes', { session })
   })
   return (
-    <Panel page={props} bridge={nativeBridge} title="表情图库" alert={error()}
+    <Panel page={props} title="表情图库" alert={error()}
       subtitle={'待审 ' + counts().pending + ' · 已入库 ' + counts().active}
       actions={[{ label: '刷新', onPress: load, disabled: locked() }]}
       tabLabel="审核状态" tabs={[

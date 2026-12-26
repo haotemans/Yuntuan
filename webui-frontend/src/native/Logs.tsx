@@ -1,6 +1,6 @@
 import { cleanup, computed, host, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Input } from 'nsh/base'
-import { nativeBridge, Panel, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { Action, Metrics, request } from './OpsControls'
 import { ReplayFilter } from './DataControls'
 import { palette } from './palette'
@@ -122,7 +122,7 @@ export function Logs(props: PageProps) {
     host.post('ops.logs.cancel', { session })
   })
   return (
-    <Panel page={props} bridge={nativeBridge} title="运行控制台" subtitle="日志与运行状态"
+    <Panel page={props} title="运行控制台" subtitle="日志与运行状态"
       notice={process() ? '每 10 秒更新' : date() ? '历史记录' : paused() ? '已暂停更新' : '每 2 秒更新'}
       tone={live() || process() ? 'ok' : 'muted'} warning={warning()} alert={error()}
       actions={[{ label: '刷新', disabled: loading(), onPress: refresh }]}

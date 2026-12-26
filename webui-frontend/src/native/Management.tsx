@@ -1,6 +1,6 @@
 import { cleanup, computed, host, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Dialog, Link, Popover } from 'nsh/base'
-import { nativeBridge, Panel, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { Action, Field } from './ProfileFields'
 
@@ -170,7 +170,7 @@ export function Management(props: PageProps) {
   const timer = setInterval(() => load(true), 5000)
   cleanup(() => { stopped = true; clearInterval(timer) })
   return (
-    <Panel page={props} bridge={nativeBridge} title="机器人管理" subtitle="身份授权、插件维护与应用重启"
+    <Panel page={props} title="机器人管理" subtitle="身份授权、插件维护与应用重启"
       alert={error()} notice={notice()} actions={[{ label: '刷新', disabled: loading() || locked(), onPress: () => load() }]}>
       <View style={{ flexDirection: wide() ? 'row' : 'column', gap: 16 }}>
         <View style={{ ...card(), width: wide() ? '49%' : '100%' }}>

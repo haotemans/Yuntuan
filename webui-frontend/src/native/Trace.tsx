@@ -1,6 +1,6 @@
 import { cleanup, computed, host, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Button, Input } from 'nsh/base'
-import { nativeBridge, Panel, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { Action, Badge, Label, read, ReplayFilter, surface, type Theme } from './DataControls'
 import { queueStates } from './data-options'
@@ -300,7 +300,7 @@ export function Trace(props: PageProps) {
   })
 
   return (
-    <Panel page={props} bridge={nativeBridge} title="决策追踪" subtitle={rows().length + ' 条记录'}
+    <Panel page={props} title="决策追踪" subtitle={rows().length + ' 条记录'}
       alert={[statusError(), view() === 'events' && eventsError()].filter(Boolean).join('\n')} warning={status()?.warning}
       actions={[{ label: '刷新', onPress: reset, disabled: loading() }]}
       tabLabel="追踪视图" tabs={[

@@ -1,6 +1,6 @@
 import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
 import { Button, Input, Link } from 'nsh/base'
-import { Panel, nativeBridge, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { Action, Toggle, request } from './OpsControls'
 
@@ -156,7 +156,7 @@ export function Plugins(props: PageProps) {
   const polling = setInterval(() => void load(true), 2500)
   cleanup(() => { disposed = true; clearInterval(polling); clearTimeout(timer) })
   return (
-    <Panel page={props} bridge={nativeBridge} title="插件" notice={notice()} tone="ok"
+    <Panel page={props} title="插件" notice={notice()} tone="ok"
       subtitle={loading() || loadError() ? '' : readyCount() + ' 个工具插件已加载 · ' + data().channels.length + ' 个接入通道'}>
       <View style={{ gap: 16 }}>
         <View role="group" accessibilityLabel="插件分类" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6,

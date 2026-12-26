@@ -45,7 +45,7 @@ test('daily Agent plan has bounded tools, queued state, dated failures and task 
   await row.getByRole('button',{name:'立即执行',exact:true}).click()
   await expect(row).toContainText('已触发，排队中')
   await expect(row.getByRole('button',{name:'立即执行',exact:true})).toBeDisabled()
-  await expect(row.getByRole('link',{name:'查看完整执行过程'})).toHaveAttribute('href','/tasks?task=scheduled-1')
+  await expect(row.getByRole('link',{name:'查看完整执行过程'})).toHaveJSProperty('href', new URL('/tasks?task=scheduled-1', page.url()).href)
   Object.assign(jobs[0],{phase:'failed',error:'命令执行超时'})
   await page.getByRole('button',{name:'刷新计划'}).click()
   await expect(row).toContainText('执行失败')

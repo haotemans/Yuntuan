@@ -1,6 +1,6 @@
 import { cleanup, computed, host, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Dialog, Link, NumberInput, Popover } from 'nsh/base'
-import { nativeBridge, Panel, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { Action, Field } from './ProfileFields'
 import { read, surface, type Theme } from './DataControls'
 import { palette } from './palette'
@@ -174,7 +174,7 @@ export function Schedules(props: PageProps) {
   cleanup(() => { stopped = true; generation++; clearInterval(poll) })
   load()
   return (
-    <Panel page={props} bridge={nativeBridge} title="定时任务" subtitle="北京时间" alert={error()} notice={notice()}
+    <Panel page={props} title="定时任务" subtitle="北京时间" alert={error()} notice={notice()}
       actions={[{ label: '刷新', disabled: loading() || busy(), onPress: () => load() }]}
       tabLabel="任务类别" tabs={[
         { label: '云团任务', selected: agent(), disabled: busy(), onPress: () => switchMode(true) },

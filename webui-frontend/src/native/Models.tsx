@@ -1,6 +1,6 @@
 import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog, Input, Select } from 'nsh/base'
-import { Panel, nativeBridge, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 
 type Item = { title: string, value: string }
@@ -352,7 +352,7 @@ export function Models(props: PageProps) {
   }
   refresh()
   return (
-    <Panel page={props} bridge={nativeBridge} title="模型服务"
+    <Panel page={props} title="模型服务"
       subtitle={loaded() ? draft().providers.length + ' 个服务商' : loading() ? '加载中…' : '配置未加载'}
       alert={failed() ? message() : ''} notice={[dirty() ? '有未保存更改' : '', loaded() ? message() : ''].filter(Boolean).join(' · ')}
       tone={!message() ? 'muted' : ok() ? 'ok' : 'danger'}

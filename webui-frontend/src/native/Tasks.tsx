@@ -1,6 +1,6 @@
 import { cleanup, computed, Scroll, signal, Text, View, windowSize, type JSX } from 'nsh'
 import { Button } from 'nsh/base'
-import { nativeBridge, Panel, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette } from './palette'
 import { Action, Badge, Label, read, ReplayFilter, surface, type Theme } from './DataControls'
 import { taskKinds, taskStates } from './data-options'
@@ -222,7 +222,7 @@ export function Tasks(props: PageProps) {
 
   load()
   return (
-    <Panel page={props} bridge={nativeBridge} title="任务回放" subtitle={list().total + ' 条执行记录'}
+    <Panel page={props} title="任务回放" subtitle={list().total + ' 条执行记录'}
       actions={[{ label: '刷新', onPress: () => load() }]}>
       <View style={{ gap: 16 }}>
         <View role="group" accessibilityLabel="执行记录筛选" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>

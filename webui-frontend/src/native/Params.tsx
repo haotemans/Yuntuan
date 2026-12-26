@@ -1,6 +1,6 @@
 import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
 import { Button, Input, NumberInput, Select } from 'nsh/base'
-import { Panel, nativeBridge, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { sections, validField, type Field, type Setting } from './runtime-fields'
 
@@ -183,7 +183,7 @@ export function Params(props: PageProps) {
   load()
 
   return (
-    <Panel page={props} bridge={nativeBridge} title="运行参数" alert={loadError()} warning={restart()}
+    <Panel page={props} title="运行参数" alert={loadError()} warning={restart()}
       notice={notice()} tone={ok() ? 'ok' : 'danger'}
       actions={loadError() ? [{ label: '重新加载', onPress: load }] :
         [{ label: '保存运行参数', primary: true, disabled: loading() || saving(), onPress: save }]}>

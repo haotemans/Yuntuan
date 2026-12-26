@@ -1,13 +1,12 @@
-import { Fragment, ref, screen, toChildArray, uniqueId } from '../screen'
+import { Fragment, screen, toChildArray, uniqueId } from '../screen'
 import { classes } from './shared'
 
 export function NTab(props) { return props.children }
-export function NTabPane(props) { return props.children }
 
 function tabItems(children) {
   return toChildArray(children).flatMap(node => {
     if (node.type === Fragment) return tabItems(node.props.children)
-    return node.type === NTab || node.type === NTabPane ? [node] : []
+    return node.type === NTab ? [node] : []
   })
 }
 
@@ -37,16 +36,11 @@ export const NTabs = screen(function NTabs(props) {
           {tabs.map((tab, i) => (
             <button key={tab.props.name} type="button" role="tab" disabled={props.disabled}
               id={id + '-' + tab.props.name} tabIndex={!current || tab === current ? 0 : -1} aria-selected={tab === current}
-              aria-controls={tab.type === NTabPane && tab === current ? id : undefined}
               onKeyDown={event => navigate(event, i)} onClick={() => select(tab)}>
               {tab.props.tab ?? tab.props.children}
             </button>
           ))}
         </div>
-        {current?.type === NTabPane &&
-          <div role="tabpanel" id={id} aria-labelledby={id + '-' + current.props.name} key={current.props.name}>
-            {current.props.children}
-          </div>}
       </div>
     )
   }
@@ -70,46 +64,6 @@ export function NPagination(props) {
   )
 }
 
-export const NDataTable = screen(function NDataTable(props) {
-  const requested = ref(1)
-  return () => {
-    const { columns, data, pagination } = props
-    const size = pagination?.pageSize || data.length || 1
-    const page = Math.min(requested.value, Math.max(1, Math.ceil(data.length / size)))
-    return (
-      <>
-        <div class="n-table-scroll">
-          <table class="n-data-table">
-            <thead>
-              <tr>{columns.map(column => <th key={column.key} style={{ width: column.width }}>{column.title}</th>)}</tr>
-            </thead>
-            <tbody>
-              {data.slice((page - 1) * size, page * size).map(row =>
-                <tr key={row.name}>{columns.map(column =>
-                  <td key={column.key}>{column.render ? column.render(row) : row[column.key]}</td>)}</tr>)}
-            </tbody>
-          </table>
-        </div>
-        {size < data.length && <NPagination itemCount={data.length} pageSize={size} page={page} onUpdatePage={next => { requested.value = next }} />}
-      </>
-    )
-  }
-})
-
-export function NTimeline({ children }) {
-  return <ol class="n-timeline">{children}</ol>
-}
-
-export function NTimelineItem({ time, title, content }) {
-  return (
-    <li class="n-timeline-item">
-      <strong>{title}</strong>
-      <div class="n-timeline-item-content__content">{content}</div>
-      <time>{time}</time>
-    </li>
-  )
-}
-
 export function NCollapse(props) {
   return <div class={classes('n-collapse', props)}>{props.children}</div>
 }
@@ -117,8 +71,4 @@ export function NCollapse(props) {
 export function NCollapseItem(props) {
   const { title, children } = props
   return <details class="n-collapse-item"><summary>{title}</summary>{children}</details>
-}
-
-export function NCollapseTransition({ show, children }) {
-  return show ? <div class="n-collapse-transition">{children}</div> : null
 }

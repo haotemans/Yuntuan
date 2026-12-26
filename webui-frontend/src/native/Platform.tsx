@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, host, signal, Text, View, windowSize } from 'nsh'
 import { Button } from 'nsh/base'
-import { nativeBridge, Panel, type PageProps } from './Panel'
+import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { Action, Field } from './ProfileFields'
 
@@ -165,7 +165,7 @@ export function Platform(props: PageProps) {
   const interval = setInterval(() => { if (!busy()) poll(false) }, 5000)
   cleanup(() => { stopped = true; clearInterval(interval); if (timer != null) clearTimeout(timer) })
   return (
-    <Panel page={props} bridge={nativeBridge} title="平台接入" alert={error()} warning={warning()}
+    <Panel page={props} title="平台接入" alert={error()} warning={warning()}
       actions={[{ label: '刷新', disabled: busy(), onPress: refresh }]}>
       <View role="group" accessibilityLabel="接入平台配置" style={{ flexDirection: wide() ? 'row' : 'column', gap: 16 }}>
         <Each of={channels} key={item => item.id}>
