@@ -1,56 +1,8 @@
 // Per-instance state and cleanup for Native Shell's browser components.
-import { signal, computed as derive, effect, batch, untracked } from '@preact/signals'
-import { useMemo, useLayoutEffect } from 'preact/hooks'
+import { signal, computed as derive, effect, batch, untracked } from '@preact/signals-core'
 
-const proxies = new WeakMap()
-
-// Track mutations of JSON models (including in-place edits of nested forms).
-// Native DOM references, files and request controllers must retain their identity.
-export function reactive(value) {
-  if (!value || typeof value !== 'object') return value
-  if (proxies.has(value)) return proxies.get(value)
-  const version = signal(0)
-  const notify = () => { version.value = version.peek() + 1 }
-  let proxy
-  if (value instanceof Set) {
-    proxy = new Proxy(value, {
-      get(set, key) {
-        version.value
-        if (['add', 'delete', 'clear'].includes(key)) return (...args) => {
-          const before = set.size
-          const result = set[key](...args)
-          if (set.size !== before) notify()
-          return result === set ? proxy : result
-        }
-        const item = set[key]
-        return typeof item === 'function' ? item.bind(set) : item
-      },
-    })
-  } else {
-    if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype) return value
-    proxy = new Proxy(value, {
-      get(target, key) {
-        version.value
-        return reactive(target[key])
-      },
-      ownKeys(target) { version.value; return Reflect.ownKeys(target) },
-      set(target, key, item) {
-        if (!Object.is(target[key], item)) {
-          target[key] = item
-          notify()
-        }
-        return true
-      },
-      deleteProperty(target, key) {
-        if (Object.hasOwn(target, key)) { delete target[key]; notify() }
-        return true
-      },
-    })
-  }
-  proxies.set(value, proxy)
-  proxies.set(proxy, proxy)
-  return proxy
-}
+import { reactive } from './model'
+export { reactive }
 
 /** @template T @param {T} initial @returns {{value:T}} */
 export function ref(initial) {
@@ -93,37 +45,223 @@ export function watch(source, fn, options = {}) {
   onUnmounted(() => { stop(); cleanup?.() })
 }
 
-export function screen(setup, defaults = {}) {
-  function BrowserView(input) {
-    const state = useMemo(() => {
-      const props = reactive({ ...defaults, ...input })
-      const lifecycle = { mount: [], dispose: [], props }
-      const outer = scope
-      scope = lifecycle
-      try {
-        const emit = (name, ...args) => props['on' + name[0].toUpperCase() + name.slice(1)]?.(...args)
-        lifecycle.draw = untracked(() => setup(props, emit))
-      } finally {
-        scope = outer
-      }
-      return lifecycle
-    }, [])
-    useLayoutEffect(() => {
-      batch(() => {
-        for (const key of Object.keys(state.props)) {
-          if (!(key in input) && !(key in defaults)) delete state.props[key]
-        }
-        Object.assign(state.props, { ...defaults, ...input })
-      })
-    }, [input])
-    useLayoutEffect(() => {
-      state.mount.forEach(fn => fn())
-      return () => state.dispose.forEach(fn => fn())
-    }, [])
-    return state.draw()
+// Each custom NSH editor owns its element subtree, effects and event handlers.
+// JSX describes the HTML controls for the current pass. Keep live DOM nodes,
+// rather than storing a second copy of the previous JSX tree.
+export function Fragment(props) { return props.children }
+let nextId = 0
+export const uniqueId = () => 'yt-field-' + ++nextId
+export const toChildArray = value => (Array.isArray(value) ? value.flat(Infinity) : [value])
+  .filter(child => child != null && typeof child !== 'boolean')
+
+class Template {
+  constructor(type, props, key) {
+    this.type = type
+    this.props = props
+    this.key = key
   }
-  BrowserView.displayName = setup.name
-  return BrowserView
+}
+
+export function jsx(type, props, key) {
+  return new Template(type, props, key ?? props.key)
+}
+export { h as createElement, jsx as jsxs, jsx as jsxDEV }
+export function h(type, attrs, ...children) {
+  const props = { ...attrs }
+  if (children.length) props.children = children.length === 1 ? children[0] : children
+  return jsx(type, props)
+}
+
+export function screen(setup, defaults = {}) {
+  return Object.assign(props => jsx(setup, props), { setup, defaults })
+}
+
+let contexts
+export function createContext(fallback) {
+  const Provider = screen(props => {
+    const value = derive(() => props.value)
+    contexts = new Map(contexts).set(Provider, value)
+    return () => props.children
+  })
+  return { Provider, fallback }
+}
+export function useContext(context) {
+  const value = contexts?.get(context.Provider)
+  return value ? value.value : context.fallback
+}
+
+const svgNS = 'http://www.w3.org/2000/svg'
+const unitless = /^(?:opacity|zIndex|lineHeight|fontWeight|order|flex|flexGrow|flexShrink|gridColumn|gridRow|aspectRatio|strokeWidth|scale)$/
+function style(node, value, previous) {
+  if (!value || typeof value === 'string') {
+    node.style.cssText = value || ''
+    return
+  }
+  if (typeof previous === 'string') node.style.cssText = ''
+  else for (const key in previous) {
+    if (!(key in value)) {
+      if (key.includes('-')) node.style.removeProperty(key)
+      else node.style[key] = ''
+    }
+  }
+  for (const [key, v] of Object.entries(value)) {
+    if (previous?.[key] === v) continue
+    if (key.includes('-')) node.style.setProperty(key, v ?? '')
+    else node.style[key] = typeof v === 'number' && v && !unitless.test(key) ? v + 'px' : v ?? ''
+  }
+}
+
+function attribute(node, key, value, previous) {
+  if (key === 'children' || key === 'key' || key === 'ref') return
+  if (key === 'value' || key === 'checked' || key === 'indeterminate') {
+    const next = key === 'value' ? String(value ?? '') : !!value
+    if (node[key] !== next) node[key] = next
+    return
+  }
+  if (value === previous) return
+  if (key === 'style') return style(node, value, previous)
+  if (/^on[A-Z]/.test(key)) {
+    const event = key.slice(2).toLowerCase()
+    if (previous) node.removeEventListener(event, previous)
+    if (value) node.addEventListener(event, value)
+    return
+  }
+  if (key === 'className') key = 'class'
+  if (key === 'htmlFor') key = 'for'
+  if (value == null || (value === false && !key.startsWith('aria-') && !key.startsWith('data-'))) node.removeAttribute(key)
+  else node.setAttribute(key, String(value))
+}
+
+function updateElement(part, props) {
+  const { node, attrs } = part
+  for (const key in attrs) {
+    if (!(key in props)) attribute(node, key, undefined, attrs[key])
+  }
+  for (const key in props) attribute(node, key, props[key], attrs[key])
+  if (props.ref && props.ref !== attrs.ref) untracked(() => props.ref(node))
+  const { children, ...next } = props
+  part.attrs = next
+  if (children != null || part.children.length) reconcile(part, children)
+}
+
+// A component may produce several adjacent elements. Its end marker gives
+// asynchronous updates a stable insertion point without a layout wrapper.
+function first(part) {
+  return part.container && part.children.length ? first(part.children[0]) : part.node
+}
+function release(part) {
+  part.stop?.()
+  if (part.dispose) for (const fn of part.dispose) fn()
+  if (part.children) for (const child of part.children) release(child)
+  part.attrs?.ref?.(null)
+  part.node.remove()
+}
+
+function mountControl(part, input) {
+  const { type } = part
+  const outer = scope
+  const inherited = contexts
+  const props = reactive({ ...type.defaults, ...input })
+  scope = part
+  part.mount = []
+  part.dispose = []
+  part.props = props
+  try {
+    const emit = (name, ...args) => props['on' + name[0].toUpperCase() + name.slice(1)]?.(...args)
+    const draw = untracked(() => type.setup(props, emit))
+    const local = contexts
+    part.stop = effect(() => {
+      const before = contexts
+      contexts = local
+      try { reconcile(part, draw()) }
+      finally { contexts = before }
+    })
+    untracked(() => { for (const fn of part.mount) fn() })
+    part.mount = undefined
+  } finally {
+    scope = outer
+    contexts = inherited
+  }
+}
+
+function updatePart(part, child) {
+  if (!(child instanceof Template)) {
+    if (part.node.data !== String(child)) part.node.data = String(child)
+    return
+  }
+  const { type, props } = child
+  if (typeof type === 'string') updateElement(part, props)
+  else if (type === Fragment) reconcile(part, props.children)
+  else if (!type.setup) reconcile(part, type(props))
+  else if (!part.props) mountControl(part, props)
+  else untracked(() => batch(() => {
+    for (const key of Object.keys(part.props)) {
+      if (!(key in props) && !(key in type.defaults)) delete part.props[key]
+    }
+    Object.assign(part.props, { ...type.defaults, ...props })
+  }))
+}
+
+function reconcile(parent, output) {
+  const container = parent.container || parent.node
+  const end = parent.container ? parent.node : null
+  const old = parent.children
+  let keyed
+  for (const part of old) {
+    if (part.key != null) (keyed ??= new Map()).set(part.key, part)
+  }
+  let cursor = old.length ? first(old[0]) : end
+  const next = []
+  // A conditional label or validation message must not replace the input
+  // that follows it. Count empty JSX slots without creating placeholder nodes.
+  const items = Array.isArray(output) ? output.flat(Infinity) : [output]
+  let index = 0
+  for (let slot = 0; slot < items.length; slot++) {
+    const child = items[slot]
+    if (child == null || typeof child === 'boolean') continue
+    const { type, key } = child instanceof Template ? child : { type: null }
+    while (index < old.length && (old[index].key != null || old[index].slot < slot)) index++
+    let part = key == null ? old[index] : keyed?.get(key)
+    if (!part || part.type !== type || part.key !== key || (key == null && part.slot !== slot) || part.reused) {
+      const group = type && typeof type !== 'string'
+      const node = !type ? document.createTextNode('') : group ? document.createComment('') :
+        type === 'svg' || container.namespaceURI === svgNS
+          ? document.createElementNS(svgNS, type) : document.createElement(type)
+      part = { node, key, type, slot }
+      if (group) part.container = container
+      if (type) part.children = []
+      if (typeof type === 'string') part.attrs = {}
+      container.insertBefore(node, cursor)
+    } else {
+      part.reused = true
+      let start = first(part)
+      if (start === cursor) cursor = part.node.nextSibling
+      else {
+        while (start !== part.node) {
+          const after = start.nextSibling
+          container.insertBefore(start, cursor)
+          start = after
+        }
+        container.insertBefore(part.node, cursor)
+      }
+    }
+    updatePart(part, child)
+    next.push(part)
+  }
+  for (const part of old) {
+    if (part.reused) part.reused = false
+    else untracked(() => release(part))
+  }
+  parent.children = next
+}
+
+export function mountEditor(element, Editor, props) {
+  const root = { node: element, children: [] }
+  const stop = effect(() => reconcile(root, jsx(Editor, props)))
+  return () => {
+    stop()
+    for (const part of root.children) release(part)
+  }
 }
 
 export function classes(...items) {

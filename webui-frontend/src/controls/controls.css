@@ -240,10 +240,7 @@
   color: var(--yt-ink-1);
   z-index: 11000;
 }
-.n-tooltip { padding: 5px 10px; font-size: 13px; color: var(--yt-surface); background: var(--yt-ink-1); pointer-events: none; }
-.n-popover { padding: 14px 16px; max-width: min(380px, calc(100vw - 16px)); }
-.n-confirm-actions { margin-top: 14px; display: flex; justify-content: flex-end; gap: 10px; }
-.n-confirm-body { overflow-wrap: anywhere; }
+.n-floating[popover]:not(:popover-open) { display: none; }
 dialog:is(.n-modal,.n-drawer,.n-preview) {
   padding: 0;
   border: 0;

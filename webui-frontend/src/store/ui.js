@@ -1,6 +1,6 @@
-import { effect } from '@preact/signals'
+import { effect } from '@preact/signals-core'
 import { THEME_PRESETS } from '../native/palette'
-import { reactive } from '../screen'
+import { reactive } from '../model'
 
 const system = matchMedia('(prefers-color-scheme: dark)')
 const VALID_PRESETS = new Set(THEME_PRESETS.map(theme => theme.id))

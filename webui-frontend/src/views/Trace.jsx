@@ -6,15 +6,14 @@ import { kindColor, kindLabel, actionColor, eventSummary, fmtAgo, fmtTs } from '
 import JsonView from '../components/JsonView'
 import EmptyState from '../components/EmptyState'
 import { mergeEventRows, messageEventKey } from '../event-feed'
-import { Fragment } from 'preact'
+import { Fragment, classes, onMounted, onUnmounted, ref, screen } from '../screen'
 import { NAlert, NButton, NCard, NInput, NSelect, NSpace, NTag } from '../controls'
-import { classes, onMounted, onUnmounted, ref, screen } from '../screen'
 import './Trace.css'
 
 export default screen(function Trace(props) {
-  /** @type {import('@preact/signals').Signal<any[]>} */
+  /** @type {import('@preact/signals-core').Signal<any[]>} */
   const items = ref([])
-  /** @type {import('@preact/signals').Signal<any>} */
+  /** @type {import('@preact/signals-core').Signal<any>} */
   const sel = ref(null)
   const kind = ref(null)
   const chat = ref('')
@@ -25,7 +24,7 @@ export default screen(function Trace(props) {
   const eventsError = ref('')
   const view = ref('events')
   const queueState = ref(null)
-  /** @type {import('@preact/signals').Signal<any>} */
+  /** @type {import('@preact/signals-core').Signal<any>} */
   const status = ref(null)
   const now = ref(Math.floor(Date.now() / 1000))
   const stateOptions = metrics.map(m => ({ value: m.key, label: m.label }))

@@ -80,7 +80,7 @@
         "crates/adapter-webchat/src/lib.rs",
         "crates/webui/src/chat_api.rs",
         "webui-frontend/src/native/Chat.tsx",
-        "webui-frontend/src/native/chat-controls.jsx"
+        "webui-frontend/src/native/ChatComposer.tsx"
       ],
       "tests": [
         "crates/adapter-webchat/src/lib.rs",
@@ -353,7 +353,7 @@
         "webui-frontend/App.tsx",
         "webui-frontend/src/host.jsx",
         "webui-frontend/src/native/Workspace.tsx",
-        "webui-frontend/src/native/navigation-host.jsx",
+        "webui-frontend/src/native/Navigation.tsx",
         "webui-frontend/src/native/Panel.tsx",
         "webui-frontend/src/native/DataPages.tsx",
         "webui-frontend/src/native/OpsPages.tsx",

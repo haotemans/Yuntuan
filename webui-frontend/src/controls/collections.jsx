@@ -1,5 +1,4 @@
-import { Fragment, toChildArray } from 'preact'
-import { useId, useState } from 'preact/hooks'
+import { Fragment, ref, screen, toChildArray, uniqueId } from '../screen'
 import { classes } from './shared'
 
 export function NTab(props) { return props.children }
@@ -12,44 +11,46 @@ function tabItems(children) {
   })
 }
 
-export function NTabs(props) {
-  const tabs = tabItems(props.children)
-  const id = useId()
-  const current = tabs.find(tab => tab.props.name === props.value)
-  function select(tab) {
-    if (!props.disabled && current !== tab) props.onUpdateValue?.(tab.props.name)
-  }
-  function navigate(event, index) {
-    const next = {
-      ArrowLeft: (index + tabs.length - 1) % tabs.length,
-      ArrowRight: (index + 1) % tabs.length,
-      Home: 0,
-      End: tabs.length - 1,
-    }[event.key]
-    if (next == null) return
-    event.preventDefault()
-    event.currentTarget.parentElement.children[next].focus()
-    select(tabs[next])
-  }
-  return (
-    <div class={classes('n-tabs', props)} data-size={props.size}>
-      <div class="n-tabs-nav" role="tablist" aria-label={props['aria-label']}>
-        {tabs.map((tab, i) => (
-          <button key={tab.props.name} type="button" role="tab" disabled={props.disabled}
-            id={id + '-' + tab.props.name} tabIndex={!current || tab === current ? 0 : -1} aria-selected={tab === current}
-            aria-controls={tab.type === NTabPane && tab === current ? id : undefined}
-            onKeyDown={event => navigate(event, i)} onClick={() => select(tab)}>
-            {tab.props.tab ?? tab.props.children}
-          </button>
-        ))}
+export const NTabs = screen(function NTabs(props) {
+  const id = uniqueId()
+  return () => {
+    const tabs = tabItems(props.children)
+    const current = tabs.find(tab => tab.props.name === props.value)
+    function select(tab) {
+      if (!props.disabled && current !== tab) props.onUpdateValue?.(tab.props.name)
+    }
+    function navigate(event, index) {
+      const next = {
+        ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        ArrowRight: (index + 1) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1,
+      }[event.key]
+      if (next == null) return
+      event.preventDefault()
+      event.currentTarget.parentElement.children[next].focus()
+      select(tabs[next])
+    }
+    return (
+      <div class={classes('n-tabs', props)} data-size={props.size}>
+        <div class="n-tabs-nav" role="tablist" aria-label={props['aria-label']}>
+          {tabs.map((tab, i) => (
+            <button key={tab.props.name} type="button" role="tab" disabled={props.disabled}
+              id={id + '-' + tab.props.name} tabIndex={!current || tab === current ? 0 : -1} aria-selected={tab === current}
+              aria-controls={tab.type === NTabPane && tab === current ? id : undefined}
+              onKeyDown={event => navigate(event, i)} onClick={() => select(tab)}>
+              {tab.props.tab ?? tab.props.children}
+            </button>
+          ))}
+        </div>
+        {current?.type === NTabPane &&
+          <div role="tabpanel" id={id} aria-labelledby={id + '-' + current.props.name} key={current.props.name}>
+            {current.props.children}
+          </div>}
       </div>
-      {current?.type === NTabPane &&
-        <div role="tabpanel" id={id} aria-labelledby={id + '-' + current.props.name} key={current.props.name}>
-          {current.props.children}
-        </div>}
-    </div>
-  )
-}
+    )
+  }
+})
 
 export function NPagination(props) {
   const { page, pageSize, itemCount, disabled, onUpdatePage, pageSlot = 7 } = props
@@ -69,28 +70,31 @@ export function NPagination(props) {
   )
 }
 
-export function NDataTable({ columns, data, pagination }) {
-  const [requested, setPage] = useState(1)
-  const size = pagination?.pageSize || data.length || 1
-  const page = Math.min(requested, Math.max(1, Math.ceil(data.length / size)))
-  return (
-    <>
-      <div class="n-table-scroll">
-        <table class="n-data-table">
-          <thead>
-            <tr>{columns.map(column => <th key={column.key} style={{ width: column.width }}>{column.title}</th>)}</tr>
-          </thead>
-          <tbody>
-            {data.slice((page - 1) * size, page * size).map(row =>
-              <tr key={row.name}>{columns.map(column =>
-                <td key={column.key}>{column.render ? column.render(row) : row[column.key]}</td>)}</tr>)}
-          </tbody>
-        </table>
-      </div>
-      {size < data.length && <NPagination itemCount={data.length} pageSize={size} page={page} onUpdatePage={setPage} />}
-    </>
-  )
-}
+export const NDataTable = screen(function NDataTable(props) {
+  const requested = ref(1)
+  return () => {
+    const { columns, data, pagination } = props
+    const size = pagination?.pageSize || data.length || 1
+    const page = Math.min(requested.value, Math.max(1, Math.ceil(data.length / size)))
+    return (
+      <>
+        <div class="n-table-scroll">
+          <table class="n-data-table">
+            <thead>
+              <tr>{columns.map(column => <th key={column.key} style={{ width: column.width }}>{column.title}</th>)}</tr>
+            </thead>
+            <tbody>
+              {data.slice((page - 1) * size, page * size).map(row =>
+                <tr key={row.name}>{columns.map(column =>
+                  <td key={column.key}>{column.render ? column.render(row) : row[column.key]}</td>)}</tr>)}
+            </tbody>
+          </table>
+        </div>
+        {size < data.length && <NPagination itemCount={data.length} pageSize={size} page={page} onUpdatePage={next => { requested.value = next }} />}
+      </>
+    )
+  }
+})
 
 export function NTimeline({ children }) {
   return <ol class="n-timeline">{children}</ol>

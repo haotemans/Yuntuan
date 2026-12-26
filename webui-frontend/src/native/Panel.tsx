@@ -1,9 +1,11 @@
 import { computed, nativeComponent, Scroll, signal, Text, View, windowSize, type JSX, type NativeComponentRef } from 'nsh'
-import { Button } from 'nsh/base'
+import { Button, Dialog } from 'nsh/base'
 import { palette, type PaletteTokens } from './palette'
 
 export type PageProps = { view: string, url: string, dark: boolean, preset?: string, collapsed: boolean }
+type Confirmation = { id: number, message: string, accept: string, cancel: string }
 type Bridge = {
+  answer: (id: number, confirmed: boolean) => void
   attach: (node: NativeComponentRef | undefined) => void
   receive: (data: object) => void
   mounted: (event: { ready: boolean }) => void
@@ -17,6 +19,7 @@ export function usePanel<T extends object>(initial: T) {
   const ready = signal(false)
   let editor: NativeComponentRef | undefined
   const bridge: Bridge = {
+    answer: (id, confirmed) => editor?.command('answer', { id, confirmed }),
     attach: node => { editor = node },
     receive: data => state.set({ ...initial, ...data }),
     mounted: event => ready.set(event.ready),
@@ -80,8 +83,15 @@ export function Panel(props: PanelProps) {
   const colors = computed(() => palette(props.page.dark, props.page.preset))
   const compact = computed(() => windowSize().width < 900)
   const padding = computed(() => compact() ? 16 : Math.max(20, Math.min(40, windowSize().width * .025)))
-  const Editor = nativeComponent<{ route: string }, { snapshot: object, mounted: { ready: boolean } }>(
-    'yuntuan.' + props.page.view + 'Editor', { props: ['route'], events: ['snapshot', 'mounted'] })
+  const confirmation = signal<Confirmation | undefined>(undefined)
+  function answer(confirmed: boolean) {
+    const request = confirmation()
+    if (!request) return
+    confirmation.set(undefined)
+    props.bridge.answer(request.id, confirmed)
+  }
+  const Editor = nativeComponent<{ route: string }, { snapshot: object, confirm: Confirmation, mounted: { ready: boolean } }>(
+    'yuntuan.' + props.page.view + 'Editor', { props: ['route'], events: ['snapshot', 'mounted', 'confirm'] })
   return (
     <Scroll style={{ flex: 1, minWidth: 0, backgroundColor: colors().background }}>
       <View web={{ element: 'main' }} style={{ paddingHorizontal: padding(), paddingVertical: compact() ? 20 : padding(),
@@ -157,10 +167,32 @@ export function Panel(props: PanelProps) {
             <Segments panel={props} colors={colors()} />
           </If>
           <Editor ref={node => props.bridge.attach(node)} route={props.page.url}
+            onConfirm={event => confirmation.set(event)}
             onSnapshot={data => props.bridge.receive(data)} onMounted={event => props.bridge.mounted(event)}
             style={{ width: '100%', minHeight: 1 }} />
         </View>
       </View>
+      <If when={confirmation()}>
+        {request => (
+          <Dialog open={!!confirmation()} accessibilityLabel="操作确认"
+            onOpenChange={event => { if (!event.open) answer(false) }}
+            backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.34)' }}
+            style={{ width: Math.min(380, windowSize().width - 24), gap: 16, padding: 18,
+              borderRadius: 14, backgroundColor: colors().surface }}>
+            <Text style={{ fontSize: 15, color: colors().text }}>{request().message}</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+              <Button accessibilityLabel={request().cancel} onPress={() => answer(false)}
+                style={{ paddingHorizontal: 14, paddingVertical: 9 }}>
+                <Text style={{ fontSize: 14, color: colors().secondary }}>{request().cancel}</Text>
+              </Button>
+              <Button accessibilityLabel={request().accept} onPress={() => answer(true)}
+                style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 8, backgroundColor: colors().primary }}>
+                <Text style={{ fontSize: 14, color: '#ffffff' }}>{request().accept}</Text>
+              </Button>
+            </View>
+          </Dialog>
+        )}
+      </If>
     </Scroll>
   )
 }

@@ -43,13 +43,13 @@ GitHub Actions 的聊天浏览器回归保存 `chat-ui-screenshots` 产物供桌
 
 聊天是前端默认落地页，采用专注对话的独立外壳：单一会话侧栏包含新建、搜索、历史和管理控制台入口；桌面可收起，手机以带遮罩的侧栏显示，支持 Escape、焦点回到触发按钮及 Tab 焦点约束。聊天页不叠加管理导航和全局状态顶栏，其他管理页保留原导航。路由默认重定向到 `/chat`，仪表盘保留在 `/dashboard`。
 
-顶部模型名称打开当前会话的 Chat 模型与上下文窗口设置，保存成功后关闭；未应用的更改在输入框旁提示并暂缓发送，切换会话清理设置草稿。Router / Chat / Agent 编排、调用统计、追踪与记忆入口统一收进“会话信息”抽屉。抽屉复用组件的遮罩、Escape 和焦点恢复行为。
+点击输入区的模型名称打开当前会话的 Chat 模型与上下文窗口设置，保存成功后关闭。未应用的更改在输入框旁提示并暂缓发送。切换会话时按会话临时保存输入和模型草稿，离开聊天页后清除。Router / Chat / Agent 编排、调用统计、追踪与记忆入口统一收进“会话信息”抽屉。抽屉复用组件的遮罩、Escape 和焦点恢复行为。
 
 消息正文与输入框共享居中的最大768px内容宽度；用户消息为浅中性色气泡，机器人回复无外框。底部圆角输入框随文字增长（最大200px），保留 Enter 发送、Shift+Enter 换行和输入法组合输入保护；空会话将欢迎语和输入框居中。生成后输入框下方显示简短 `t/s` 与已知窗口占用，点击可查看完整统计。支持浅色/深色、移动端动态视口和安全区。实现见 [Chat.tsx](../../../webui-frontend/src/native/Chat.tsx) 与 [App.tsx](../../../webui-frontend/App.tsx)。
 
 NSH 管理会话列表、搜索、顶栏、移动抽屉和错误提示。[会话宿主](../../../webui-frontend/src/native/chat-session.js) 在当前会话收到第一条事件时立即请求增量，短时间内的后续事件合并补读。回读最近 50 条及未完成消息，按实际消息编号处理跨会话的编号空隙。切换会话取消旧请求，离开页面后释放订阅、定时器和本页草稿。
 
-[消息流控件](../../../webui-frontend/src/native/chat-stream.js) 仅保留最近 300 条，按消息编号复用 DOM。回执变化时保留未改变的媒体节点，滚动跟随最新编号。输入、模型选择和统计面板使用 Preact 浏览器控件。聊天正文和媒体凭据保留在浏览器宿主内。
+[消息流控件](../../../webui-frontend/src/native/chat-stream.js) 仅保留最近 300 条，按消息编号复用 DOM。回执变化时保留未改变的媒体节点，滚动跟随最新编号。[聊天输入区](../../../webui-frontend/src/native/ChatComposer.tsx) 由 NSH 管理发送按钮、模型选择、上下文窗口、统计和会话信息抽屉。[浏览器控件](../../../webui-frontend/src/native/chat-host.js) 使用原生多行文本框处理输入法组合输入、选区、自动测高和发送后聚焦。输入草稿、消息正文和媒体凭据保留在浏览器宿主内。
 
 ## 边界与未验收项
 
@@ -62,7 +62,7 @@ NSH 管理会话列表、搜索、顶栏、移动抽屉和错误提示。[会话
 - [`crates/adapter-webchat/src/lib.rs`](../../../crates/adapter-webchat/src/lib.rs)
 - [`crates/webui/src/chat_api.rs`](../../../crates/webui/src/chat_api.rs)
 - [`webui-frontend/src/native/Chat.tsx`](../../../webui-frontend/src/native/Chat.tsx)
-- [`webui-frontend/src/native/chat-controls.jsx`](../../../webui-frontend/src/native/chat-controls.jsx)
+- [`webui-frontend/src/native/ChatComposer.tsx`](../../../webui-frontend/src/native/ChatComposer.tsx)
 
 ## 验证入口
 

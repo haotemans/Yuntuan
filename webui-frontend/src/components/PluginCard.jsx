@@ -1,7 +1,6 @@
 import { pluginStatus, pluginDuration } from '../plugin-ui'
-import { Fragment } from 'preact'
+import { Fragment, classes, computed, screen } from '../screen'
 import { NButton, NSwitch } from '../controls'
-import { classes, computed, screen } from '../screen'
 import './PluginCard.css'
 
 export default screen(function PluginCard(props, emit) {

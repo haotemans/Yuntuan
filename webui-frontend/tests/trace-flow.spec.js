@@ -50,11 +50,11 @@ for (const width of [1280, 960, 390]) {
     await expect(page.locator('.trace-detail')).toContainText(chatId)
     if (width >= 900) {
       const nav = page.getByRole('navigation', { name: '主导航' })
-      await expect(nav).not.toHaveClass(/is-collapsed/)
+      await expect(nav.getByRole('group',{name:'页面导航'})).toBeVisible()
       for (const name of ['决策追踪', '任务回放', '运行控制台']) {
         const link = nav.getByRole('link', { name, exact: true })
         expect(await link.evaluate(el => {
-          const text=el.querySelector('.yt-rail-label'),icon=el.querySelector('svg')
+          const text=document.createTreeWalker(el,NodeFilter.SHOW_TEXT).nextNode().parentElement,icon=el.querySelector('svg')
           const t=text.getBoundingClientRect(),i=icon.getBoundingClientRect()
           return text.scrollWidth<=text.clientWidth && i.right<t.left && Math.abs((i.top+i.height/2)-(t.top+t.height/2))<3
         })).toBe(true)
@@ -74,7 +74,7 @@ for (const width of [1280, 960, 390]) {
       await page.getByRole('button', { name: '切换主题', exact: true }).click()
       await page.mouse.move(500, 100)
       await expect(page.locator('.tl-card').first()).toHaveCSS('background-color', 'rgb(17, 24, 39)')
-      await expect(page.getByRole('link', { name: '任务回放', exact: true }).locator('.yt-rail-label')).toHaveCSS('color', 'rgb(203, 213, 225)')
+      await expect(page.getByRole('link', { name: '任务回放', exact: true }).getByText('任务回放', { exact: true })).toHaveCSS('color', 'rgb(203, 213, 225)')
       await page.screenshot({ path: '../data/artifacts/admin-layout-dark.png' })
     }
     expect(writes).toEqual([])
@@ -107,7 +107,7 @@ test('channel overview and tabs keep each platform’s data and search isolated'
   await expect(page.locator('.portrait-card')).toContainText('onebot')
   const search = page.getByPlaceholder('搜索昵称、账号或记忆内容')
   await search.fill('仅限 OneBot')
-  await page.locator('.yt-rail-item[href="/memories/qq_official"]').click()
+  await page.getByRole('navigation', { name: '主导航' }).locator('a[href="/memories/qq_official"]').click()
   await expect(search).toHaveValue('')
   await expect(page.locator('.portrait-card')).toContainText('qq_official')
   const tabs = page.getByRole('tablist', { name: '渠道视图切换' })
@@ -118,7 +118,7 @@ test('channel overview and tabs keep each platform’s data and search isolated'
   await page.locator('.n-select').click()
   await page.getByText('qq_official', { exact: true }).click()
   await expect(page.locator('.person-name')).toHaveText('qq_official')
-  await page.locator('.yt-rail-item[href="/relations/onebot"]').click()
+  await page.getByRole('navigation', { name: '主导航' }).locator('a[href="/relations/onebot"]').click()
   await expect(page.locator('.person-drawer')).toHaveCount(0)
   await expect(page.locator('.graph-canvas canvas')).toBeVisible()
   await expect(tabs.getByRole('tab', { name: '关系图谱' })).toHaveAttribute('aria-selected', 'true')

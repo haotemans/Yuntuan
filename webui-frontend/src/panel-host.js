@@ -1,4 +1,4 @@
-import { effect } from '@preact/signals'
+import { effect } from '@preact/signals-core'
 import { onMounted, onUnmounted } from './screen'
 
 // Each editor exposes only its own named actions and explicitly selected

@@ -9,7 +9,7 @@ import { classes, computed, onUnmounted, ref, screen, watch } from '../screen'
 import './Models.css'
 
 export default screen(function Models(props) {
-  /** @type {import('@preact/signals').Signal<Record<string, { base_url: string, modelsText: string, api_key_env: string, api_key_present: boolean, protocol: string }>>} */
+  /** @type {import('@preact/signals-core').Signal<Record<string, { base_url: string, modelsText: string, api_key_env: string, api_key_present: boolean, protocol: string }>>} */
   const providers = ref({})
   const roles = ref({
     decision: { provider: null, model: '', reasoning_effort: null, tool_protocol: 'json' },
@@ -45,7 +45,7 @@ export default screen(function Models(props) {
   const savedSignature = ref('')
   const msg = ref('')
   const ok = ref(false)
-  /** @type {import('@preact/signals').Signal<Record<string, { state: string, latency: number|null, model: string, error: string }>>} */
+  /** @type {import('@preact/signals-core').Signal<Record<string, { state: string, latency: number|null, model: string, error: string }>>} */
   const tests = ref({
     decision: { state: 'idle', latency: null, model: '', error: '' },
     bot_chat: { state: 'idle', latency: null, model: '', error: '' },

@@ -63,7 +63,7 @@ test('failed requests retain grants and restart requires a deliberate click',asy
  await page.getByRole('button',{name:'取消',exact:true}).click()
  expect(writes).toEqual([])
  await page.locator('#app').getByRole('button',{name:'重启云团',exact:true}).click()
- await page.locator('.n-popover').getByRole('button',{name:'重启云团',exact:true}).click()
+ await page.getByRole('dialog',{name:'操作确认'}).getByRole('button',{name:'重启云团',exact:true}).click()
  await expect(page.getByText('云团正在收尾并重启，请稍后刷新')).toBeVisible()
  expect(writes).toHaveLength(1)
  expect(writes[0].path).toBe('/api/config/restart')

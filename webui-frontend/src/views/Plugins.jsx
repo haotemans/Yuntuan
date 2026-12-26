@@ -5,10 +5,9 @@ import PluginCard from '../components/PluginCard'
 import EmptyState from '../components/EmptyState'
 import { pluginStatus } from '../plugin-ui'
 import { STATUS_LABELS } from '../platforms'
-import { Fragment } from 'preact'
-import { RouterLink } from '../router'
+import { Fragment, computed, onMounted, onUnmounted, ref, screen } from '../screen'
+import { RouterLink } from '../components/RouterLink'
 import { NAlert, NButton, NSkeleton, NTag, useMessage } from '../controls'
-import { computed, onMounted, onUnmounted, ref, screen } from '../screen'
 import './Plugins.css'
 
 export default screen(function Plugins(props) {
