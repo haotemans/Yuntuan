@@ -35,7 +35,9 @@ NSH 控制渠道导航、当前平台、统计和视图重置。人物检索保�
 ## 对应实现（本页负责的主源码）
 
 - [`crates/webui/src/relations.rs`](../../../crates/webui/src/relations.rs)
-- [`webui-frontend/src/views/Relations.jsx`](../../../webui-frontend/src/views/Relations.jsx)
+NSH 管理节点搜索、选择和证据抽屉，画布适配器按需加载 vis-network，保留图数据与索引。每页最多返回 40 个节点供搜索，选中人物后再读取证据。
+
+- [`webui-frontend/src/native/Relations.tsx`](../../../webui-frontend/src/native/Relations.tsx)
 
 ## 验证入口
 

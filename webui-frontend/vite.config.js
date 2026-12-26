@@ -3,7 +3,6 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   tsconfig: './src/tsconfig.json',
-  oxc: { jsx: { runtime: 'automatic', importSource: '#editor' } },
   // NSH publishes this ES module as host.<digest>.js at the site root.
   // Keep the public createHost export and the host assets separate from NSH's.
   build: {
@@ -11,7 +10,7 @@ export default defineConfig({
     assetsDir: 'panel',
     cssCodeSplit: false,
     rolldownOptions: {
-      input: 'src/host.jsx',
+      input: 'src/host.js',
       preserveEntrySignatures: 'strict',
       output: { entryFileNames: 'host.js' },
     },

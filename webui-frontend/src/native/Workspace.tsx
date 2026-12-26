@@ -68,6 +68,13 @@ export default function Workspace(props: { state: AppState, route: Route }) {
     if (compact()) drawer.set(!drawer())
     else host.post('app.collapse', { collapsed: !props.state.collapsed })
   }
+  // Changing channel or plugin invalidates pending requests. Query changes
+  // (tab, selected person, search) must keep the current page and its draft.
+  const screens = computed(() => {
+    const route = props.route
+    const url = resolveRoute(props.state.url) === route ? props.state.url : route.path
+    return [{ route, url, key: route.path.includes(':') ? url.split('?')[0] : route.name }]
+  })
   const currentUrl = computed(() => props.state.url)
   effect(() => {
     currentUrl()
@@ -95,10 +102,10 @@ export default function Workspace(props: { state: AppState, route: Route }) {
         </If>
         {/* A history query change updates the current component in place.
             A new screen destroys the old view and its subscriptions. */}
-        <Each of={[props.route]} key={route => route.name}>
+        <Each of={screens()} key={item => item.key}>
           {route => (
-            <Page route={route()} collapsed={props.state.collapsed} channels={props.state.channels} dark={props.state.dark} preset={props.state.preset}
-              url={resolveRoute(props.state.url) === props.route ? props.state.url : props.route.path} />
+            <Page route={route().route} collapsed={props.state.collapsed} channels={props.state.channels} dark={props.state.dark} preset={props.state.preset}
+              url={route().url} />
           )}
         </Each>
       </View>

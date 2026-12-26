@@ -56,7 +56,7 @@ NSH 分别保存云团任务和固定工具草稿，管理工具范围、时限�
 - [`crates/webui/tests/pages_api.rs`](../../../crates/webui/tests/pages_api.rs)
 - [`webui-frontend/tests/tasks-flow.spec.js`](../../../webui-frontend/tests/tasks-flow.spec.js)
 
-该功能复用插件专属页面 [`webui-frontend/src/views/PluginSettings.jsx`](../../../webui-frontend/src/views/PluginSettings.jsx)，页面本身的主源码归属见[扩展宿主](../extensions/host.md)，不重复归档。
+该功能复用插件专属页面 [`webui-frontend/src/native/PluginSettings.tsx`](../../../webui-frontend/src/native/PluginSettings.tsx)，页面本身的主源码归属见[扩展宿主](../extensions/host.md)，不重复归档。
 
 
 `scheduler.rs` 内新增真实 SQLite + fake Tool 回归，覆盖重复登记、成功/失败区分、持久停用/范围、未过期与过期租约、重新打开数据库后的恢复及暂停/删除。该回归不访问夸克账号。`check_now` 完成表示检查结果已记入库，检查失败仍以 `check_failed` 呈现，不能等同于可访问。

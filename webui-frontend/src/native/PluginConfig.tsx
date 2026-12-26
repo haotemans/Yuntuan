@@ -1,0 +1,165 @@
+import { computed, signal, Text, View } from 'nsh'
+import { Button, NumberInput } from 'nsh/base'
+import type { ConfigField, Plugin, Value } from '../plugin-ui'
+import { Action, Picker, Toggle } from './OpsControls'
+import { Field } from './ProfileFields'
+import { Label, surface, type Theme } from './DataControls'
+
+export const scopes = [{ title: '全部会话', value: 'all' }, { title: '仅指定会话', value: 'selected' }]
+
+function entry(field: ConfigField, plugin: Plugin) {
+  const initial: Value = field.secret ? '' : (plugin.settings?.config?.[field.key] ?? field.default ?? null)
+  return { ...field, initial, value: signal<Value>(initial), clear: signal(false) }
+}
+
+// Local signals keep unrelated fields out of a keystroke update. Nothing is
+// copied to the browser host until save, including while changing tabs.
+export function draft(plugin: Plugin) {
+  const settings = plugin.settings
+  const fields = (plugin.config_fields || []).map(field => entry(field, plugin))
+  const limits = [
+    { key: 'timeout_ms', label: '超时（秒）', scale: 1000, initial: settings?.timeout_ms ?? 30000, min: .1, max: 360 },
+    { key: 'max_concurrency', label: '最大并发数', scale: 1, initial: settings?.max_concurrency ?? 1, min: 1, max: 16 },
+    { key: 'max_output_bytes', label: '最大文字结果（KiB）', scale: 1024, initial: settings?.max_output_bytes ?? 65536, min: 1, max: 1024 },
+  ].map(limit => ({ ...limit, value: signal<number | null>(limit.initial / limit.scale) }))
+  const mode = settings?.allowed_chats == null ? 'all' : 'selected'
+  const text = (settings?.allowed_chats || []).join('\n')
+  const scope = signal(mode), chats = signal(text)
+  const dirty = () => scope() !== mode || chats() !== text ||
+    fields.some(f => f.value() !== f.initial || f.clear()) ||
+    limits.some(l => l.value() !== l.initial / l.scale)
+  function serialize(latest: Plugin) {
+    const config = { ...latest.settings?.config }
+    for (const f of fields) {
+      const value = f.value()
+      if (f.secret) {
+        delete config[f.key]
+        if (f.clear()) config[f.key] = ''
+        else if (value) config[f.key] = value
+      } else {
+        if (f.kind === 'integer' && !Number.isInteger(value)) throw Error(f.label + '需要填写整数')
+        config[f.key] = value
+      }
+    }
+    const constraints: Record<string, number> = {}
+    for (const l of limits) {
+      const value = l.value()
+      if (value == null || value < l.min || value > l.max || (l.scale === 1 && !Number.isInteger(value))) {
+        throw Error(l.label + '格式错误或超出允许范围')
+      }
+      constraints[l.key] = Math.round(value * l.scale)
+    }
+    const allowed_chats = scope() === 'all' ? null : [...new Set(chats().split(/[\s,，]+/).filter(Boolean))]
+    return { ...latest.settings, ...constraints, config, allowed_chats }
+  }
+  return { fields, limits, dirty, serialize, scope, chats }
+}
+
+type NumericProps = Theme & {
+  label: string, value: number | null, change: (v: number | null) => void, disabled: boolean, min?: number, max?: number,
+}
+function Numeric(props: NumericProps) {
+  return (
+    <NumberInput accessibilityLabel={props.label} value={props.value} min={props.min} max={props.max} step={props.min === .1 ? .1 : 1}
+      onChange={({ value }) => props.change(value)} disabled={props.disabled}
+      style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: props.colors.border, borderRadius: 8 }}
+      inputStyle={{ flex: 1, minWidth: 0, fontSize: 14, height: 34, color: props.colors.text, textAlign: 'center' }}
+      incrementButtonStyle={{ width: 32, alignItems: 'center' }} decrementButtonStyle={{ width: 32, alignItems: 'center' }}
+      decrementButton={<Text style={{ fontSize: 16, color: props.colors.primary }}>−</Text>}
+      incrementButton={<Text style={{ fontSize: 16, color: props.colors.primary }}>+</Text>} />
+  )
+}
+
+function Setting(props: Theme & { field: ReturnType<typeof entry>, disabled: boolean }) {
+  const f = () => props.field
+  function control() {
+    if (f().kind === 'choice') return (
+      <Picker label={f().label} colors={props.colors} placeholder="请选择" disabled={props.disabled}
+        items={(f().options || []).map(option => ({ title: option.label, value: option.value }))}
+        value={String(f().value() ?? '')} onChange={value => f().value.set(value)} />
+    )
+    if (f().kind === 'boolean') return (
+      <Toggle colors={props.colors} label={f().label} checked={!!f().value()} disabled={props.disabled}
+        onPress={() => f().value.set(!f().value())} />
+    )
+    if (f().kind === 'integer') return (
+      <Numeric colors={props.colors} label={f().label} disabled={props.disabled} value={f().value() as number | null}
+        change={v => f().value.set(v)} />
+    )
+    return (
+      <Field name={f().label} colors={props.colors} disabled={props.disabled || f().clear()} secret={!!f().secret}
+        placeholder={f().secret ? (f().has_value ? '已保存，留空保持不变' : '尚未配置') : ''}
+        value={String(f().value() ?? '')} onChange={value => f().value.set(value)} />
+    )
+  }
+  return (
+    <View style={{ gap: 7 }}>
+      <Label colors={props.colors} text={f().label} />
+      {control()}
+      <If when={f().secret}>
+        <View style={{ flexWrap: 'wrap', flexDirection: 'row', gap: 15, alignItems: 'center' }}>
+          <Label colors={props.colors} muted text={f().has_value ? '密钥已保存（不显示明文）' : '尚未设置密钥'} />
+          <If when={f().has_value}>
+            <View role="checkbox" accessibilityLabel={'清除密钥 ' + f().label}
+              accessibilityState={{ checked: f().clear(), disabled: props.disabled }}
+              onPress={() => { if (!props.disabled) f().clear.set(!f().clear()) }}>
+              <Text style={{ color: f().clear() ? props.colors.danger : props.colors.secondary, fontSize: 13 }}>
+                {f().clear() ? '☑ 清除密钥' : '☐ 清除密钥'}
+              </Text>
+            </View>
+          </If>
+        </View>
+      </If>
+    </View>
+  )
+}
+
+export function PluginConfig(props: Theme & {
+  draft: ReturnType<typeof draft>, disabled: boolean, updating: boolean, feedback: string,
+  undo: () => void, save: () => void,
+}) {
+  const expanded = signal(false)
+  const dirty = computed(() => props.draft.dirty())
+  return (
+    <View style={surface(props.colors)}>
+      <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+        <Text role="header" accessibilityLevel={2} style={{ fontSize: 16, fontWeight: '600', color: props.colors.text }}>插件设置</Text>
+        <If when={dirty()}><Text style={{ color: props.colors.primary, fontSize: 13 }}>未保存</Text></If>
+      </View>
+      <View style={{ width: '100%', maxWidth: 750, gap: 14 }}>
+        <Each of={props.draft.fields} key={f => f.key}>
+          {item => <Setting field={item()} colors={props.colors} disabled={props.disabled} />}
+        </Each>
+        <Button expanded={expanded()} onPress={() => expanded.set(!expanded())} accessibilityLabel="调用限制及适用会话"
+          style={{ paddingVertical: 10, borderTopWidth: 1, borderColor: props.colors.border }}>
+          <Text style={{ fontSize: 14, color: props.colors.text }}>{(expanded() ? '⌄ ' : '› ') + '调用限制及适用会话'}</Text>
+        </Button>
+        <If when={expanded()}>
+          <Each of={props.draft.limits} key={l => l.key}>
+            {l => (
+              <View style={{ gap: 6 }}>
+                <Label colors={props.colors} text={l().label} />
+                <Numeric colors={props.colors} label={l().label} disabled={props.disabled} value={l().value()}
+                  min={l().min} max={l().max} change={v => l().value.set(v)} />
+              </View>
+            )}
+          </Each>
+          <Label colors={props.colors} text="会话范围" />
+          <Picker colors={props.colors} label="会话范围" placeholder="全部会话" items={scopes}
+            value={props.draft.scope()} onChange={v => props.draft.scope.set(v)} disabled={props.disabled} />
+          <If when={props.draft.scope() === 'selected'}>
+            <Field colors={props.colors} name="会话 ID" placeholder="每行填写一个会话 ID" rows={4}
+              value={props.draft.chats()} onChange={v => props.draft.chats.set(v)} disabled={props.disabled} />
+          </If>
+        </If>
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'flex-end' }}>
+        <If when={props.feedback}>
+          <Text role="status" accessibilityLiveRegion="polite" style={{ fontSize: 13, color: props.colors.secondary }}>{props.feedback}</Text>
+        </If>
+        <Action colors={props.colors} label="撤销修改" onPress={props.undo} disabled={props.disabled || props.updating || !dirty()} />
+        <Action colors={props.colors} label="保存并应用" primary onPress={props.save} disabled={props.disabled || props.updating || !dirty()} />
+      </View>
+    </View>
+  )
+}
