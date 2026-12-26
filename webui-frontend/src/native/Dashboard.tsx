@@ -192,7 +192,8 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
     { label: '策略决策次数', color: colors().danger, value: data()?.decision_calls_today, points: samples()[2] },
     { label: '运行中任务', color: colors().secondary, value: data()?.active_tasks, points: samples()[3] },
   ])
-  const rows = signal<Feed['rows']>([])
+  const slots = 8
+  const rows = signal<(Feed['rows'][number] & { slot: number })[]>([])
   const clock = signal(0)
   const hours = signal<Hour[]>([])
   const firstMetrics = signal(true), firstEvents = signal(true)
@@ -252,8 +253,15 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
     if (feed.sequence <= sequence) return
     sequence = feed.sequence
     clock.set(feed.now)
-    if (!feed.prepend) rows.set(feed.rows)
-    else if (feed.rows.length) rows.set(feed.rows.concat(rows().slice(0, 8 - feed.rows.length)))
+    if (!feed.prepend || feed.rows.length) {
+      // Put new events in the slots just evicted from the tail. Retained
+      // rows keep both their key and their object when their position moves.
+      const count = Math.min(feed.rows.length, slots)
+      const keep = feed.prepend ? rows().slice(0, slots - count) : []
+      const head = ((keep[0]?.slot ?? 0) + slots - count) % slots
+      const next = feed.rows.slice(0, count).map((item, i) => ({ ...item, slot: (head + i) % slots }))
+      rows.set(next.concat(keep))
+    }
     if (!authoritative && feed.hours) hours.set(feed.hours)
   }
 
@@ -470,8 +478,7 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
               <If when={firstEvents() && !rows().length}>
                 <View style={{ height: 180, backgroundColor: colors().surfaceSoft, borderRadius: 8 }} />
               </If>
-              {/* The eight fixed preview slots have no row-local state. */}
-              <Each of={rows()} key="index">
+              <Each of={rows()} key={row => row.slot}>
                 {item => (
                   <View role="group" accessibilityLabel={'事件 · ' + item().label}
                     style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 4 }}>

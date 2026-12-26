@@ -47,10 +47,10 @@ function PipelinePolicy(props: { policy?: Policy, colors: PaletteTokens }) {
   )
 }
 
-function SettingRow(props: { field: ReturnType<typeof entry>, colors: PaletteTokens, saving: boolean }) {
+function SettingRow(props: { field: ReturnType<typeof entry>, colors: PaletteTokens, saving: boolean, narrow: boolean }) {
   const field = props.field
   const full = field.key.startsWith('sandbox.')
-  const compact = computed(() => full || windowSize().width < 600)
+  const compact = () => full || props.narrow
   const label = field.label
   function control() {
     if (typeof field.fallback === 'boolean') return (
@@ -82,7 +82,8 @@ function SettingRow(props: { field: ReturnType<typeof entry>, colors: PaletteTok
       <Input accessibilityLabel={label} value={String(field.value())} disabled={props.saving}
         placeholder={full ? '' : 'HH:mm'} onChange={({ value }) => field.value.set(value)}
         onBlur={() => { if (!full && !field.value()) field.value.set('03:00') }}
-        style={{ ...box(props.colors), color: props.colors.text, placeholderColor: props.colors.muted,
+        style={{ ...box(props.colors), width: full ? '100%' : 160, maxWidth: '100%',
+          color: props.colors.text, placeholderColor: props.colors.muted,
           paddingHorizontal: 10, fontSize: 14 }} />
     )
     return (
@@ -90,7 +91,7 @@ function SettingRow(props: { field: ReturnType<typeof entry>, colors: PaletteTok
         min={field.min} max={field.max} step={field.step} disabled={props.saving}
         onChange={({ value }) => field.value.set(value)}
         onBlur={() => { if (field.value() == null) field.value.set(field.fallback) }}
-        style={{ ...box(props.colors), flexDirection: 'row', alignItems: 'center' }}
+        style={{ ...box(props.colors), width: 160, maxWidth: '100%', flexDirection: 'row', alignItems: 'center' }}
         inputStyle={{ flex: 1, minWidth: 0, fontSize: 14, height: 32, textAlign: 'center', color: props.colors.text }}
         decrementButtonStyle={stepButton} incrementButtonStyle={stepButton}
         decrementButton={<Text style={{ color: props.colors.secondary, fontSize: 17 }}>−</Text>}
@@ -101,13 +102,14 @@ function SettingRow(props: { field: ReturnType<typeof entry>, colors: PaletteTok
     <View style={{ flexDirection: compact() ? 'column' : 'row', gap: compact() ? 6 : 10,
       flexWrap: 'wrap', alignItems: compact() ? 'stretch' : 'center' }}>
       <Text style={{ fontSize: 13, color: props.colors.secondary, width: compact() ? '100%' : 150 }}>{label}</Text>
-      <View style={{ width: full ? '100%' : 160, maxWidth: '100%' }}>{control()}</View>
+      {control()}
     </View>
   )
 }
 
 export function Params(props: PageProps) {
   const colors = computed(() => palette(props.dark, props.preset))
+  const narrow = computed(() => windowSize().width < 600)
   const loading = signal(true), saving = signal(false), loadError = signal('')
   const notice = signal(''), ok = signal(false), restart = signal('')
   const probing = signal(false), probe = signal<Probe>({}), status = signal<Status>({})
@@ -210,7 +212,7 @@ export function Params(props: PageProps) {
                         <PipelinePolicy policy={status().policy} colors={colors()} />
                       </If>
                       <Each of={section().fields} key={item => item.key}>
-                        {item => <SettingRow field={item()} colors={colors()} saving={saving()} />}
+                        {item => <SettingRow field={item()} colors={colors()} saving={saving()} narrow={narrow()} />}
                       </Each>
                       <If when={section().fields[0].key === 'sandbox.enabled'}>
                         <Text style={{ fontSize: 12, lineHeight: 20, color: colors().muted }}>

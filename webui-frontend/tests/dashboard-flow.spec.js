@@ -271,9 +271,12 @@ test('dashboard deltas keep the newest eight messages across bursts', async ({ p
   await expect(feed).toHaveText(['1'])
   for (let id = 12; id <= 24; id++) state.socket.send(JSON.stringify(received(id, '记录' + id)))
   await expect(feed).toHaveText(Array.from({ length: 8 }, (_, i) => '记录' + (24 - i)))
+  const retained = await feed.first().elementHandle()
   state.socket.send(JSON.stringify(received(24, '重复记录')))
   state.socket.send(JSON.stringify(received(25, '记录25')))
   await expect(feed).toHaveText(Array.from({ length: 8 }, (_, i) => '记录' + (25 - i)))
+  expect(await feed.nth(1).evaluate((node, previous) => node === previous, retained)).toBe(true)
+  await retained.dispose()
 })
 
 test('HTTP and live copies appear once while separate identical messages remain visible', async ({ page }) => {
