@@ -8,6 +8,13 @@ import { extname, resolve, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const pairs = 6, probes = 24, warmup = 3, interval = 150, apiDelay = 15, settle = 1400
+const detailRoutes = ['memories/onebot', 'relations/onebot', 'plugins/example?tab=config']
+const graphPeople = Array.from({ length: 159 }, (_, i) => ({ id: 'mock_' + i, name: '人物' + i }))
+const example = {
+  name: 'example', display_name: '示例插件', description: '参数对照', enabled: true, loaded: true,
+  config_fields: Array.from({ length: 16 }, (_, i) => ({ key: 'field' + i, label: '配置项' + i, kind: 'string' })),
+  settings: { enabled: true, config: {}, allowed_chats: null }, skills: [], tools: [],
+}
 const chatId = 'web-chat_private_s1'
 const seed = 'YTinitial'
 const now = () => Math.floor(Date.now() / 1000)
@@ -42,7 +49,7 @@ function fixture(route) {
     // The frame deliberately omits the marker. Only the incremental HTTP response contains it.
     return { kind: 'BubbleSent', chat_id: chatId, bubble_index: 1, total: 1, ok: true, note: null }
   }
-  if (route !== 'params') {
+  if (route === 'dashboard' || route === 'chat') {
     for (let i = 1; i < 80; i++) append('历史消息 ' + i)
     append(seed)
   }
@@ -50,6 +57,15 @@ function fixture(route) {
     switch (pathname) {
       // Match the configuration, agent status and read-only policy used by
       // models-flow, agent-schedules and trace-flow respectively.
+      case '/api/memories/people': return { people: graphPeople.slice(0, 24).map(p => ({
+        ...p, portrait_preview: '交流偏好与项目进展', profile: [], platform: 'onebot',
+      })), total: 24, page: 1, has_more: false }
+      case '/api/relations': return { nodes: graphPeople,
+        edges: Array.from({ length: 247 }, (_, i) => ({
+          from: 'mock_' + (i % 159), to: 'mock_' + ((i + (i < 159 ? 1 : 7)) % 159), trust: .7, familiar: .4,
+        })) }
+      case '/api/plugins/list': return { plugins: [example] }
+      case '/api/capabilities': return { capabilities: [] }
       case '/api/config': return { config: {
         consolidation: { enabled: true, daily_time: '03:00', run_on_startup: false },
         sandbox: { enabled: false, image: 'existing-sandbox', network: 'none', timeout_secs: 45 },
@@ -95,7 +111,7 @@ async function serve(root, route) {
     const url = new URL(req.url, 'http://localhost')
     const path = url.pathname
     if (path.startsWith('/api/')) {
-      if (route === 'params' && req.method !== 'GET') {
+      if ((route === 'params' || detailRoutes.includes(route)) && req.method !== 'GET') {
         writes.push(req.method + ' ' + path)
         return res.writeHead(405).end()
       }
@@ -249,16 +265,36 @@ async function sample(root, route) {
     const renderer = await page.context().newCDPSession(page)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
-    const editor = route === 'params'
+    const detail = detailRoutes.includes(route)
+    const editor = detail || route === 'params'
     if (editor) {
       await page.addInitScript(() => localStorage.setItem('yt_token', 'fixture'))
     } else {
       await page.exposeFunction('sendFixture', host.send)
       await page.addInitScript(installProbe)
     }
-    await page.goto(host.url, { waitUntil: 'networkidle', timeout: 15000 })
-    let workload = { times: [] }
-    if (editor) {
+    await renderer.send('Performance.enable')
+    const metrics = async () => Object.fromEntries((await renderer.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]))
+    const navigate = () => page.goto(host.url, { waitUntil: 'networkidle', timeout: 15000 })
+    if (!detail) await navigate()
+    const before = await metrics()
+    let workload
+    if (detail) {
+      workload = await measure(cdp, async () => {
+        await navigate()
+        if (route.startsWith('memories')) {
+          await page.getByText('人物23', { exact: true }).last().waitFor({ timeout: 8000 })
+        } else if (route.startsWith('relations')) {
+          await page.getByText('159 节点 · 247 关系', { exact: true }).first().waitFor({ timeout: 8000 })
+          await page.locator('.graph-canvas canvas').first().waitFor({ timeout: 8000 })
+        } else {
+          await page.getByRole('button', { name: '保存并应用' }).waitFor({ timeout: 8000 })
+          await page.getByText('配置项15', { exact: true }).first().waitFor({ timeout: 8000 })
+        }
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+        return []
+      })
+    } else if (editor) {
       // A heading alone also appears while the lazy editor is still loading.
       for (const label of ['执行时刻（北京时间）', 'Bash 未启用，请先部署沙箱', '每 30 秒']) {
         await page.getByText(label, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 8000 })
@@ -284,6 +320,11 @@ async function sample(root, route) {
       await run(0, warmup)
       workload = await measure(cdp, () => run(warmup, probes))
     }
+    const after = await metrics()
+    const delta = key => (after[key] - before[key]) * 1000
+    workload.cpuMs = workload.seconds * workload.cpu * 10
+    workload.script = delta('ScriptDuration')
+    workload.layout = delta('LayoutDuration') + delta('RecalcStyleDuration')
     await sleep(settle)
     await renderer.send('HeapProfiler.collectGarbage')
     const { usedSize } = await renderer.send('Runtime.getHeapUsage')
@@ -306,9 +347,10 @@ const roots = process.argv.slice(2).map(path => resolve(path))
 if (roots.length !== 2 || roots.some(root => !existsSync(resolve(root, 'index.html')))) {
   throw Error('Expected baseline and candidate directories with index.html')
 }
-const results = { dashboard: [[], []], chat: [[], []], params: [[], []] }
+const routes = ['dashboard', 'chat', 'params', ...detailRoutes]
+const results = Object.fromEntries(routes.map(r => [r, [[], []]]))
 for (let i = 0; i <= pairs; i++) {
-  for (const route of i % 2 ? ['params', 'chat', 'dashboard'] : ['dashboard', 'chat', 'params']) {
+  for (const route of i % 2 ? [...routes].reverse() : routes) {
     for (const variant of i % 2 ? [1, 0] : [0, 1]) {
       console.log(route, variant ? 'candidate' : 'baseline', i ? 'pair ' + i : 'warmup')
       const row = await sample(roots[variant], route)
@@ -319,8 +361,8 @@ for (let i = 0; i <= pairs; i++) {
 const summary = [
   '### Live panel benchmark · Chromium / Linux · local mock',
   '',
-  '| Route | Build | WS → frame P50 ms | P95 ms | CPU % | PSS MiB | RSS MiB | JS heap MiB | Load s | DOM nodes |',
-  '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|',
+  '| Route | Build | WS → frame P50 ms | P95 ms | CPU % | PSS MiB | RSS MiB | JS heap MiB | Work s | DOM nodes | CPU ms | Script ms | Layout + style ms |',
+  '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
 ]
 for (const [route, variants] of Object.entries(results)) {
   for (const [index, rows] of variants.entries()) {
@@ -328,9 +370,9 @@ for (const [route, variants] of Object.entries(results)) {
     const times = rows.flatMap(row => row.times)
     const median = key => rows.every(row => Number.isFinite(row[key])) ? percentile(rows.map(row => row[key])) : '—'
     const latency = times.length ? [percentile(times), percentile(times, .95)] : ['—', '—']
-    const values = [...latency, ...['cpu', 'pss', 'rss', 'heap', 'seconds', 'nodes'].map(median)]
+    const values = [...latency, ...['cpu', 'pss', 'rss', 'heap', 'seconds', 'nodes', 'cpuMs', 'script', 'layout'].map(median)]
     summary.push('| /' + route + ' | ' + label + ' | ' + values.join(' | ') + ' |')
-    const units = ['P50 ms', 'P95 ms', 'CPU %', 'PSS MiB', 'RSS MiB', 'JS heap MiB', 'load s', 'DOM nodes']
+    const units = ['P50 ms', 'P95 ms', 'CPU %', 'PSS MiB', 'RSS MiB', 'JS heap MiB', 'work s', 'DOM nodes', 'CPU ms', 'script ms', 'layout+style ms']
     const report = values.map((v, i) => units[i] + ' ' + v).join(' · ')
     const size = times.length ? 'n=' + times.length : 'read-only loads=' + rows.length
     console.log('::notice title=Live mock /' + route + ' ' + label + '::' + size + ', pairs=' + pairs + ' · ' + report.replaceAll('%', '%25'))
@@ -338,6 +380,7 @@ for (const [route, variants] of Object.entries(results)) {
 }
 summary.push('',
   '- Alternating AB/BA, one discarded pair. Each live route/build: ' + pairs + ' fresh browsers × ' + probes + ' messages (' + pairs * probes + ' timings), after ' + warmup + ' warmups per page. Same deterministic 150–166 ms target spacing, one outstanding. Nearest-rank pooled latency, other columns P50 across loads.',
+  '- Detail routes: cold navigation to network idle, data visible and two frames. 24 people, 159 nodes / 247 edges, or 16 text fields. Compare CPU ms per navigation. Script and layout/style are CDP renderer timings, not total process CPU.',
   '- /params: ' + pairs + ' fresh browsers per build. Read-only configuration, agent status and policy loaded. 960×640. CPU for 16 wheel steps of 140 px down and 16 up, with 80 ms settling per step. No WS probes, edits or saves.',
   '- Live routes: 1440×1440, reduced motion, 80 initial rows. Dashboard MessageReceived with 364-day heatmap. Chat BubbleSent includes client scheduling and incremental HTTP fetch (' + apiDelay + ' ms mock API delay).',
   '- Native WebSocket message listener → matching DOM text intersects viewport → next visible rAF. Includes browser instrumentation, excludes upstream delivery and physical presentation. No model or real service.',

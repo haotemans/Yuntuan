@@ -125,7 +125,7 @@ test('channel overview and tabs keep each platform’s data and search isolated'
   await expect(page).toHaveURL('/relations/qq_official')
   await expect(page.locator('.graph-canvas canvas')).toBeVisible()
   await page.getByRole('combobox', { name: '定位人物节点' }).click()
-  await page.getByText('qq_official', { exact: true }).click()
+  await page.getByRole('option', { name: 'qq_official', exact: true }).click()
   await expect(page.getByRole('region', { name: '人物详情' }).getByRole('heading', {level: 2})).toHaveText('qq_official')
   const onebot = navigation.getByRole('region', { name: 'OneBot 11', exact: true })
   await onebot.getByRole('link', { name: '关系图谱', exact: true }).click()

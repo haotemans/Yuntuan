@@ -165,7 +165,7 @@ export function PluginSettings(props: PageProps) {
                 </View>
                 <If when={connection()}><Label colors={colors()} text={connection()} /></If>
               </If>
-              <If when={(!connector || advanced()) && form()}>
+              <If when={!connector || advanced() ? form() : null}>
                 {d => <PluginConfig colors={colors()} draft={d()} disabled={busy() || authorizing() || !!p().pending_restart}
                   updating={!!p().updating} feedback={feedback()} undo={() => { saved.set(false); form.set(draft(p())) }} save={() => write('config')} />}
               </If>

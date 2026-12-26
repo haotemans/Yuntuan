@@ -88,7 +88,7 @@ export function mountStream(container, session) {
     return index
   })
   const rows = new Map()
-  let chatId, lastId, frame
+  let chatId, lastId, frame, previous, previousCalls
   const stop = effect(() => {
     const id = session.activeId.value
     const loading = session.messagesLoading.value
@@ -96,23 +96,29 @@ export function mountStream(container, session) {
     const empty = !messages.length && !loading
     if (id !== chatId || loading || empty) {
       rows.clear()
+      previous = previousCalls = undefined
       inner.replaceChildren()
       chatId = id
       lastId = undefined
     }
     if (loading || empty) return
-    // Evict before inserting so shifting the 300-message window never moves
-    // the remaining rows (including focused or playing media).
-    const ids = new Set(messages.map(message => message.msg_id))
-    for (const [key, row] of rows) {
-      if (!ids.has(key)) {
-        row.article.remove()
-        rows.delete(key)
+    const index = calls.value
+    const append = previous && previousCalls === index && previous.length <= messages.length &&
+      previous.every((row, i) => row === messages[i])
+    if (!append) {
+      // Evict before inserting so shifting the 300-message window never moves
+      // the remaining rows (including focused or playing media).
+      const ids = new Set(messages.map(message => message.msg_id))
+      for (const [key, row] of rows) {
+        if (!ids.has(key)) {
+          row.article.remove()
+          rows.delete(key)
+        }
       }
     }
-    const index = calls.value
-    let cursor = inner.firstElementChild
-    for (const message of messages) {
+    let cursor = append ? (thinking.parentNode ? thinking : null) : inner.firstElementChild
+    for (let i = append ? previous.length : 0; i < messages.length; i++) {
+      const message = messages[i]
       const key = message.msg_id
       let row = rows.get(key)
       if (!row) {
@@ -123,6 +129,8 @@ export function mountStream(container, session) {
       if (row.article === cursor) cursor = cursor.nextElementSibling
       else inner.insertBefore(row.article, cursor)
     }
+    previous = messages
+    previousCalls = index
     if (session.thinking.value) {
       if (!thinking.parentNode) inner.append(thinking)
     } else thinking.remove()
