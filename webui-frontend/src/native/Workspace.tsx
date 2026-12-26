@@ -14,7 +14,6 @@ import { domainForRoute, resolveRoute, type Route } from './routes'
 export type AppState = {
   url: string
   authenticated: boolean
-  brandIcon: string
   channels?: Overview
   dark: boolean
   preset?: string
@@ -25,9 +24,9 @@ export type AppState = {
 
 type Navigate = { navigate: { url: string, expand?: boolean } }
 
-function Page(props: { route: Route, url: string, brandIcon: string, dark: boolean, preset?: string, collapsed: boolean, channels?: Overview }) {
+function Page(props: { route: Route, url: string, dark: boolean, preset?: string, collapsed: boolean, channels?: Overview }) {
   if (props.route.view === 'Dashboard') return <Dashboard dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
-  if (props.route.view === 'Chat') return <Chat brandIcon={props.brandIcon} dark={props.dark} preset={props.preset} />
+  if (props.route.view === 'Chat') return <Chat dark={props.dark} preset={props.preset} />
   if (props.route.view === 'PlatformHub') return <PlatformHub initial={props.channels} dark={props.dark} preset={props.preset} />
   if (props.route.view === 'Kb') return <Kb dark={props.dark} preset={props.preset} />
   if (props.route.view === 'Memories') return <Memories view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
@@ -93,7 +92,7 @@ export default function Workspace(props: { state: AppState, route: Route }) {
             A new screen destroys the old view and its subscriptions. */}
         <Each of={[props.route]} key={route => route.name}>
           {route => (
-            <Page brandIcon={props.state.brandIcon} route={route()} collapsed={props.state.collapsed} channels={props.state.channels} dark={props.state.dark} preset={props.state.preset}
+            <Page route={route()} collapsed={props.state.collapsed} channels={props.state.channels} dark={props.state.dark} preset={props.state.preset}
               url={resolveRoute(props.state.url) === props.route ? props.state.url : props.route.path} />
           )}
         </Each>

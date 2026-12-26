@@ -315,7 +315,8 @@ test('focused chat uses one sidebar, a centered reading column and both themes',
   await expect(page.getByLabel('查看生成统计')).toContainText('24.8 t/s')
   await expect.poll(() => page.evaluate(() => {
     const icon = document.querySelector('link[rel="apple-touch-icon"]')?.href
-    return !!icon && performance.getEntriesByName(icon).length > 0
+    const logo = document.querySelector('.yt-brand-logo')
+    return !!icon && logo?.currentSrc === icon && logo.naturalWidth === 180 && logo.clientWidth === 30
   })).toBe(true)
   const reading = await page.locator('.chat-stream-inner').boundingBox()
   const composer = await page.getByRole('group', { name: '消息编辑区' }).boundingBox()

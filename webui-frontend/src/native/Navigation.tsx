@@ -11,11 +11,18 @@ type RailProps = {
 
 const Icon = nativeComponent<{ name: string, color: string }>('yuntuan.NavigationIcon', { props: ['name', 'color'] })
 
+// Keep the small local package icon inside the same Web component on every
+// screen. NSH Image treats absolute URLs as remote network resources.
+export function BrandIcon(props: { size: number, radius: number }) {
+  return <Icon name="brand" color="transparent" style={{ width: props.size, height: props.size,
+    borderRadius: props.radius, overflow: 'hidden' }} />
+}
+
 function Brand(props: { compact: boolean, colors: PaletteTokens, navigate: Navigate }) {
   return (
     <Button accessibilityLabel="返回聊天" onPress={() => props.navigate({ url: '/chat' })}
       style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minWidth: 36, height: 40, gap: 8 }}>
-      <Icon name="brand" color={props.colors.text} style={{ width: 28, height: 28 }} />
+      <BrandIcon size={28} radius={8} />
       <If when={props.compact && windowSize().width > 315}>
         <Text style={{ fontSize: 15, color: props.colors.text, fontWeight: '600' }}>云团</Text>
       </If>
