@@ -1,4 +1,5 @@
 import { effect } from '@preact/signals-core'
+import { brandIcon } from './brand'
 import axios from 'axios'
 import { PLATFORMS } from './platforms'
 import { api, isLoggedIn, TOKEN_KEY } from './api'
@@ -91,7 +92,7 @@ function panelEditor(ctx, name, load) {
 function snapshot() {
   return {
     url: currentRoute.value.url, authenticated: isLoggedIn(),
-    channels: overview?.preview,
+    brandIcon, channels: overview?.preview,
     connected: wsConnected.value, dark: ui.dark, preset: ui.preset, collapsed: ui.collapsed, mood: ui.mood,
   }
 }

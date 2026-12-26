@@ -1,6 +1,6 @@
 import { ICONS } from '../components/icons'
 import { THEME_PRESETS } from './palette'
-import fullMascot from '../assets/mascot.png'
+import { brandIcon } from '../brand'
 import './navigation.css'
 
 const glyphs = {
@@ -22,7 +22,7 @@ function icon(name) {
   if (name === 'brand') {
     const image = node('img', 'yt-brand-logo')
     image.alt = ''
-    image.src = document.querySelector('link[rel="apple-touch-icon"]')?.href || fullMascot
+    image.src = brandIcon
     return image
   }
   if (name === 'theme') return node('span', 'yt-preset-dot')

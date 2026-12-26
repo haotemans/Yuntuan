@@ -78,11 +78,7 @@ export function screen(setup, defaults = {}) {
 
 let contexts
 export function createContext(fallback) {
-  const Provider = screen(props => {
-    const value = derive(() => props.value)
-    contexts = new Map(contexts).set(Provider, value)
-    return () => props.children
-  })
+  const Provider = Object.assign(props => props.children, { providesContext: true })
   return { Provider, fallback }
 }
 export function useContext(context) {
@@ -144,17 +140,20 @@ function updateElement(part, props) {
   if (children != null || part.children.length) reconcile(part, children)
 }
 
-// A component may produce several adjacent elements. Its end marker gives
-// asynchronous updates a stable insertion point without a layout wrapper.
+// Nonempty components use their live child nodes as range boundaries.
+// Only empty components need an anchor for a later asynchronous insertion.
 function first(part) {
   return part.container && part.children.length ? first(part.children[0]) : part.node
+}
+function last(part) {
+  return part.container && part.children.length ? last(part.children.at(-1)) : part.node
 }
 function release(part) {
   part.stop?.()
   if (part.dispose) for (const fn of part.dispose) fn()
   if (part.children) for (const child of part.children) release(child)
   part.attrs?.ref?.(null)
-  part.node.remove()
+  part.node?.remove()
 }
 
 function mountControl(part, input) {
@@ -192,7 +191,16 @@ function updatePart(part, child) {
   const { type, props } = child
   if (typeof type === 'string') updateElement(part, props)
   else if (type === Fragment) reconcile(part, props.children)
-  else if (!type.setup) reconcile(part, type(props))
+  else if (type.providesContext) {
+    // A provider's value is its only dependency. Reuse its signal without
+    // allocating another model proxy, render effect and teardown scope.
+    const inherited = contexts
+    if (!part.context) part.context = new Map(inherited).set(type, signal(props.value))
+    else part.context.get(type).value = props.value
+    contexts = part.context
+    try { reconcile(part, props.children) }
+    finally { contexts = inherited }
+  } else if (!type.setup) reconcile(part, type(props))
   else if (!part.props) mountControl(part, props)
   else untracked(() => batch(() => {
     for (const key of Object.keys(part.props)) {
@@ -204,13 +212,13 @@ function updatePart(part, child) {
 
 function reconcile(parent, output) {
   const container = parent.container || parent.node
-  const end = parent.container ? parent.node : null
+  const end = parent.container ? last(parent)?.nextSibling ?? null : null
   const old = parent.children
   let keyed
   for (const part of old) {
     if (part.key != null) (keyed ??= new Map()).set(part.key, part)
   }
-  let cursor = old.length ? first(old[0]) : end
+  let cursor = old.length ? first(old[0]) : parent.container ? parent.node || parent.before : null
   const next = []
   // A conditional label or validation message must not replace the input
   // that follows it. Count empty JSX slots without creating placeholder nodes.
@@ -224,25 +232,29 @@ function reconcile(parent, output) {
     let part = key == null ? old[index] : keyed?.get(key)
     if (!part || part.type !== type || part.key !== key || (key == null && part.slot !== slot) || part.reused) {
       const group = type && typeof type !== 'string'
-      const node = !type ? document.createTextNode('') : group ? document.createComment('') :
+      const node = !type ? document.createTextNode('') : group ? null :
         type === 'svg' || container.namespaceURI === svgNS
           ? document.createElementNS(svgNS, type) : document.createElement(type)
       part = { node, key, type, slot }
-      if (group) part.container = container
+      if (group) {
+        part.container = container
+        part.before = cursor
+      }
       if (type) part.children = []
       if (typeof type === 'string') part.attrs = {}
-      container.insertBefore(node, cursor)
+      if (node) container.insertBefore(node, cursor)
     } else {
       part.reused = true
       let start = first(part)
-      if (start === cursor) cursor = part.node.nextSibling
+      const tail = last(part)
+      if (start === cursor) cursor = tail.nextSibling
       else {
-        while (start !== part.node) {
+        while (start !== tail) {
           const after = start.nextSibling
           container.insertBefore(start, cursor)
           start = after
         }
-        container.insertBefore(part.node, cursor)
+        container.insertBefore(tail, cursor)
       }
     }
     updatePart(part, child)
@@ -251,6 +263,16 @@ function reconcile(parent, output) {
   for (const part of old) {
     if (part.reused) part.reused = false
     else untracked(() => release(part))
+  }
+  if (parent.container) {
+    if (next.length && parent.node) {
+      parent.node.remove()
+      parent.node = null
+    } else if (!next.length && !parent.node) {
+      parent.node = document.createComment('')
+      container.insertBefore(parent.node, parent.before || end)
+    }
+    parent.before = null
   }
   parent.children = next
 }

@@ -1,7 +1,6 @@
 import { computed, effect, host, Image, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog, Input, Link } from 'nsh/base'
 import ChatComposer from './ChatComposer'
-import mascot from '../assets/mascot.png'
 import { palette, type PaletteTokens } from './palette'
 
 type Session = { id: string, title: string, preview: string }
@@ -41,7 +40,7 @@ function Icon(props: { name: keyof typeof paths, color: string, size?: number })
 }
 
 function Sidebar(props: {
-  state: ChatState, colors: PaletteTokens, dark: boolean, compact: boolean,
+  brandIcon: string, state: ChatState, colors: PaletteTokens, dark: boolean, compact: boolean,
   search: string, onSearch: (query: string) => void, onClose: () => void,
 }) {
   const rows = computed(() => {
@@ -67,7 +66,7 @@ function Sidebar(props: {
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginLeft: 8, marginBottom: 20 }}>
         <Link href="/chat" openWith="app" accessibilityLabel="云团" current onOpen={() => { if (props.compact) props.onClose() }}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 8 }}>
-          <Image src={mascot} style={{ width: 30, height: 30, borderRadius: 10 }} />
+          <Image src={props.brandIcon} style={{ width: 30, height: 30, borderRadius: 10 }} />
           <Text style={{ fontSize: 17, fontWeight: '700', color: props.colors.text }}>云团</Text>
         </Link>
         <Button accessibilityLabel="收起会话列表" onPress={() => props.onClose()} hoverStyle={{ backgroundColor: props.colors.primarySoft }}
@@ -146,7 +145,7 @@ function Sidebar(props: {
   )
 }
 
-export default function Chat(props: { dark: boolean, preset?: string }) {
+export default function Chat(props: { brandIcon: string, dark: boolean, preset?: string }) {
   const colors = computed(() => palette(props.dark, props.preset))
   const compact = computed(() => windowSize().width < 900)
   const hidden = signal(false)
@@ -162,7 +161,7 @@ export default function Chat(props: { dark: boolean, preset?: string }) {
     <View web={{ element: 'main' }} accessibilityLabel="聊天工作台"
       style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: 'row', backgroundColor: colors().surface }}>
       <If when={!compact() && !hidden()}>
-        <Sidebar colors={colors()} state={state()} dark={props.dark} compact={false} search={search()}
+        <Sidebar brandIcon={props.brandIcon} colors={colors()} state={state()} dark={props.dark} compact={false} search={search()}
           onSearch={value => search.set(value)} onClose={() => hidden.set(true)} />
       </If>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
@@ -219,7 +218,7 @@ export default function Chat(props: { dark: boolean, preset?: string }) {
           <If when={state().empty}>
             <Scroll style={{ flexShrink: 1, minHeight: 0 }}>
               <View style={{ alignItems: 'center', paddingHorizontal: 16, paddingBottom: 28, paddingTop: 20, gap: 14 }}>
-                <Image src={mascot} style={{ width: 52, height: 52, borderRadius: 18 }} />
+                <Image src={props.brandIcon} style={{ width: 52, height: 52, borderRadius: 18 }} />
                 <Text role="header" accessibilityLevel={2} style={{ color: colors().text, fontSize: compact() ? 25 : 30,
                   fontWeight: '600', textAlign: 'center' }}>今天想聊些什么？</Text>
                 <Text style={{ color: colors().muted, fontSize: 13 }}>
@@ -241,7 +240,7 @@ export default function Chat(props: { dark: boolean, preset?: string }) {
         <Dialog open={drawer()} accessibilityLabel="会话列表" onOpenChange={({ open }) => drawer.set(open)}
           backdropStyle={{ backgroundColor: 'rgba(0, 0, 0, 0.32)' }}
           style={{ width: Math.min(300, windowSize().width * 0.85), height: '100%', backgroundColor: colors().background }}>
-          <Sidebar colors={colors()} state={state()} dark={props.dark} compact search={search()}
+          <Sidebar brandIcon={props.brandIcon} colors={colors()} state={state()} dark={props.dark} compact search={search()}
             onSearch={value => search.set(value)} onClose={() => drawer.set(false)} />
         </Dialog>
       </If>
