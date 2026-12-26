@@ -1,6 +1,6 @@
-import { cleanup, computed, host, Image, Scroll, signal, Text, View, windowSize } from 'nsh'
+import { cleanup, computed, host, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Button, Input } from 'nsh/base'
-import mascot from '../assets/mascot.png'
+import { BrandIcon } from './Navigation'
 import { palette } from './palette'
 import type { AppState } from './Workspace'
 
@@ -53,7 +53,7 @@ export default function Login(props: { dark: boolean, preset?: string, onLogin: 
           backgroundColor: '#0f172a', backgroundImage: 'linear-gradient(145deg, #0f172a 0%, #1e293b 55%, #1e3a8a 100%)',
         }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-            <Image src={mascot} style={{ width: 48, height: 48, borderRadius: 12 }} />
+            <BrandIcon size={48} radius={12} />
             <Text style={{ fontSize: 32, fontWeight: '700', color: '#f8fafc' }}>云团</Text>
           </View>
           <Text style={{ marginTop: 16, marginBottom: 32, fontSize: 15, color: '#cbd5e1' }}>智能群聊 Agent 管理控制台</Text>

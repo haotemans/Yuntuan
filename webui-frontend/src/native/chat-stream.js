@@ -1,4 +1,4 @@
-import { computed, effect } from '@preact/signals'
+import { computed, effect } from '@preact/signals-core'
 
 function node(tag, className, text) {
   const el = document.createElement(tag)
@@ -72,7 +72,6 @@ function updateRow(row, message, call, session) {
 export function mountStream(container, session) {
   const stream = node('div', 'chat-stream')
   const inner = node('div', 'chat-stream-inner')
-  const placeholder = node('div')
   const thinking = node('div', 'chat-row is-bot')
   const status = node('div', 'chat-thinking', '云团正在思考…')
   status.setAttribute('role', 'status')
@@ -95,18 +94,13 @@ export function mountStream(container, session) {
     const loading = session.messagesLoading.value
     const messages = session.messages.value
     const empty = !messages.length && !loading
-    container.classList.toggle('is-empty', empty)
     if (id !== chatId || loading || empty) {
       rows.clear()
       inner.replaceChildren()
       chatId = id
       lastId = undefined
     }
-    if (loading || empty) {
-      inner.append(placeholder)
-      return
-    }
-    placeholder.remove()
+    if (loading || empty) return
     // Evict before inserting so shifting the 300-message window never moves
     // the remaining rows (including focused or playing media).
     const ids = new Set(messages.map(message => message.msg_id))
@@ -140,7 +134,6 @@ export function mountStream(container, session) {
     }
   })
   return {
-    placeholder,
     destroy() {
       stop()
       cancelAnimationFrame(frame)

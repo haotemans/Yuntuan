@@ -1,10 +1,9 @@
 import { bindPanel } from '../panel-host'
-import { h } from 'preact'
+import { h, classes, computed, onMounted, ref, screen } from '../screen'
 import { api } from '../api'
 import { fmtTs } from '../fmt'
 import EmptyState from '../components/EmptyState'
 import { NButton, NCard, NDataTable, NForm, NFormItem, NGi, NGrid, NInput, NInputNumber, NPopconfirm, NSwitch } from '../controls'
-import { classes, computed, onMounted, ref, screen } from '../screen'
 import './Backup.css'
 
 export default screen(function Backup(props) {

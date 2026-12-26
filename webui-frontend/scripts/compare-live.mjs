@@ -42,10 +42,26 @@ function fixture(route) {
     // The frame deliberately omits the marker. Only the incremental HTTP response contains it.
     return { kind: 'BubbleSent', chat_id: chatId, bubble_index: 1, total: 1, ok: true, note: null }
   }
-  for (let i = 1; i < 80; i++) append('历史消息 ' + i)
-  append(seed)
+  if (route !== 'params') {
+    for (let i = 1; i < 80; i++) append('历史消息 ' + i)
+    append(seed)
+  }
   function read({ pathname, searchParams }) {
     switch (pathname) {
+      // Match the configuration, agent status and read-only policy used by
+      // models-flow, agent-schedules and trace-flow respectively.
+      case '/api/config': return { config: {
+        consolidation: { enabled: true, daily_time: '03:00', run_on_startup: false },
+        sandbox: { enabled: false, image: 'existing-sandbox', network: 'none', timeout_secs: 45 },
+      } }
+      case '/api/runtime/agent': return {
+        model_configured: false, bash: { state: 'disabled', message: 'Bash 未启用，请先部署沙箱' },
+        tools: [{ name: 'sandbox_exec', available: true }],
+      }
+      case '/api/decisions/status': return { policy: {
+        max_failures: 3, max_pending_age_secs: 600, group_interval_secs: 30, periodic_concurrency: 2,
+        max_batch_messages: 40, max_batch_chars: 10000, direct_mode: 'immediate',
+      } }
       case '/api/dashboard': return {
         mood: 'calm', uptime_secs: 9000, cpu_percent: 2, mem_rss_bytes: 50000000, mem_total_bytes: 4000000000,
         messages_in_today: events.length, messages_out_today: 32, decision_calls_today: 28, active_tasks: 1,
@@ -74,10 +90,15 @@ function fixture(route) {
 
 async function serve(root, route) {
   const data = fixture(route)
+  const writes = []
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost')
     const path = url.pathname
     if (path.startsWith('/api/')) {
+      if (route === 'params' && req.method !== 'GET') {
+        writes.push(req.method + ' ' + path)
+        return res.writeHead(405).end()
+      }
       const json = JSON.stringify(data.read(url))
       res.writeHead(json === 'null' ? 404 : 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
       setTimeout(() => res.end(json), apiDelay)
@@ -106,6 +127,7 @@ async function serve(root, route) {
   await once(server, 'listening')
   return {
     url: 'http://127.0.0.1:' + server.address().port + '/' + route,
+    writes,
     send(text) {
       if (!socket?.writable) throw Error('Missing /ws connection')
       const body = Buffer.from(JSON.stringify(data.append(text)))
@@ -217,25 +239,40 @@ async function sample(root, route) {
     const renderer = await page.context().newCDPSession(page)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
-    await page.exposeFunction('sendFixture', host.send)
-    await page.addInitScript(installProbe)
+    const editor = route === 'params'
+    if (editor) {
+      await page.addInitScript(() => localStorage.setItem('yt_token', 'fixture'))
+    } else {
+      await page.exposeFunction('sendFixture', host.send)
+      await page.addInitScript(installProbe)
+    }
     await page.goto(host.url, { waitUntil: 'networkidle', timeout: 15000 })
-    await page.getByText(seed).first().waitFor({ timeout: 8000 })
-    const run = (offset, count) => page.evaluate(options => window.runLive(options), { offset, count, interval })
-    await run(0, warmup)
-    const start = await processes(cdp)
-    const times = await run(warmup, probes)
-    const end = await processes(cdp)
-    const seconds = (end.time - start.time) / 1000
-    let cpu = 0
-    for (const [pid, time] of end.cpu) cpu += time - (start.cpu.get(pid) ?? 0)
+    let workload = { times: [] }
+    if (editor) {
+      // A heading alone also appears while the lazy editor is still loading.
+      for (const label of ['执行时刻（北京时间）', 'Bash 未启用，请先部署沙箱', '每 30 秒']) {
+        await page.getByText(label, { exact: true }).waitFor({ timeout: 8000 })
+      }
+    } else {
+      await page.getByText(seed).first().waitFor({ timeout: 8000 })
+      const run = (offset, count) => page.evaluate(options => window.runLive(options), { offset, count, interval })
+      await run(0, warmup)
+      const start = await processes(cdp)
+      const times = await run(warmup, probes)
+      const end = await processes(cdp)
+      const seconds = (end.time - start.time) / 1000
+      let cpu = 0
+      for (const [pid, time] of end.cpu) cpu += time - (start.cpu.get(pid) ?? 0)
+      workload = { times, seconds, cpu: cpu / seconds * 100 }
+    }
     await sleep(settle)
     await renderer.send('HeapProfiler.collectGarbage')
     const { usedSize } = await renderer.send('Runtime.getHeapUsage')
     const { nodes } = await renderer.send('Memory.getDOMCounters')
     const memory = footprint((await processes(cdp)).cpu.keys())
+    if (host.writes.length) throw Error('Unexpected editor mutation: ' + host.writes.join(', '))
     if (errors.length) throw Error(errors.join('\n'))
-    return { times, seconds, nodes, cpu: cpu / seconds * 100, heap: usedSize / 1048576, ...memory }
+    return { ...workload, nodes, heap: usedSize / 1048576, ...memory }
   } finally {
     host.close()
     await browser.close()
@@ -250,9 +287,9 @@ const roots = process.argv.slice(2).map(path => resolve(path))
 if (roots.length !== 2 || roots.some(root => !existsSync(resolve(root, 'index.html')))) {
   throw Error('Expected baseline and candidate directories with index.html')
 }
-const results = { dashboard: [[], []], chat: [[], []] }
+const results = { dashboard: [[], []], chat: [[], []], params: [[], []] }
 for (let i = 0; i <= pairs; i++) {
-  for (const route of i % 2 ? ['chat', 'dashboard'] : ['dashboard', 'chat']) {
+  for (const route of i % 2 ? ['params', 'chat', 'dashboard'] : ['dashboard', 'chat', 'params']) {
     for (const variant of i % 2 ? [1, 0] : [0, 1]) {
       console.log(route, variant ? 'candidate' : 'baseline', i ? 'pair ' + i : 'warmup')
       const row = await sample(roots[variant], route)
@@ -260,27 +297,30 @@ for (let i = 0; i <= pairs; i++) {
     }
   }
 }
-const mem = Object.values(results).flat(2).every(row => Number.isFinite(row.pss)) ? 'pss' : 'rss'
 const summary = [
   '### Live panel benchmark · Chromium / Linux · local mock',
   '',
-  '| Route | Build | WS → frame P50 ms | P95 ms | CPU % | ' + mem.toUpperCase() + ' MiB | JS heap MiB | Load s | DOM nodes |',
-  '|---|---|---:|---:|---:|---:|---:|---:|---:|',
+  '| Route | Build | WS → frame P50 ms | P95 ms | CPU % | PSS MiB | RSS MiB | JS heap MiB | Load s | DOM nodes |',
+  '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|',
 ]
 for (const [route, variants] of Object.entries(results)) {
   for (const [index, rows] of variants.entries()) {
     const label = index ? 'candidate' : 'baseline'
     const times = rows.flatMap(row => row.times)
-    const values = [percentile(times), percentile(times, .95), ...['cpu', mem, 'heap', 'seconds', 'nodes'].map(k => percentile(rows.map(r => r[k])))]
+    const median = key => rows.every(row => Number.isFinite(row[key])) ? percentile(rows.map(row => row[key])) : '—'
+    const latency = times.length ? [percentile(times), percentile(times, .95)] : ['—', '—']
+    const values = [...latency, ...['cpu', 'pss', 'rss', 'heap', 'seconds', 'nodes'].map(median)]
     summary.push('| /' + route + ' | ' + label + ' | ' + values.join(' | ') + ' |')
-    const units = ['P50 ms', 'P95 ms', 'CPU %', mem.toUpperCase() + ' MiB', 'JS heap MiB', 'load s', 'DOM nodes']
+    const units = ['P50 ms', 'P95 ms', 'CPU %', 'PSS MiB', 'RSS MiB', 'JS heap MiB', 'load s', 'DOM nodes']
     const report = values.map((v, i) => units[i] + ' ' + v).join(' · ')
-    console.log('::notice title=Live mock /' + route + ' ' + label + '::n=' + times.length + ', pairs=' + pairs + ' · ' + report.replaceAll('%', '%25'))
+    const size = times.length ? 'n=' + times.length : 'read-only loads=' + rows.length
+    console.log('::notice title=Live mock /' + route + ' ' + label + '::' + size + ', pairs=' + pairs + ' · ' + report.replaceAll('%', '%25'))
   }
 }
 summary.push('',
-  '- Alternating AB/BA, one discarded pair. Each route/build: ' + pairs + ' fresh browsers × ' + probes + ' messages (' + pairs * probes + ' timings), after ' + warmup + ' warmups per page. Same deterministic 150–166 ms target spacing, one outstanding. Nearest-rank pooled latency, other columns P50 across loads.',
+  '- Alternating AB/BA, one discarded pair. Each live route/build: ' + pairs + ' fresh browsers × ' + probes + ' messages (' + pairs * probes + ' timings), after ' + warmup + ' warmups per page. Same deterministic 150–166 ms target spacing, one outstanding. Nearest-rank pooled latency, other columns P50 across loads.',
+  '- /params: ' + pairs + ' fresh browsers per build. Read-only configuration, agent status and policy loaded. Memory only, no WS probes, edits or saves.',
   '- 1440×1440, reduced motion, 80 initial rows. Dashboard MessageReceived with 364-day heatmap. Chat BubbleSent includes client scheduling and incremental HTTP fetch (' + apiDelay + ' ms mock API delay).',
   '- Native WebSocket message listener → matching DOM text intersects viewport → next visible rAF. Includes browser instrumentation, excludes upstream delivery and physical presentation. No model or real service.',
-  '- CPU = sum of Chromium CDP process CPU deltas / load wall time (one core = 100%, exited processes excluded). After ' + settle + ' ms settling and renderer GC: summed /proc ' + mem.toUpperCase() + (mem === 'rss' ? ' (shared pages counted per process)' : '') + ' and CDP page V8 used heap and DOM node count.', '')
+  '- CPU = sum of Chromium CDP process CPU deltas / load wall time (one core = 100%, exited processes excluded). After ' + settle + ' ms settling and renderer GC: summed /proc PSS (— if inaccessible), RSS (shared pages counted per process), CDP page V8 used heap and DOM node count.', '')
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n')

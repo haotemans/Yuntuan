@@ -1,9 +1,10 @@
-import { computed, effect, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
+import { computed, effect, host, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog } from 'nsh/base'
 import PlatformHub, { type Overview } from './PlatformHub'
 import { Memories, Relations, Meme, Trace, Tasks } from './DataPages'
 import { Models, Params, Personality, Platform, Management, Mcp } from './ConfigPages'
 import { Logs, Schedules, Backup, Plugins, PluginSettings } from './OpsPages'
+import { NavRail, Header } from './Navigation'
 import Chat from './Chat'
 import Dashboard from './Dashboard'
 import Kb from './Kb'
@@ -22,18 +23,6 @@ export type AppState = {
 }
 
 type Navigate = { navigate: { url: string, expand?: boolean } }
-const NavRail = nativeComponent<{
-  menu: string, url: string, domain: string, collapsed: boolean, drawer: boolean
-}, Navigate>('yuntuan.NavRail', {
-  props: ['menu', 'url', 'domain', 'collapsed', 'drawer'],
-  events: ['navigate'],
-})
-const Header = nativeComponent<{
-  domain: string, page: string, url: string, compact: boolean, expanded: boolean, dark: boolean, preset: string, connected: boolean, mood: string
-}, Navigate & { toggleMenu: {}, toggleTheme: {}, selectPreset: { preset: string }, logout: {} }>('yuntuan.Header', {
-  props: ['domain', 'page', 'url', 'compact', 'expanded', 'dark', 'preset', 'connected', 'mood'],
-  events: ['navigate', 'toggleMenu', 'toggleTheme', 'selectPreset', 'logout'],
-})
 
 function Page(props: { route: Route, url: string, dark: boolean, preset?: string, collapsed: boolean, channels?: Overview }) {
   if (props.route.view === 'Dashboard') return <Dashboard dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
@@ -84,9 +73,9 @@ export default function Workspace(props: { state: AppState, route: Route }) {
   return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: colors().background }}>
       <If when={!chat() && !compact()}>
-        <NavRail menu={props.route.menu} url={props.state.url} domain={currentDomain().id}
+        <NavRail dark={props.state.dark} preset={props.state.preset} menu={props.route.menu} url={props.state.url} domain={currentDomain().id}
           drawer={false} collapsed={props.state.collapsed}
-          onNavigate={navigate} style={{ width: props.state.collapsed ? 64 : 276 }} />
+          onNavigate={navigate} />
       </If>
       <View style={{ flex: 1, minWidth: 0 }}>
         <If when={!chat()}>
@@ -97,8 +86,7 @@ export default function Workspace(props: { state: AppState, route: Route }) {
             onNavigate={navigate} onToggleMenu={toggleMenu}
             onToggleTheme={() => host.post('app.theme', { dark: !props.state.dark })}
             onSelectPreset={({ preset }) => host.post('app.preset', { preset })}
-            onLogout={() => host.post('auth.logout', {})}
-            style={{ height: 56 }} />
+            onLogout={() => host.post('auth.logout', {})} />
         </If>
         {/* A history query change updates the current component in place.
             A new screen destroys the old view and its subscriptions. */}
@@ -120,8 +108,8 @@ export default function Workspace(props: { state: AppState, route: Route }) {
               <Text style={{ fontSize: 22, color: colors().secondary }}>×</Text>
             </Button>
           </View>
-          <NavRail menu={props.route.menu} url={props.state.url} domain={currentDomain().id}
-            drawer collapsed={false} onNavigate={navigate} style={{ flex: 1, minHeight: 0 }} />
+          <NavRail dark={props.state.dark} preset={props.state.preset} menu={props.route.menu} url={props.state.url} domain={currentDomain().id}
+            drawer collapsed={false} onNavigate={navigate} />
         </Dialog>
       </If>
     </View>

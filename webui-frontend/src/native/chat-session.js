@@ -1,6 +1,5 @@
-import { batch, computed, signal } from '@preact/signals'
+import { batch, computed, signal } from '@preact/signals-core'
 import { api, TOKEN_KEY } from '../api'
-import { useUiStore } from '../store/ui'
 import { subscribeWs } from '../ws'
 
 const MAX_TEXT = 4000
@@ -43,8 +42,6 @@ function mergeMessages(previous, rows) {
 }
 
 export function createChatSession() {
-  const ui = useUiStore()
-  const viewportWidth = signal(window.innerWidth)
   const sessions = signal([])
   const sessionsLoading = signal(true)
   const sessionsError = signal('')
@@ -133,6 +130,11 @@ export function createChatSession() {
   async function applyModel() {
     const chatId = activeId.value
     if (!chatId || !runtime.value || !modelDirty.value || modelSaving.value || sending.value || thinking.value) return
+    const size = draftWindow.value
+    if (size != null && (!Number.isSafeInteger(size) || size < 16384 || size > 2097152)) {
+      modelError.value = '请输入 16384 至 2097152 之间的整数'
+      return
+    }
     pendingModels.add(chatId)
     modelSaving.value = true
     modelError.value = ''
@@ -409,7 +411,7 @@ export function createChatSession() {
   }
 
   return {
-    start, dispose, ui, viewportWidth, sessions, sessionsLoading, sessionsError, creating, activeId, activeSession,
+    start, dispose, sessions, sessionsLoading, sessionsError, creating, activeId, activeSession,
     messages, lastId, messagesLoading, messagesError, status, modelNotReady, input, sending, sendError, thinking,
     decisions, failures, panelOpen, modelMenuOpen, runtime, runtimeError, draftModel, draftWindow, modelSaving,
     modelError, modelDirty, modelOptions, activeModel, reasoning, latestCall, contextPercent, binding,

@@ -33,7 +33,7 @@
 
 具体工具能力取决于插件开关、模型与外部服务配置。**功能、源码、测试和实现状态请以[功能对应索引](docs/features/README.md)为入口**；设计目标不等于已经交付，已知差距另见[信息流实现参考](docs/reference/message-flow-rules.md)。
 
-**技术栈**：Rust + Axum + Tokio + SQLx + SQLite；Native Shell (NSH) Web + TypeScript，[面板页面](docs/features/webui/admin-ui.md)由 NSH 管理，按需加载的浏览器控件使用 Preact 和 Signals。
+**技术栈**　服务端使用 Rust、Axum、Tokio、SQLx 和 SQLite。[管理面板](docs/features/webui/admin-ui.md)使用 Native Shell (NSH) Web 和 TypeScript。浏览器编辑控件通过 JSX 直接更新 DOM，使用 `@preact/signals-core` 管理响应式状态。
 
 ### 识图、人物画像与关系语境
 

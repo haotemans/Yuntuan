@@ -48,4 +48,4 @@
 
 ## 面板交互
 
-机器人管理的刷新、加载状态、维护结果与告警由 NSH 显示。身份授权、插件操作和重启确认留在浏览器控件内。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。
+机器人管理的刷新、加载状态、维护结果与告警由 NSH 显示。身份授权表单和插件操作保留在浏览器控件内。保存官方主人列表或重启服务时，由 NSH 显示操作确认对话框。取消后不发起写请求。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。

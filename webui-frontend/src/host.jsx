@@ -1,5 +1,4 @@
-import { render } from 'preact'
-import { effect } from '@preact/signals'
+import { effect } from '@preact/signals-core'
 import axios from 'axios'
 import { PLATFORMS } from './platforms'
 import { api, isLoggedIn, TOKEN_KEY } from './api'
@@ -28,7 +27,16 @@ function panelEditor(ctx, name, load) {
   })
   observer.observe(content)
   let alive = true
-  let Editor, route, dispatch
+  let Editor, mountEditor, dispose, route, dispatch
+  let pending, requestId = 0
+  content.addEventListener('yt-confirm', event => {
+    const trigger = event.target
+    if (!alive || pending || !trigger.isConnected || trigger.disabled) return
+    const { message, accept, cancel, confirm } = event.detail
+    const id = ++requestId
+    pending = { id, trigger, confirm }
+    ctx.emit('confirm', { id, message, accept, cancel })
+  })
   function mounted(handler) {
     dispatch = handler
     ctx.emit('mounted', { ready: true })
@@ -42,13 +50,14 @@ function panelEditor(ctx, name, load) {
     if (alive) ctx.emit('snapshot', data)
   }
   function draw() {
-    if (!alive || !Editor || !route || !isLoggedIn()) return
+    if (!alive || dispose || !Editor || !route || !isLoggedIn()) return
     const screen = resolveRoute(route)
     if (screen?.view === name) {
-      render(<Editor section={screen.menu} onPanelMount={mounted} onPanelState={snapshot} />, content)
+      dispose = mountEditor(content, Editor, { section: screen.menu, onPanelMount: mounted, onPanelState: snapshot })
     }
   }
-  load().then(module => {
+  Promise.all([load(), import('./screen')]).then(([module, runtime]) => {
+    mountEditor = runtime.mountEditor
     Editor = module.default
     draw()
   }).catch(error => {
@@ -61,12 +70,20 @@ function panelEditor(ctx, name, load) {
     element,
     setProp(key, value) { if (key === 'route') { route = value; draw() } },
     command(action, value) {
-      if (alive && isLoggedIn() && resolveRoute(currentRoute.value.url)?.view === name) dispatch?.(action, value)
+      if (!alive || !isLoggedIn() || resolveRoute(currentRoute.value.url)?.view !== name) return
+      if (action !== 'answer') return dispatch?.(action, value)
+      if (!pending || pending.id !== value?.id) return
+      const { trigger, confirm } = pending
+      pending = undefined
+      if (!content.contains(trigger) || trigger.disabled || !trigger.isConnected) return
+      if (value.confirmed === true) confirm()
+      requestAnimationFrame(() => { if (alive && trigger.isConnected) trigger.focus() })
     },
     destroy() {
       alive = false
+      pending = undefined
       observer.disconnect()
-      render(null, content)
+      dispose?.()
     },
   }
 }

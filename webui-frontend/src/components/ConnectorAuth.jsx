@@ -1,7 +1,6 @@
 import { api } from '../api'
-import { Fragment } from 'preact'
+import { Fragment, computed, onMounted, onUnmounted, ref, screen } from '../screen'
 import { NAlert, NButton, NInput } from '../controls'
-import { computed, onMounted, onUnmounted, ref, screen } from '../screen'
 import './ConnectorAuth.css'
 
 export default screen(function ConnectorAuth(props, emit) {

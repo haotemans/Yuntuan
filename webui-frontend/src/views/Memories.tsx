@@ -6,9 +6,8 @@ import { normalizePlatform } from '../platforms'
 import EmptyState from '../components/EmptyState'
 import YtIcon from '../components/YtIcon'
 import mascot from '../assets/mascot.png'
-import { Fragment } from 'preact'
+import { Fragment, classes, computed, onBeforeUnmount, onMounted, reactive, ref, screen, watch } from '../screen'
 import { NAlert, NButton, NCard, NCollapse, NCollapseItem, NDrawer, NDrawerContent, NInput, NPagination, NSelect, NSpin, NTab, NTabs, NTag } from '../controls'
-import { classes, computed, onBeforeUnmount, onMounted, reactive, ref, screen, watch } from '../screen'
 import './Memories.css'
 
 // NSH reuses the same view across platform routes. Each channel owns its

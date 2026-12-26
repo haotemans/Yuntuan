@@ -8,9 +8,8 @@ import { useUiStore } from '../store/ui'
 import { palette } from '../native/palette'
 import EmptyState from '../components/EmptyState'
 import mascot from '../assets/mascot.png'
-import { Fragment } from 'preact'
+import { Fragment, computed, nextTick, onMounted, onUnmounted, ref, screen, watch } from '../screen'
 import { NButton, NCard, NSelect } from '../controls'
-import { computed, nextTick, onMounted, onUnmounted, ref, screen, watch } from '../screen'
 import './Relations.css'
 
 export default function Relations(props) {
@@ -23,12 +22,12 @@ const ChannelGraph = screen(function ChannelGraph(props) {
   const hasNodes = computed(() => data.value.nodes.length > 0)
   const loading = ref(true)
   const loadError = ref('')
-  /** @type {import('@preact/signals').Signal<any>} */
+  /** @type {import('@preact/signals-core').Signal<any>} */
   const sel = ref(null)
   const detail = ref(null)
   const detailLoading = ref(false)
   const detailError = ref('')
-  /** @type {import('@preact/signals').Signal<{ nodes: any[], edges: any[] }>} */
+  /** @type {import('@preact/signals-core').Signal<{ nodes: any[], edges: any[] }>} */
   const data = ref({ nodes: [], edges: [] })
   const selfQq = ref(0)
   const ui = useUiStore()

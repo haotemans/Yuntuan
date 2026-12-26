@@ -1,4 +1,4 @@
-import { createContext } from 'preact'
+import { createContext } from '../screen'
 
 export const FormDisabled = createContext(false)
 export const FieldLabel = createContext(undefined)

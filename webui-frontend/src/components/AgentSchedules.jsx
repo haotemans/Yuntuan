@@ -1,9 +1,8 @@
 import { api } from '../api'
 import EmptyState from './EmptyState'
-import { RouterLink } from '../router'
-import { Fragment } from 'preact'
+import { RouterLink } from '../components/RouterLink'
+import { Fragment, computed, onMounted, onUnmounted, reactive, ref, screen } from '../screen'
 import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NPopconfirm, NSelect, NTag, useMessage } from '../controls'
-import { computed, onMounted, onUnmounted, reactive, ref, screen } from '../screen'
 import './AgentSchedules.css'
 
 export default screen(function AgentSchedules(props) {

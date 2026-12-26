@@ -1,12 +1,11 @@
 import { bindPanel } from '../panel-host'
 import { api } from '../api'
-import { Fragment } from 'preact'
+import { Fragment, computed, onUnmounted, ref, screen } from '../screen'
 import { NAlert, NButton, NCard, NForm, NFormItem, NGi, NGrid, NInput, NInputNumber, NSelect, NSkeleton, NSwitch, NTimePicker } from '../controls'
-import { computed, onUnmounted, ref, screen } from '../screen'
 import './Params.css'
 
 export default screen(function Params(props) {
-  /** @type {import('@preact/signals').Signal<any>} */
+  /** @type {import('@preact/signals-core').Signal<any>} */
   const policy = ref(null)
   const loaded = ref(false)
   const saving = ref(false)
