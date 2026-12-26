@@ -132,7 +132,7 @@ function Details(props: Theme & { row: Row }) {
         </View>
         <If when={failed() === props.row.key}><Text role="alert" style={{ color: props.colors.danger, fontSize: 13 }}>复制失败，请重试</Text></If>
         <JsonCode source={json()} style={{ width: '100%', minWidth: 0, maxHeight: Math.max(220, windowSize().height - 260),
-          backgroundColor: props.colors.surfaceSoft, color: props.colors.secondary, padding: 12, borderRadius: 10 }} />
+          backgroundColor: props.colors.surfaceSoft, padding: 12, borderRadius: 10 }} />
       </View>
     </View>
   )
@@ -340,7 +340,7 @@ export function Trace(props: PageProps) {
           )}
         </If>
         <View style={{ ...surface(colors()), ...inline, padding: 10 }}>
-          <If when={view() === 'events'} fallback={
+          <If when={view() === 'events'} else={
             <ReplayFilter label="处理状态" colors={colors()} value={queue()} options={states} disabled={false} clearable onChange={showQueue} />
           }>
             <ReplayFilter label="事件类型" colors={colors()} value={kind()} options={kinds} disabled={false} clearable
@@ -349,7 +349,7 @@ export function Trace(props: PageProps) {
               <Label colors={colors()} text="日期" />
               <Calendar value={date()} onChange={event => changeDate(event.value)}
                 style={{ width: 144, height: 32, borderWidth: 1, borderRadius: 7, paddingHorizontal: 6,
-                  borderColor: colors().border, color: colors().text, backgroundColor: colors().surface }} />
+                  borderColor: colors().border, backgroundColor: colors().surface }} />
             </View>
             <If when={date()}><Action colors={colors()} label="清除日期" onPress={() => changeDate('')} /></If>
           </If>
@@ -387,7 +387,7 @@ export function Trace(props: PageProps) {
             </View>
             <View role="group" accessibilityLabel="事件详情" style={{ ...surface(colors()), minWidth: 0,
               width: stacked() ? '100%' : '40%', flexGrow: 1 }}>
-              <If when={selected()} fallback={<Label colors={colors()} muted text="选择左侧事件查看详情" />}>
+              <If when={selected()} else={<Label colors={colors()} muted text="选择左侧事件查看详情" />}>
                 {row => <Details colors={colors()} row={row()} />}
               </If>
             </View>

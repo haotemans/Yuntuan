@@ -80,6 +80,7 @@ let player, current, liveId = 0
 function calendar(ctx) {
   const element = document.createElement('input')
   element.type = 'date'
+  element.style.color = 'var(--yt-ink)'
   element.setAttribute('aria-label', '决策日期')
   element.oninput = () => ctx.emit('change', { value: element.value })
   return {
@@ -94,7 +95,7 @@ function calendar(ctx) {
 
 function codeBlock() {
   const element = document.createElement('pre')
-  element.style.cssText = 'margin:0;white-space:pre-wrap;word-break:break-all;overflow:auto;font:12px/1.65 var(--yt-code-font)'
+  element.style.cssText = 'margin:0;color:var(--yt-ink-2);white-space:pre-wrap;word-break:break-all;overflow:auto;font:12px/1.65 var(--yt-code-font)'
   const token = /("(?:\\.|[^\\"])*")(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\btrue\b|\bfalse\b|\bnull\b/g
   return {
     element,
