@@ -77,7 +77,10 @@
       "ops.logs.read",
       "ops.logs.cancel",
       "ops.logs.status",
-      "ops.logs.copy"
+      "ops.logs.copy",
+      "data.memes",
+      "data.cancelMemes",
+      "data.changeMeme"
     ]
   },
   "web": {

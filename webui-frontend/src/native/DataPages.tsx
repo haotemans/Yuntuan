@@ -1,4 +1,4 @@
-import { computed, host } from 'nsh'
+import { host } from 'nsh'
 import { platformTitle } from '../platforms'
 import { Panel, usePanel, type PageProps } from './Panel'
 
@@ -40,21 +40,6 @@ export function Relations(props: PageProps) {
   )
 }
 
-export function Meme(props: PageProps) {
-  const { state, send, bridge, ready } = usePanel({ pending: 0, active: 0, status: 'pending', busy: false, loading: true })
-  const disabled = computed(() => !ready() || state().busy)
-  return (
-    <Panel page={props} bridge={bridge} title="表情图库"
-      subtitle={'待审 ' + state().pending + ' · 已入库 ' + state().active}
-      actions={[{ label: '刷新', onPress: () => send('refresh'), disabled: disabled() || state().loading }]}
-      tabLabel="审核状态" tabs={[
-        { label: '待审队列 (' + state().pending + ')', selected: state().status === 'pending',
-          disabled: disabled(), onPress: () => send('status', 'pending') },
-        { label: '已入库 (' + state().active + ')', selected: state().status === 'active',
-          disabled: disabled(), onPress: () => send('status', 'active') },
-      ]} />
-  )
-}
-
+export { Meme } from './Meme'
 export { Trace } from './Trace'
 export { Tasks } from './Tasks'

@@ -241,7 +241,7 @@
   z-index: 11000;
 }
 .n-floating[popover]:not(:popover-open) { display: none; }
-dialog:is(.n-modal,.n-drawer,.n-preview) {
+dialog:is(.n-modal,.n-drawer) {
   padding: 0;
   border: 0;
   max-width: 100vw;
@@ -250,8 +250,8 @@ dialog:is(.n-modal,.n-drawer,.n-preview) {
   background: var(--yt-surface);
   box-shadow: 0 6px 36px #0003;
 }
-dialog:is(.n-modal,.n-drawer,.n-preview)[open] { display: flex; flex-direction: column; }
-dialog:is(.n-modal,.n-drawer,.n-preview)::backdrop { background: rgb(16 24 39 / .46); }
+dialog:is(.n-modal,.n-drawer)[open] { display: flex; flex-direction: column; }
+dialog:is(.n-modal,.n-drawer)::backdrop { background: rgb(16 24 39 / .46); }
 dialog.n-modal { width: calc(100vw - 32px); max-height: calc(100dvh - 32px); border-radius: 14px; }
 dialog.n-drawer { height: 100dvh; margin: 0; }
 dialog.n-drawer.n-right { margin-left: auto; }
@@ -260,8 +260,3 @@ dialog.n-drawer.n-left { margin-right: auto; }
 .n-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 16px; font-weight: 600; }
 .n-dialog-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 12px 20px 20px; }
 .n-close { font-size: 20px; line-height: 1; }
-.n-image { display: block; border: 0; background: transparent; padding: 0; width: 100%; }
-.n-image img { display: block; }
-.n-preview { border-radius: 10px; }
-.n-preview .n-close { align-self: flex-end; }
-.n-preview img { max-width: 96vw; max-height: calc(96dvh - 32px); object-fit: contain; }

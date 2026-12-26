@@ -1,4 +1,4 @@
-import { createContext, useContext, onMounted, onUnmounted, ref, screen } from '../screen'
+import { createContext, useContext, onMounted, onUnmounted, screen } from '../screen'
 import { classes, styleOf } from './shared'
 
 const CloseDialog = createContext(null)
@@ -67,19 +67,3 @@ export function NDrawerContent(props) {
     </>
   )
 }
-
-export const NImage = screen(function NImage(props) {
-  const preview = ref(false)
-  const setPreview = open => { preview.value = open }
-  return () => (
-    <>
-      <button type="button" class="n-image" onClick={() => setPreview(true)}>
-        <img src={props.src} alt={props.alt} {...props.imgProps} onError={props.onError} />
-      </button>
-      <Dialog show={preview.value} title={props.alt} onUpdateShow={setPreview} className="n-preview">
-        <CloseButton />
-        <img src={props.src} alt={props.alt} />
-      </Dialog>
-    </>
-  )
-})

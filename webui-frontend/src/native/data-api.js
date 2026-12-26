@@ -1,3 +1,4 @@
+import { galleryCall, galleryImage } from './meme-host'
 import { effect } from '@preact/signals-core'
 import { api, isLoggedIn } from '../api'
 import { subscribeWs, wsConnected } from '../ws'
@@ -122,6 +123,7 @@ function codeBlock() {
 
 export function registerData(instance) {
   player = instance
+  player.registerComponent('yuntuan.GalleryImage', galleryImage)
   player.registerComponent('yuntuan.Calendar', calendar)
   player.registerComponent('yuntuan.JsonCode', codeBlock)
 }
@@ -190,6 +192,9 @@ async function trace(name, args) {
 export async function dataCall(name, args) {
   try {
     switch (name) {
+      case 'data.memes':
+      case 'data.changeMeme':
+      case 'data.cancelMemes': return await galleryCall(name, args)
       case 'data.tasks': return await tasks(args)
       case 'data.task': return await detail(args.id)
       case 'data.control':
