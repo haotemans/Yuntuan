@@ -34,7 +34,7 @@ test('shows separate running platforms and saves QQ official credentials without
   await draft.fill('127.0.0.1:6200')
   await official.getByRole('switch').click()
   await official.getByRole('textbox',{name:'AppID',exact:true}).fill('123456')
-  const secret = official.getByLabel('AppSecret',{exact:true})
+  const secret = official.locator('input[type=password]').and(official.getByLabel('AppSecret',{exact:true}))
   await secret.fill('fixture-secret')
   await official.getByRole('button',{name:'保存配置',exact:true}).click()
   await expect(official.getByRole('status')).toHaveText('已保存，重启云团后生效。')

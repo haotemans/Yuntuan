@@ -1,6 +1,5 @@
 import { cleanup, computed, host } from 'nsh'
 import { Panel, usePanel, type PageProps } from './Panel'
-import { Metrics } from './OpsControls'
 export { Backup } from './Backup'
 export { Plugins } from './Plugins'
 
@@ -9,33 +8,7 @@ function pollEvery(ms: number, tick: () => void) {
   cleanup(() => clearInterval(timer))
 }
 
-export function Logs(props: PageProps) {
-  const { state, send, bridge } = usePanel({
-    tab: 'logs', paused: false, history: false, loading: true, warning: '',
-    pid: '—', uptime: '—', cpu: '—', memory: '—',
-  })
-  const process = computed(() => state().tab === 'process')
-  const live = computed(() => !process() && !state().paused && !state().history)
-  pollEvery(2000, () => { if (live() && !state().loading) send('live') })
-  pollEvery(10000, () => send('status'))
-  return (
-    <Panel page={props} bridge={bridge} title="运行控制台" subtitle="日志与运行状态"
-      notice={process() ? '每 10 秒更新' : state().history ? '历史记录' : state().paused ? '已暂停更新' : '每 2 秒更新'}
-      tone={live() || process() ? 'ok' : 'muted'} warning={state().warning}
-      actions={[{ label: '刷新', disabled: state().loading, onPress: () => send('refresh') }]}
-      tabLabel="控制台视图" tabs={[
-        { label: '运行日志', selected: !process(), onPress: () => send('tab', 'logs') },
-        { label: '进程与组件', selected: process(), onPress: () => send('tab', 'process') },
-      ]}>
-      <Metrics page={props} label="主进程状态" cards={[
-        { label: '主进程', value: state().pid + ' PID' },
-        { label: '运行时长', value: state().uptime },
-        { label: 'CPU 占用', value: state().cpu },
-        { label: '内存占用', value: state().memory },
-      ]} />
-    </Panel>
-  )
-}
+export { Logs } from './Logs'
 
 export function Schedules(props: PageProps) {
   const { state, send, bridge } = usePanel({ mode: 'agent', loading: true, error: '' })

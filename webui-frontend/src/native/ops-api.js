@@ -80,9 +80,64 @@ async function plugins(poll) {
   }
 }
 
+let logRequest
+async function readLogs({ session, live, level, target, search, date, before, after }) {
+  if (live && document.hidden) return { skipped: true }
+  const params = new URLSearchParams({ limit: '100' })
+  if (level) params.set('level', level)
+  if (target) params.set('target', target)
+  if (search) params.set('search', search)
+  if (date) {
+    const start = new Date(date + 'T00:00:00'), end = new Date(start)
+    end.setDate(end.getDate() + 1)
+    params.set('from_ts', String(start.getTime()))
+    params.set('until_ts', String(end.getTime()))
+  }
+  if (before) params.set('before_id', String(before))
+  if (after) params.set('after_id', String(after))
+  logRequest?.controller.abort()
+  const request = { session, controller: new AbortController() }
+  logRequest = request
+  try {
+    const { data } = await api.get('/logs?' + params, { signal: request.controller.signal })
+    return {
+      entries: (data.entries || []).map(entry => {
+        const ts = new Date(entry.ts)
+        return { entry, day: ts.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }),
+          time: ts.toLocaleTimeString('zh-CN', { hour12: false }), full: ts.toLocaleString('zh-CN', { hour12: false }) }
+      }),
+      latest: data.latest_id || 0, more: !!data.has_more, gap: !!data.gap,
+      storage: data.storage || {}, targets: data.targets || [],
+    }
+  } finally {
+    if (logRequest === request) logRequest = null
+  }
+}
+
+async function runtimeStatus() {
+  const { data } = await api.get('/runtime/status')
+  const process = data.process || {}
+  return {
+    pid: String(process.pid ?? '—'), cpu: process.cpu_percent, memory: process.memory_bytes, uptime: data.uptime_secs,
+    restarts: data.total_restarts, bash: !!data.bash_registered,
+    children: (process.children || []).map(({ pid, name, run_time_secs, memory_bytes }) => ({ pid, name, run_time_secs, memory_bytes })),
+    components: (data.components || []).map(({ name, state, restarts, reason, changed_at }) =>
+      ({ name, state, restarts, reason, changed: new Date(changed_at * 1000).toLocaleString('zh-CN', { hour12: false }) })),
+    platforms: (data.platforms || []).map(({ id, state }) => ({ id, state })),
+  }
+}
+
 export async function opsCall(name, args) {
   try {
     switch (name) {
+      case 'ops.logs.read': return await readLogs(args)
+      case 'ops.logs.status': return await runtimeStatus()
+      case 'ops.logs.cancel':
+        if (logRequest?.session === args.session) logRequest?.controller.abort()
+        return {}
+      case 'ops.logs.copy':
+        await navigator.clipboard.writeText(JSON.stringify(args.entry, null, 2))
+        return {}
       case 'ops.backup.config': return await policy()
       case 'ops.backup.save': return await savePolicy(args)
       case 'ops.backup.list': {

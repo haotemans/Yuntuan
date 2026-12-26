@@ -80,7 +80,8 @@ let player, current, liveId = 0
 function calendar(ctx) {
   const element = document.createElement('input')
   element.type = 'date'
-  element.style.color = 'var(--yt-ink)'
+  element.style.colorScheme = 'var(--yt-controls-scheme)'
+  element.style.color = 'var(--yt-ink-1)'
   element.setAttribute('aria-label', '决策日期')
   element.oninput = () => ctx.emit('change', { value: element.value })
   return {

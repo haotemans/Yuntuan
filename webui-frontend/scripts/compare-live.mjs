@@ -261,10 +261,10 @@ async function sample(root, route) {
     if (editor) {
       // A heading alone also appears while the lazy editor is still loading.
       for (const label of ['执行时刻（北京时间）', 'Bash 未启用，请先部署沙箱', '每 30 秒']) {
-        await page.getByText(label, { exact: true }).waitFor({ timeout: 8000 })
+        await page.getByText(label, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 8000 })
       }
       // Scroll the same pane through the same fractions without changing any settings.
-      workload = await measure(cdp, () => page.getByText('执行时刻（北京时间）', { exact: true }).evaluate(async label => {
+      workload = await measure(cdp, () => page.getByText('执行时刻（北京时间）', { exact: true }).filter({ visible: true }).first().evaluate(async label => {
         let area = label.parentElement
         while (area && !(area.scrollHeight > area.clientHeight && /auto|scroll/.test(getComputedStyle(area).overflowY))) {
           area = area.parentElement

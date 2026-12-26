@@ -25,7 +25,7 @@
       "title": "运行控制台与日志采集",
       "status": "新增代码入口（真实服务验收待完成）",
       "doc": "docs/features/runtime/console.md",
-      "source": ["crates/core/src/runtime_logs.rs", "crates/yuantuan/src/logging.rs", "crates/webui/src/logs_api.rs", "webui-frontend/src/views/Logs.jsx"],
+      "source": ["crates/core/src/runtime_logs.rs", "crates/yuantuan/src/logging.rs", "crates/webui/src/logs_api.rs", "webui-frontend/src/native/Logs.tsx"],
       "tests": ["crates/core/src/runtime_logs.rs", "crates/yuantuan/src/logging.rs", "crates/webui/src/logs_api.rs", "webui-frontend/tests/logs-flow.spec.js"],
       "module": "runtime"
     },
