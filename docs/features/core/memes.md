@@ -23,6 +23,10 @@
 - 模型须支持图片输入；不支持、失败和不明确结果均不自动入库。GIF 按首帧判断；归入图库并不意味着每轮都发图，没有合适用途就不用表情替代回答。
 - API 与分页边界见[图库功能记录](../../changes/meme-gallery.md)；测试入口见下方。
 
+## 面板交互
+
+NSH 显示待审和已入库数量并管理页签、刷新与忙碌状态。图片、审核详情和批量操作留在图库控件中。见 [NSH 页面实现](../../../webui-frontend/src/native/DataPages.tsx)。
+
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/meme_pack.rs`](../../../crates/core/src/meme_pack.rs)

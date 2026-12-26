@@ -1,8 +1,9 @@
+import { bindPanel } from '../panel-host'
 import { h } from 'preact'
 import { api } from '../api'
 import { fmtTs } from '../fmt'
 import EmptyState from '../components/EmptyState'
-import { NButton, NCard, NDataTable, NForm, NFormItem, NGi, NGrid, NInput, NInputNumber, NPopconfirm, NSpace, NSwitch } from '../controls'
+import { NButton, NCard, NDataTable, NForm, NFormItem, NGi, NGrid, NInput, NInputNumber, NPopconfirm, NSwitch } from '../controls'
 import { classes, computed, onMounted, ref, screen } from '../screen'
 import './Backup.css'
 
@@ -10,6 +11,9 @@ export default screen(function Backup(props) {
   const cfg = ref({ enabled: false, repo_url: '', pat_env: 'YUANTUAN_BACKUP_PAT', daily_time: '03:00', keep_days: 7 })
   const backups = ref([])
   const running = ref(false)
+  const loading = ref(false)
+  const configError = ref('')
+  const listError = ref('')
   const saving = ref(false)
   const lastRun = ref('')
   const lastRunOk = ref(false)
@@ -74,17 +78,24 @@ export default screen(function Backup(props) {
   }
 
   async function loadBackups() {
-    try {
-      const { data } = await api.get('/backup/list')
-      backups.value = data.backups || []
-    } catch { /* ignore */ }
+    const { data } = await api.get('/backup/list')
+    backups.value = data.backups || []
   }
 
   async function reload() {
-    await Promise.all([loadConfig(), loadBackups()])
+    if (loading.value || running.value) return
+    loading.value = true
+    try {
+      const [config, list] = await Promise.allSettled([loadConfig(), loadBackups()])
+      configError.value = config.status === 'rejected' ? '备份策略读取失败，请刷新重试' : ''
+      listError.value = list.status === 'rejected' ? '归档列表读取失败，请刷新重试' : ''
+    } finally {
+      loading.value = false
+    }
   }
 
   async function runNow() {
+    if (running.value || loading.value) return
     running.value = true
     lastRun.value = ''
     try {
@@ -92,7 +103,8 @@ export default screen(function Backup(props) {
       lastRunOk.value = true
       const pushed = data.pushed ? ' · 已推送远端' : (data.push_error ? ` · 远端未同步` : '')
       lastRun.value = `${data.file} (${fmtSize(data.size_bytes)})${pushed}`
-      await loadBackups()
+      try { await loadBackups(); listError.value = '' }
+      catch { listError.value = '备份已完成，归档列表更新失败，请刷新重试' }
     } catch (e) {
       lastRunOk.value = false
       lastRun.value = e.response?.data?.error || '备份失败'
@@ -140,69 +152,15 @@ export default screen(function Backup(props) {
     }
   }
 
+  bindPanel(props, () => ({
+    count: backups.value.length, size: totalSize.value, last: lastBackupAgo.value,
+    enabled: !!(cfg.value.enabled && cfg.value.repo_url), loading: loading.value, running: running.value,
+    notice: lastRun.value, ok: lastRunOk.value, error: configError.value || listError.value,
+  }), { refresh: reload, run: runNow })
   onMounted(reload)
 
   return () => (
     <div class="yt-page">
-      <div class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>{"数据备份"}</h1>
-          <span class="yt-page-sub mono">
-            {backups.value.length}
-            {" 个归档"}
-          </span>
-        </div>
-        <NSpace align="center" size={10}>
-          {(lastRun.value) ? <span class={classes(['run-msg', lastRunOk.value ? 'ok' : 'fail'])}>{lastRun.value}</span> : null}
-          <NButton size="small" secondary onClick={reload}>{"刷新"}</NButton>
-          <NButton size="small" type="primary" loading={running.value} onClick={runNow}>{running.value ? '正在备份…' : '立即备份'}</NButton>
-        </NSpace>
-      </div>
-      <NGrid cols="1 s:2 l:4" xGap={16} yGap={16} responsive="screen">
-        <NGi>
-          <NCard class="stat-card" size="small">
-            <div class="stat-label">
-              <span
-                class="stat-chip"
-                style={{ background: cfg.value.enabled && cfg.value.repo_url ? 'var(--yt-ok)' : 'var(--yt-warning)' }}
-               />
-              {" 自动备份状态 "}
-            </div>
-            <div class="stat-foot">
-              <span class="stat-num">{cfg.value.enabled && cfg.value.repo_url ? '已启用' : '未启用'}</span>
-            </div>
-          </NCard>
-        </NGi>
-        <NGi>
-          <NCard class="stat-card" size="small">
-            <div class="stat-label">
-              <span class="stat-chip" style="background: var(--yt-primary)" />
-              {" 本地归档数量 "}
-            </div>
-            <div class="stat-foot"><span class="stat-num mono">{backups.value.length}</span></div>
-          </NCard>
-        </NGi>
-        <NGi>
-          <NCard class="stat-card" size="small">
-            <div class="stat-label">
-              <span class="stat-chip" style="background: var(--yt-violet)" />
-              {" 归档总体积 "}
-            </div>
-            <div class="stat-foot"><span class="stat-num mono">{totalSize.value}</span></div>
-          </NCard>
-        </NGi>
-        <NGi>
-          <NCard class="stat-card" size="small">
-            <div class="stat-label">
-              <span class="stat-chip" style="background: var(--yt-ok)" />
-              {" 最近备份时间 "}
-            </div>
-            <div class="stat-foot">
-              <span class="stat-num mono" style="font-size: 20px">{lastBackupAgo.value}</span>
-            </div>
-          </NCard>
-        </NGi>
-      </NGrid>
       <NGrid cols="1 l:2" xGap={16} yGap={16} responsive="screen">
         <NGi>
           <NCard title="备份策略与远端同步" size="small">
@@ -243,7 +201,7 @@ export default screen(function Backup(props) {
               </NFormItem>
             </NForm>
             <div class="form-actions">
-              <NButton type="primary" size="small" secondary loading={saving.value} onClick={save}>{"保存备份策略"}</NButton>
+              <NButton type="primary" size="small" secondary loading={saving.value} disabled={loading.value || !!configError.value} onClick={save}>{"保存备份策略"}</NButton>
               {(saveMsg.value) ? <span class={classes(['run-msg', saveOk.value ? 'ok' : 'fail'])}>{saveMsg.value}</span> : null}
             </div>
           </NCard>

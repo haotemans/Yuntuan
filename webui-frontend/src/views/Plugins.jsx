@@ -1,3 +1,4 @@
+import { bindPanel } from '../panel-host'
 import { useRouter } from '../router'
 import { api } from '../api'
 import PluginCard from '../components/PluginCard'
@@ -6,8 +7,8 @@ import { pluginStatus } from '../plugin-ui'
 import { STATUS_LABELS } from '../platforms'
 import { Fragment } from 'preact'
 import { RouterLink } from '../router'
-import { NAlert, NButton, NInput, NSkeleton, NTag, useMessage } from '../controls'
-import { classes, computed, onMounted, onUnmounted, ref, screen } from '../screen'
+import { NAlert, NButton, NSkeleton, NTag, useMessage } from '../controls'
+import { computed, onMounted, onUnmounted, ref, screen } from '../screen'
 import './Plugins.css'
 
 export default screen(function Plugins(props) {
@@ -16,7 +17,6 @@ export default screen(function Plugins(props) {
   const plugins = ref([])
   const channels = ref([])
   const category = ref('all')
-  const categories = [{value:'all',label:'全部类型'}, {value:'core',label:'核心插件'}, {value:'channel',label:'渠道插件'}]
   const channelTitle = id => ({onebot:'OneBot 11',qq_official:'QQ 官方机器人',web_chat:'Web Chat'}[id] || id)
   const categoryOf = plugin => plugin.category === 'channel' ? 'channel' : 'core'
   const visibleChannels = computed(() => category.value === 'core' ? [] : channels.value.filter(c => {
@@ -41,9 +41,9 @@ export default screen(function Plugins(props) {
   const channelEnabled = channel => ['online','offline','connecting','reconnecting','error'].includes(channel.state)
   const channelAttention = channel => ['offline','error','reconnecting'].includes(channel.state)
   const filters = computed(() => [
-    { value:'all', label:'全部', count:scopedPlugins.value.length + scopedChannels.value.length },
-    { value:'enabled', label:'已启用', count:scopedPlugins.value.filter(p => p.enabled).length + scopedChannels.value.filter(channelEnabled).length },
-    { value:'attention', label:'待处理', count:scopedPlugins.value.filter(needsAttention).length + scopedChannels.value.filter(channelAttention).length },
+    { value:'all', count:scopedPlugins.value.length + scopedChannels.value.length },
+    { value:'enabled', count:scopedPlugins.value.filter(p => p.enabled).length + scopedChannels.value.filter(channelEnabled).length },
+    { value:'attention', count:scopedPlugins.value.filter(needsAttention).length + scopedChannels.value.filter(channelAttention).length },
   ])
   const filtered = computed(() => plugins.value.filter(p => {
     if (category.value !== 'all' && categoryOf(p) !== category.value) return false
@@ -52,7 +52,6 @@ export default screen(function Plugins(props) {
     return [p.name, p.display_name, p.description, p.presentation?.purpose].join(' ').toLowerCase().includes(query.value.toLowerCase().trim())
   }))
   let disposed = false
-  let timer
   let inflight = false
   async function load() {
     if (inflight || disposed) return
@@ -89,54 +88,21 @@ export default screen(function Plugins(props) {
       pending.value = next
     }
   }
-  async function poll() {
-    if (!disposed && !document.hidden) await load()
-    if (!disposed) timer = setTimeout(poll, 2500)
-  }
-  onMounted(() => { void poll() })
-  onUnmounted(() => { disposed = true; clearTimeout(timer) })
+  bindPanel(props, () => ({
+    loaded: !loading.value && !loadError.value, readyCount: readyCount.value, channels: channels.value.length,
+    category: category.value, filter: filter.value,
+    counts: filters.value.map(item => item.count),
+  }), {
+    category: value => { if (['all', 'core', 'channel'].includes(value)) category.value = value },
+    filter: value => { if (filters.value.some(item => item.value === value)) filter.value = value },
+    query: value => { query.value = value || '' },
+    poll: () => { if (!document.hidden) return load() },
+  })
+  onMounted(load)
+  onUnmounted(() => { disposed = true })
 
   return () => (
     <div class="yt-page plugins-page">
-      <header class="yt-page-head">
-        <h1 class="yt-page-title" tabIndex={-1}>{"插件"}</h1>
-        {(!loading.value && !loadError.value) ? <div class="yt-page-sub" aria-live="polite">
-          {readyCount.value}
-          {" 个工具插件已加载 · "}
-          {channels.value.length}
-          {" 个接入通道"}
-        </div> : null}
-      </header>
-      <div class="plugin-categories" role="group" aria-label="插件分类">
-        {((categories) ?? []).map((item) => (<button
-          key={item.value}
-          class={classes({ selected: category.value === item.value })}
-          aria-pressed={category.value === item.value}
-          onClick={$event => { category.value = item.value }}
-        >{item.label}</button>))}
-      </div>
-      <div class="yt-toolbar plugins-toolbar">
-        <div class="plugin-filters" role="group" aria-label="筛选插件">
-          {((filters.value) ?? []).map((item) => (<button
-            key={item.value}
-            class={classes({ selected: filter.value === item.value })}
-            aria-pressed={filter.value === item.value}
-            onClick={$event => { filter.value = item.value }}
-          >
-            {item.label}
-            {" "}
-            <span>{item.count}</span>
-          </button>))}
-        </div>
-        <NInput
-          onUpdateValue={$event => { query.value = $event }}
-          value={query.value}
-          class="plugin-search"
-          clearable
-          placeholder="搜索插件名称或用途"
-          aria-label="搜索插件"
-         />
-      </div>
       {(loadError.value) ? <NAlert type="error" bordered={false}>
         {loadError.value}
         {" "}

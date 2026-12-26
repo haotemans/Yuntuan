@@ -1,71 +1,5 @@
 @scope ([data-screen="Logs"]) {
-  .runtime-metrics, time, .log-level, .log-target, .log-field { font-variant-numeric: tabular-nums; }
-  .runtime-metrics {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-  }
-  .runtime-metrics article {
-    display: flex;
-    gap: 14px;
-    align-items: center;
-    padding: 18px 20px;
-    background: var(--yt-surface);
-    border: 1px solid var(--yt-card-border);
-    border-radius: 12px;
-    box-shadow: var(--yt-card-shadow);
-    min-width: 0;
-  }
-  .metric-icon {
-    width: 36px;
-    height: 36px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    border-radius: 9px;
-    color: var(--yt-primary);
-    background: var(--yt-primary-soft);
-  }
-  .runtime-metrics article div > span {
-    color: var(--yt-ink-3);
-    font-size: 12px;
-  }
-  .runtime-metrics strong {
-    display: block;
-    font-size: 23px;
-    line-height: 1.6;
-    font-weight: 600;
-    color: var(--yt-ink-1);
-  }
-  .runtime-metrics small {
-    font-size: 11px;
-    font-weight: 400;
-    color: var(--yt-ink-3);
-    margin-left: 8px;
-  }
-  .runtime-tabs {
-    position: relative;
-  }
-  .capture-state {
-    position: absolute;
-    right: 0;
-    top: 8px;
-    font-size: 12px;
-    display: flex;
-    gap: 7px;
-    align-items: center;
-    color: var(--yt-ink-3);
-  }
-  .capture-state i {
-    width: 6px;
-    height: 6px;
-    background: var(--yt-ink-3);
-    border-radius: 50%;
-  }
-  .capture-state i.live {
-    background: var(--yt-danger);
-    box-shadow: 0 0 0 3px var(--yt-danger-soft);
-  }
+  time, .log-level, .log-target, .log-field { font-variant-numeric: tabular-nums; }
   .log-filters > .n-select-wrap {
     width: 130px;
   }
@@ -485,13 +419,6 @@
     }
   }
   @media (max-width: 1150px) {
-    .runtime-metrics article {
-      padding: 14px;
-      gap: 10px;
-    }
-    .runtime-metrics strong {
-      font-size: 20px;
-    }
     .log-workspace {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -504,21 +431,6 @@
     }
   }
   @media (max-width: 650px) {
-    .runtime-metrics {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .metric-icon {
-      width: 30px;
-      height: 30px;
-    }
-    .runtime-tabs {
-      padding-bottom: 26px;
-    }
-    .capture-state {
-      top: auto;
-      bottom: 0;
-    }
     .log-filters > .n-select-wrap, .log-filters > .n-select-wrap:nth-child(2) {
       width: calc(50% - 5px);
     }

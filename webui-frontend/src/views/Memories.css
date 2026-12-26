@@ -1,5 +1,4 @@
 @scope ([data-screen="Memories"]) {
-  .topbar { margin-bottom: 12px; }
   .memory-toolbar { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(180px, 280px); gap: 12px; }
   .memory-toolbar.profile-toolbar { grid-template-columns: 1fr; }
   .person-activity, .message-filters { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin: 12px 0; color: var(--yt-ink-3); font-size: 12px; }

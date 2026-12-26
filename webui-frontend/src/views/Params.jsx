@@ -1,7 +1,8 @@
+import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import { Fragment } from 'preact'
-import { NAlert, NButton, NCard, NForm, NFormItem, NGi, NGrid, NInput, NInputNumber, NSelect, NSkeleton, NSpace, NSwitch, NTimePicker } from '../controls'
-import { classes, computed, onMounted, ref, screen } from '../screen'
+import { NAlert, NButton, NCard, NForm, NFormItem, NGi, NGrid, NInput, NInputNumber, NSelect, NSkeleton, NSwitch, NTimePicker } from '../controls'
+import { computed, onUnmounted, ref, screen } from '../screen'
 import './Params.css'
 
 export default screen(function Params(props) {
@@ -44,19 +45,30 @@ export default screen(function Params(props) {
     set: (v) => { f.value.reply.total_budget_ms = Math.max(1, v || 1) * 1000 },
   })
 
-  onMounted(async () => {
-    const { data } = await api.get('/config')
-    const c = data.config || {}
-    whole.value = c
-    for (const k of ['consolidation', 'context', 'reply', 'prefilter', 'pipeline', 'meme', 'sandbox']) {
-      if (c[k]) f.value[k] = { ...f.value[k], ...c[k] }
+  const loadError = ref('')
+  const lifetime = new AbortController()
+  onUnmounted(() => lifetime.abort())
+  async function load() {
+    loadError.value = ''
+    try {
+      const { data } = await api.get('/config', { signal: lifetime.signal })
+      const c = data.config
+      if (!c || typeof c !== 'object' || Array.isArray(c)) throw Error()
+      whole.value = c
+      for (const k of ['consolidation', 'context', 'reply', 'prefilter', 'pipeline', 'meme', 'sandbox']) {
+        if (c[k]) f.value[k] = { ...f.value[k], ...c[k] }
+      }
+      loaded.value = true
+    } catch (e) {
+      loadError.value = e.response?.data?.error || '读取运行参数失败'
+      return
     }
-    loaded.value = true
-    try { agentStatus.value = (await api.get('/runtime/agent')).data } catch { /* Keep configuration usable when status is unavailable. */ }
-    try { policy.value = (await api.get('/decisions/status?limit=0')).data.policy } catch { /* unknown policy stays explicit */ }
-  })
+    try { agentStatus.value = (await api.get('/runtime/agent', { signal: lifetime.signal })).data } catch { /* Keep configuration usable when status is unavailable. */ }
+    try { policy.value = (await api.get('/decisions/status?limit=0', { signal: lifetime.signal })).data.policy } catch { /* unknown policy stays explicit */ }
+  }
 
   async function save() {
+    if (!loaded.value || saving.value) return
     saving.value = true
     text.value = ''
     restartList.value = []
@@ -84,20 +96,14 @@ export default screen(function Params(props) {
     }
   }
 
+  bindPanel(props, () => ({
+    loaded: loaded.value, error: loadError.value, saving: saving.value, message: text.value, ok: ok.value,
+    restart: restartList.value.join('、'),
+  }), { refresh: load, save })
+
   return () => (
     <div class="yt-page">
-      <div class="yt-page-head">
-        <div class="yt-page-head-left"><h1 class="yt-page-title" tabIndex={-1}>{"运行参数"}</h1></div>
-        <NSpace align="center" size={10}>
-          {(text.value) ? <span class={classes(['save-msg', ok.value ? 'ok' : 'fail'])}>{text.value}</span> : null}
-          <NButton type="primary" size="small" loading={saving.value} onClick={save}>{"保存运行参数"}</NButton>
-        </NSpace>
-      </div>
-      {(restartList.value.length) ? <NAlert type="warning" bordered={false}>
-        {" 以下配置项需重启服务后生效："}
-        {restartList.value.join('、')}
-      </NAlert> : null}
-      {(!loaded.value) ? <NSkeleton text repeat={10} /> : <Fragment>
+      {!loaded.value ? (loadError.value ? null : <NSkeleton text repeat={10} />) : <Fragment>
         <NGrid cols="1 m:2" xGap={16} yGap={16} responsive="screen">
           <NGi>
             <div class="param-col">

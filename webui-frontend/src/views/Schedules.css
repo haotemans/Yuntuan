@@ -1,6 +1,4 @@
 @scope ([data-screen="Schedules"]) {
-  .yt-page-title { margin: 0; }
-  .schedule-tabs { margin-bottom: 16px; }
   .schedules-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
   .schedules-grid > * { min-width: 0; }
   .create-actions { display: flex; justify-content: flex-end; margin-top: 12px; }

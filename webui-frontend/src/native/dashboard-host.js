@@ -1,6 +1,6 @@
 import { api, isLoggedIn } from '../api'
 import { mergeEventRows, messageEventKey } from '../event-feed'
-import { eventSummary, fmtAgo, fmtUptime, kindLabel } from '../fmt'
+import { eventSummary, fmtUptime, kindLabel } from '../fmt'
 import { useUiStore } from '../store/ui'
 import { subscribeWs } from '../ws'
 import '../components/HourBars.css'
@@ -76,14 +76,22 @@ function remember(session, item) {
   return true
 }
 
-function preview(session) {
+function summary(item) {
   return {
-    session: session.id, sequence: ++session.sequence, hours: session.hours,
-    rows: session.rows.map(item => ({
-      id: messageEventKey(item) ?? (item.id != null ? 'event:' + item.id : item._key),
-      kind: item.kind, label: kindLabel(item.kind), text: eventSummary(item), ago: fmtAgo(item.ts),
-    })),
+    id: messageEventKey(item) ?? (item.id != null ? 'event:' + item.id : item._key),
+    kind: item.kind, label: kindLabel(item.kind), text: eventSummary(item), ts: item.ts,
   }
+}
+
+// HTTP snapshots replace the list. Once the snapshot has settled, send only
+// the newly arrived summaries. Never retain complete payloads in the visible list.
+function preview(session, incremental = false) {
+  const prepend = incremental && !session.pending && session.canAppend && session.added < 8
+  const rows = prepend ? session.rows.slice(0, session.added) : session.rows
+  session.added = 0
+  session.canAppend = incremental && !session.pending
+  return { session: session.id, sequence: ++session.sequence, hours: session.hours,
+    now: Math.floor(Date.now() / 1000), prepend, rows }
 }
 
 async function events(session) {
@@ -98,7 +106,7 @@ async function events(session) {
       remember(session, item)
       countHour(session, item)
     }
-    session.rows = rows.slice(0, 8).map(item => item.id == null && !item._key ? { ...item, _key: 'row:' + ++session.uid } : item)
+    session.rows = rows.slice(0, 8).map(item => summary(item.id == null && !item._key ? { ...item, _key: 'row:' + ++session.uid } : item))
     return preview(session)
   } finally {
     session.pending = null
@@ -114,7 +122,8 @@ function receive(session, event) {
     session.pending.unshift(item)
     if (session.pending.length > 500) session.pending.pop()
   }
-  session.rows.unshift(item)
+  session.rows.unshift(summary(item))
+  session.added++
   if (session.rows.length > 8) session.rows.pop()
   countHour(session, item)
   if (['MessageReceived', 'BubbleSent', 'DecisionMade', 'TaskCreated', 'TaskFinished'].includes(item.kind)) {
@@ -135,7 +144,7 @@ function publish(session) {
   })
   const changed = session.changed
   session.changed = false
-  player.hostEvent('dashboard.live', { ...preview(session), changed })
+  player.hostEvent('dashboard.live', { ...preview(session, true), changed })
 }
 
 function close() {
@@ -152,7 +161,7 @@ export async function dashboardCall(name, args) {
   if (name === 'dashboard.open') {
     close()
     const session = current = { id: args.session, abort: new AbortController(), rows: [], seen: new Set(),
-      sequence: 0, uid: 0, revision: 0, pending: [], hours: emptyHours(), changed: false }
+      sequence: 0, added: 0, uid: 0, revision: 0, pending: [], hours: emptyHours(), changed: false }
     session.off = subscribeWs(event => receive(session, event))
     return true
   }
@@ -220,6 +229,7 @@ function usageGrid(ctx) {
     setProp(key, value) {
       if (key !== 'grid' || !value || !current?.usage) return
       if (value.revision !== current.revision) return
+      if (snapshot === current.usage && hourly === value.hourly) return
       snapshot = current.usage
       hourly = value.hourly
       cells = hourly ? snapshot.hours : snapshot.daily
@@ -245,7 +255,6 @@ function usageGrid(ctx) {
         button.dataset.cell = String(index)
         button.type = 'button'
         button.title = label + ' · ' + item.tokens + ' tokens · ' + item.calls + ' 次调用'
-        button.setAttribute('aria-label', button.title)
         const active = index === (hourly ? snapshot.hour : snapshot.day)
         button.tabIndex = active ? 0 : -1
         button.setAttribute('aria-pressed', String(active))
@@ -281,6 +290,7 @@ function hourBars() {
       in: svg(group, 'rect', { x, width: 8.5, rx: 2, class: 'hb-in' }),
       out: svg(group, 'rect', { x: x + 10.5, width: 8.5, rx: 2, class: 'hb-out' }) }
   })
+  let previous, previousCeiling
   return {
     element,
     setProp(key, value) {
@@ -289,8 +299,9 @@ function hourBars() {
       const max = Math.max(1, ...hours.flatMap(h => [h.in, h.out]))
       const step = Math.max(1, Math.pow(10, Math.floor(Math.log10(max))) / 2)
       const ceiling = Math.ceil(max / (step * 4)) * step * 4
-      ticks.forEach((tick, i) => { tick.textContent = String(Math.round(ceiling * i / 4)) })
+      if (ceiling !== previousCeiling) ticks.forEach((tick, i) => { tick.textContent = String(Math.round(ceiling * i / 4)) })
       hours.forEach((h, i) => {
+        if (ceiling === previousCeiling && previous[i].in === h.in && previous[i].out === h.out) return
         const col = columns[i]
         col.title.textContent = col.label + ' · 收到 ' + h.in + ' / 发送 ' + h.out
         for (const direction of ['in', 'out']) {
@@ -299,6 +310,8 @@ function hourBars() {
           col[direction].setAttribute('height', String(height))
         }
       })
+      previous = hours
+      previousCeiling = ceiling
     },
   }
 }
@@ -341,6 +354,7 @@ function countUp() {
       cancelAnimationFrame(frame)
       const target = Number(value)
       const from = currentValue
+      if (from === target && element.textContent === String(value)) return
       if (!Number.isFinite(from) || !Number.isFinite(target) || from === target || matchMedia('(prefers-reduced-motion: reduce)').matches) {
         currentValue = target
         element.textContent = value

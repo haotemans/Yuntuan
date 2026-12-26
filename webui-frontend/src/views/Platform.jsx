@@ -1,6 +1,7 @@
+import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NSwitch, NTag } from '../controls'
-import { classes, computed, onMounted, onUnmounted, ref, screen } from '../screen'
+import { classes, computed, onUnmounted, ref, screen } from '../screen'
 import './Platform.css'
 
 export default screen(function Platform(props) {
@@ -37,9 +38,12 @@ export default screen(function Platform(props) {
   const loadError = ref('')
   const statusError = ref('')
 
+  const lifetime = new AbortController()
+  onUnmounted(() => lifetime.abort())
+
   async function loadStatuses() {
     try {
-      const {data} = await api.get('/platforms')
+      const {data} = await api.get('/platforms', { signal: lifetime.signal })
       statuses.value = data.platforms || []
       statusError.value = ''
     } catch {
@@ -65,7 +69,7 @@ export default screen(function Platform(props) {
     loading.value = true
     const statusRequest = loadStatuses()
     try {
-      const {data} = await api.get('/config')
+      const {data} = await api.get('/config', { signal: lifetime.signal })
       for (const {id} of platforms) readSection(data.config || {}, id)
       configReady.value = true
       loadError.value = ''
@@ -110,22 +114,18 @@ export default screen(function Platform(props) {
     }
   }
 
-  let timer
   let restartTimer
-  onMounted(() => {
-    void load()
-    timer = setInterval(() => { if (!document.hidden && !busy.value && !loading.value) void loadStatuses() }, 5000)
+  onUnmounted(() => clearTimeout(restartTimer))
+
+  bindPanel(props, () => ({
+    busy: busy.value || loading.value, error: loadError.value, warning: statusError.value,
+  }), {
+    refresh: () => { if (!busy.value) return load() },
+    poll: () => { if (!document.hidden && !busy.value && !loading.value) return loadStatuses() },
   })
-  onUnmounted(() => { clearInterval(timer); clearTimeout(restartTimer) })
 
   return () => (
     <div class="yt-page">
-      <div class="yt-page-head">
-        <h1 class="yt-page-title" tabIndex={-1}>{"平台接入"}</h1>
-        <NButton size="small" secondary loading={loading.value} disabled={busy.value} onClick={load}>{"刷新"}</NButton>
-      </div>
-      {(loadError.value) ? <NAlert type="error" bordered={false}>{loadError.value}</NAlert> : null}
-      {(statusError.value) ? <NAlert type="warning" bordered={false}>{statusError.value}</NAlert> : null}
       <div class="platform-grid">
         {((platforms) ?? []).map((platform) => (<NCard
           key={platform.id}

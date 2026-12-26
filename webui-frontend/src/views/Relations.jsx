@@ -1,23 +1,24 @@
+import { bindPanel } from '../panel-host'
 import { useRoute, useRouter } from '../router'
 import { DataSet, Network } from 'vis-network/standalone'
 import { api } from '../api'
 import { fmtTs } from '../fmt'
-import { normalizePlatform, platformTitle } from '../platforms'
+import { normalizePlatform } from '../platforms'
 import { useUiStore } from '../store/ui'
 import { palette } from '../native/palette'
 import EmptyState from '../components/EmptyState'
 import mascot from '../assets/mascot.png'
 import { Fragment } from 'preact'
-import { NButton, NCard, NSelect, NSpace } from '../controls'
+import { NButton, NCard, NSelect } from '../controls'
 import { computed, nextTick, onMounted, onUnmounted, ref, screen, watch } from '../screen'
 import './Relations.css'
 
-export default function Relations() {
+export default function Relations(props) {
   const route = useRoute()
-  return route.name === 'relations-platform' ? <ChannelGraph key={route.params.platform} /> : null
+  return route.name === 'relations-platform' ? <ChannelGraph {...props} key={route.params.platform} /> : null
 }
 
-const ChannelGraph = screen(function ChannelGraph() {
+const ChannelGraph = screen(function ChannelGraph(props) {
   const el = ref(null)
   const hasNodes = computed(() => data.value.nodes.length > 0)
   const loading = ref(true)
@@ -34,7 +35,6 @@ const ChannelGraph = screen(function ChannelGraph() {
   const route = useRoute()
   const router = useRouter()
   const activePlatform = ref(normalizePlatform(route.params.platform))
-  const currentPlatformTitle = computed(() => platformTitle(activePlatform.value) || '未知平台')
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   /** @type {any} */
   let net = null
@@ -350,50 +350,30 @@ const ChannelGraph = screen(function ChannelGraph() {
     net.redraw()
   })
 
+  // Keep node names and the graph index on the browser side.
+  bindPanel(props, () => ({
+    platform: activePlatform.value || '',
+    nodes: data.value.nodes.length, edges: data.value.edges.length,
+    canFit: !loading.value && !loadError.value && hasNodes.value,
+  }), {
+    fit: () => { if (!loading.value && !loadError.value && hasNodes.value) net?.fit({ animation: !reduceMotion }) },
+  })
+
   return () => (
     <div class="yt-page">
-      <div class="topbar yt-channel-bar">
-        <NButton text onClick={$event => { router.push({ name: 'relations' }) }} aria-label="返回平台列表">{"〈 返回平台列表"}</NButton>
-        <div class="yt-channel-switch" role="tablist" aria-label="渠道视图切换">
-          <button type="button" role="tab" aria-selected={false} class="yt-channel-tab"
-            onClick={() => { router.push({ name: 'memories-platform', params: { platform: activePlatform.value || 'onebot' } }) }}>
-            {"记忆库"}
-          </button>
-          <button type="button" role="tab" aria-selected={true} class="yt-channel-tab is-active">{"关系图谱"}</button>
-        </div>
-      </div>
-      <div class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>
-            {"关系图谱 · "}
-            {currentPlatformTitle.value}
-          </h1>
-          <span class="yt-page-sub mono">
-            {data.value.nodes.length}
-            {" 节点 · "}
-            {data.value.edges.length}
-            {" 关系"}
-          </span>
-        </div>
-        <NSpace align="center" size={10}>
-          <NSelect
-            value={sel.value?.id}
-            options={data.value.nodes.map(n => ({ label: n.name || n.id, value: n.id }))}
-            filterable
-            clearable
-            disabled={loading.value || !!loadError.value}
-            placeholder="定位人物节点"
-            size="small"
-            style="width: 200px"
-            onUpdateValue={selectPerson}
-           />
-          <NButton
-            size="small"
-            secondary
-            disabled={loading.value || !!loadError.value || !hasNodes.value}
-            onClick={$event => { net?.fit({ animation: !reduceMotion }) }}
-          >{"重置视图"}</NButton>
-        </NSpace>
+      <div class="graph-search">
+        <NSelect
+          value={sel.value?.id}
+          options={data.value.nodes.map(n => ({ label: n.name || n.id, value: n.id }))}
+          filterable
+          clearable
+          disabled={loading.value || !!loadError.value}
+          placeholder="定位人物节点"
+          aria-label="定位人物节点"
+          size="small"
+          style="width: 200px"
+          onUpdateValue={selectPerson}
+        />
       </div>
       <NCard size="small" class="relations-card">
         <div class="relations-stage">

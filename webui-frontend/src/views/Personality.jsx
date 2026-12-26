@@ -1,8 +1,9 @@
+import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import { fmtTs } from '../fmt'
 import EmptyState from '../components/EmptyState'
 import { NButton, NCard, NCheckbox, NGi, NGrid, NInput, NPopconfirm, NTag } from '../controls'
-import { classes, onMounted, ref, screen } from '../screen'
+import { classes, ref, screen } from '../screen'
 import './Personality.css'
 
 export default screen(function Personality(props) {
@@ -130,20 +131,12 @@ export default screen(function Personality(props) {
     return out
   }
 
-  onMounted(load)
+  bindPanel(props, () => ({
+    count: versions.value.length, busy: saving.value || loading.value,
+  }), { refresh: () => { if (!saving.value) return load() } })
 
   return () => (
     <div class="yt-page">
-      <div class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>{"人设设置"}</h1>
-          <span class="yt-page-sub mono">
-            {versions.value.length}
-            {" 个版本"}
-          </span>
-        </div>
-        <NButton size="small" secondary disabled={saving.value || loading.value} onClick={$event => { load() }}>{"刷新"}</NButton>
-      </div>
       <NGrid cols="1 l:2" xGap={16} yGap={16} responsive="screen">
         <NGi>
           <NCard

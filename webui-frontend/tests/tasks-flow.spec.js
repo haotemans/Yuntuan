@@ -40,6 +40,13 @@ for (const width of [1280, 390]) {
     await page.getByText('Agent 任务', { exact: true }).last().click()
     await expect(page.locator('.task-row')).toHaveCount(1)
     await expect(page.getByText('1 条执行记录')).toBeVisible()
+    await page.getByLabel('执行状态', { exact: true }).click()
+    await page.getByText('待执行', { exact: true }).click()
+    await expect(page.getByText('0 条执行记录', { exact: true })).toBeVisible()
+    await expect(page.locator('.task-row')).toHaveCount(0)
+    await page.getByLabel('清除执行状态', { exact: true }).click()
+    await expect(page.locator('.task-row')).toHaveCount(1)
+    await expect(page.locator('.task-row')).toContainText('整理资料')
     fail = true
     await page.getByRole('button', { name: '刷新', exact: true }).click()
     await expect(page.locator('.list-error')).toContainText('执行记录暂不可用')

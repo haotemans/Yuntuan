@@ -41,6 +41,10 @@ QQ 官方渠道的单视频回归覆盖跳过撤回与转发、合并说明和�
 - 编译进程序的第三方 Rust 插件是受信任本地代码，不是进程级隔离；动态插件市场、面板上传编译属于规划。
 - 开发插件时参照[插件接口 README](../../../plugins/README.md)和[插件层记录](../../changes/plugins-layer-workbench.md)。
 
+## 面板交互
+
+插件列表使用 NSH 分类、状态筛选与搜索。插件详情由 NSH 控制返回、启停和可用页签，浏览器保留配置、历史与调试内容，详情链接保留查询参数。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
+
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/plugins.rs`](../../../crates/core/src/plugins.rs)

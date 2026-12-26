@@ -39,6 +39,10 @@
 - 首期仅支持每日时刻规则；更复杂 Cron、写任务审批、消息通知和重新分享属于后续功能。
 - 现有 Plugin 账号凭据存储只掩码，尚未添加独立加密 Vault；不得声称凭据已端到端加密。
 
+## 面板交互
+
+定时任务由 NSH 管理刷新及云团任务和固定工具之间的切换。编辑、执行与记录列表继续使用对应的浏览器控件。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
+
 ## 对应实现
 
 - [`crates/core/src/scheduler.rs`](../../../crates/core/src/scheduler.rs)

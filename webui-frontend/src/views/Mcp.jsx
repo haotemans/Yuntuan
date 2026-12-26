@@ -1,149 +1,183 @@
+import { bindPanel } from '../panel-host'
 import { api } from '../api'
-import EmptyState from '../components/EmptyState'
-import McpServerCard from '../components/McpServerCard'
-import { NAlert, NButton, NCard, NInput, NModal, NSpace, NSwitch } from '../controls'
-import { classes, computed, onMounted, ref, screen } from '../screen'
+import { NAlert, NButton, NInput, NModal, NSwitch } from '../controls'
+import { computed, onUnmounted, ref, screen } from '../screen'
 import './Mcp.css'
 
-export default screen(function Mcp(props) {
+function emptyForm() {
+  return { isNew: true, name: '', command: '', argsText: '', envText: '', enabled: true }
+}
+
+export default screen(function McpEditor(props) {
   const servers = ref([])
-  const dirtyFlag = ref(false)
+  const dirty = ref(false)
+  const loading = ref(false)
+  const saving = ref(false)
+  const loadError = ref('')
   const saveNotice = ref('')
   const saveOk = ref(true)
-
+  const editError = ref('')
   const showEdit = ref(false)
   const editForm = ref(emptyForm())
   const editingIndex = ref(-1)
-
-  function emptyForm() {
-    return { isNew: true, name: '', command: '', argsText: '', envText: '', enabled: true }
-  }
-
-  const formValid = computed(() => editForm.value.name.trim() && editForm.value.command.trim())
+  const formValid = computed(() => !!(editForm.value.name.trim() && editForm.value.command.trim()))
+  const busy = computed(() => loading.value || saving.value || showEdit.value)
+  const lifetime = new AbortController()
+  onUnmounted(() => lifetime.abort())
 
   function markDirty() {
-    dirtyFlag.value = true
+    dirty.value = true
     saveNotice.value = ''
   }
 
   async function load() {
-    const { data } = await api.get('/mcp/list')
-    servers.value = (data.servers || []).map(s => ({ ...s, env: {} }))
-    dirtyFlag.value = false
+    if (busy.value) return
+    loading.value = true
+    loadError.value = ''
+    saveNotice.value = ''
+    try {
+      const { data } = await api.get('/mcp/list', { signal: lifetime.signal })
+      if (!Array.isArray(data.servers)) throw Error()
+      servers.value = data.servers.map(s => ({ ...s, env: {}, preserveKeys: s.env_keys || [] }))
+      dirty.value = false
+    } catch {
+      loadError.value = '无法读取 MCP 服务列表，请重试'
+    } finally {
+      loading.value = false
+    }
   }
 
   function openAdd() {
+    if (busy.value) return
+    editError.value = ''
     editForm.value = emptyForm()
     editingIndex.value = -1
     showEdit.value = true
   }
 
-  function openEdit(s) {
-    const idx = servers.value.findIndex(x => x.name === s.name)
+  function openEdit(name) {
+    if (busy.value) return
+    const idx = servers.value.findIndex(x => x.name === name)
     if (idx < 0) return
+    const s = servers.value[idx]
+    editError.value = ''
     editingIndex.value = idx
-    const envText = (s.env_keys || []).map(k => `${k}=`).join('\n')
     editForm.value = {
       isNew: false,
       name: s.name,
       command: s.command,
       argsText: (s.args || []).join(' '),
-      envText,
+      envText: (s.env_keys || []).map(key => key + '=').join('\n'),
       enabled: s.enabled,
     }
     showEdit.value = true
   }
 
   function onSubmit() {
+    if (!formValid.value) return
     const f = editForm.value
-    const args = f.argsText.split(/\s+/).filter(x => x)
-    const env = {}
+    const name = f.name.trim()
+    if (f.isNew && servers.value.some(s => s.name === name)) {
+      editError.value = '服务标识已存在'
+      return
+    }
+    const previous = servers.value[editingIndex.value]
+    const env = Object.create(null)
+    const keep = new Set()
+    // A blank, previously known key keeps its value. Removing the line
+    // explicitly removes it. New values never travel through the NSH bridge.
     for (const line of f.envText.split('\n')) {
       const t = line.trim()
       if (!t || t.startsWith('#')) continue
       const eq = t.indexOf('=')
-      if (eq < 0) continue
-      env[t.slice(0, eq)] = t.slice(eq + 1)
+      if (eq <= 0) {
+        editError.value = '请按每行 KEY=VALUE 填写环境变量'
+        return
+      }
+      const key = t.slice(0, eq)
+      const value = t.slice(eq + 1)
+      if (value === '' && previous?.preserveKeys.includes(key)) {
+        keep.add(key)
+        delete env[key]
+      } else {
+        keep.delete(key)
+        env[key] = value || (previous && Object.hasOwn(previous.env, key) ? previous.env[key] : '')
+      }
     }
     const next = {
-      name: f.name.trim(),
-      command: f.command.trim(),
-      args,
-      env,
-      env_keys: Object.keys(env),
-      enabled: f.enabled,
-      running: false,
-      tools: [],
+      name, command: f.command.trim(),
+      args: previous?.args?.join(' ') === f.argsText ? previous.args : f.argsText.split(/\s+/).filter(Boolean),
+      env, preserveKeys: [...keep], env_keys: [...keep, ...Object.keys(env)],
+      enabled: f.enabled, running: false, tools: [],
     }
     if (f.isNew) servers.value.push(next)
     else servers.value.splice(editingIndex.value, 1, next)
-    dirtyFlag.value = true
-    saveNotice.value = ''
+    markDirty()
+    closeEditor()
+  }
+
+  function closeEditor() {
     showEdit.value = false
+    editForm.value = emptyForm()
   }
 
   function onDelete() {
     if (editingIndex.value >= 0) {
       servers.value.splice(editingIndex.value, 1)
-      dirtyFlag.value = true
-      saveNotice.value = ''
+      markDirty()
     }
-    showEdit.value = false
+    closeEditor()
   }
 
   async function saveAll() {
+    if (busy.value || !dirty.value || loadError.value) return
+    saving.value = true
     saveNotice.value = ''
     try {
-      const body = servers.value.map(s => ({
-        name: s.name,
-        command: s.command,
-        args: s.args,
-        env: s.env || {},
-        enabled: s.enabled,
-      }))
-      const { data } = await api.post('/mcp/save', { servers: body })
-      if (data.ok) {
-        dirtyFlag.value = false
-        saveOk.value = true
-        saveNotice.value = '已保存（重启服务后生效）'
+      const body = servers.value.map(({ name, command, args, env, enabled }) => ({ name, command, args, env, enabled }))
+      const preserve_env_keys = Object.fromEntries(servers.value.filter(s => s.preserveKeys.length)
+        .map(s => [s.name, s.preserveKeys]))
+      const { data } = await api.post('/mcp/save', { servers: body, preserve_env_keys })
+      if (!data.ok) throw Error()
+      for (const s of servers.value) {
+        s.preserveKeys = [...(s.env_keys || [])]
+        s.env = {}
       }
-    } catch (e) {
+      dirty.value = false
+      saveOk.value = true
+      saveNotice.value = '已保存（重启服务后生效）'
+    } catch (error) {
       saveOk.value = false
-      saveNotice.value = e?.response?.data?.error || e.message || '保存失败'
+      saveNotice.value = error.response?.status === 409 ? 'MCP 环境变量已变更，请刷新后重试' : '保存失败，请检查服务配置'
+    } finally {
+      saving.value = false
     }
   }
 
-  onMounted(load)
+  bindPanel(props, () => ({
+    items: servers.value.map(s => ({
+      name: s.name, executable: s.command.split(/\s+/)[0].split(/[\\/]/).pop(),
+      args: s.args?.length || 0, env: s.env_keys?.length || 0, tools: s.tools?.length || 0,
+      enabled: !!s.enabled, running: !!s.running,
+    })),
+    busy: busy.value, loading: loading.value, dirty: dirty.value, error: loadError.value,
+    message: saveNotice.value, ok: saveOk.value,
+  }), {
+    refresh: load, add: openAdd, edit: openEdit, save: saveAll,
+    toggle(name) {
+      if (busy.value) return
+      const server = servers.value.find(s => s.name === name)
+      if (server) {
+        server.enabled = !server.enabled
+        markDirty()
+      }
+    },
+  })
 
   return () => (
     <div class="yt-page">
-      <div class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>{"MCP 服务"}</h1>
-          <span class="yt-page-sub mono">
-            {servers.value.length}
-            {" 个服务"}
-          </span>
-        </div>
-        <NSpace align="center" size={10}>
-          {(saveNotice.value) ? <span class={classes(['save-msg', saveOk.value ? 'ok' : 'fail'])}>{saveNotice.value}</span> : null}
-          <NButton size="small" secondary onClick={load}>{"刷新"}</NButton>
-          <NButton size="small" secondary onClick={openAdd}>{"新增服务"}</NButton>
-          <NButton size="small" type="primary" disabled={!dirtyFlag.value} onClick={saveAll}>{"保存配置"}</NButton>
-        </NSpace>
-      </div>
-      {(dirtyFlag.value) ? <NAlert type="warning" bordered={false}>{" MCP 配置存在未保存修改，点击右上角「保存配置」写入配置文件，重启服务后生效。 "}</NAlert> : null}
-      {(servers.value.length) ? <div class="cap-grid">
-        {((servers.value) ?? []).map((s) => (<McpServerCard
-          key={s.name}
-          server={s}
-          dirty={dirtyFlag.value}
-          onToggle={(sv, v) => { sv.enabled = v; markDirty() }}
-          onOpen={openEdit}
-         />))}
-      </div> : <NCard size="small"><EmptyState title="暂未配置 MCP 服务" /></NCard>}
       <NModal
-        onUpdateShow={$event => { showEdit.value = $event }}
+        onUpdateShow={open => { if (!open) closeEditor() }}
         show={showEdit.value}
         preset="card"
         title={editForm.value.isNew ? '新增 MCP 服务' : `配置 ${editForm.value.name}`}
@@ -152,13 +186,14 @@ export default screen(function Mcp(props) {
           <div style="display: flex; gap: 8px; justify-content: space-between; width: 100%">
             {(!editForm.value.isNew) ? <NButton size="small" type="error" quaternary onClick={onDelete}>{"删除服务"}</NButton> : <span />}
             <div style="display: flex; gap: 8px">
-              <NButton size="small" onClick={$event => { showEdit.value = false }}>{"取消"}</NButton>
+              <NButton size="small" onClick={closeEditor}>{"取消"}</NButton>
               <NButton size="small" type="primary" disabled={!formValid.value} onClick={onSubmit}>{editForm.value.isNew ? '添加' : '确认修改'}</NButton>
             </div>
           </div>
         </>) }}
       >
         <div class="form">
+          {editError.value && <NAlert type="error">{editError.value}</NAlert>}
           <div class="form-row">
             <span class="k">{"服务标识"}</span>
             <NInput
@@ -198,6 +233,7 @@ export default screen(function Mcp(props) {
               placeholder="每行一条 KEY=VALUE"
              />
           </div>
+          <small>已设变量留空保留原值，删除整行将移除变量。更换服务标识请新增服务并重新录入环境变量。</small>
           <div class="form-row">
             <span class="k">{"启用状态"}</span>
             <NSwitch onUpdateValue={$event => { editForm.value.enabled = $event }} value={editForm.value.enabled} size="small" />

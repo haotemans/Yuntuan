@@ -17,6 +17,10 @@
 - 恢复前应停服或保持明确停机流程并额外备份；不要用删除整个 data 目录替代密码重置。
 - 参见[备份工作记录](../../changes/backup-page-workbench.md)。
 
+## 面板交互
+
+NSH 展示归档统计、刷新与立即备份操作，并反映执行状态。列表与恢复操作留在浏览器控件中。浏览器回归使用模拟接口验证备份触发、刷新失败保留上次数据和重试。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
+
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/backup.rs`](../../../crates/core/src/backup.rs)
@@ -24,6 +28,8 @@
 - [`webui-frontend/src/views/Backup.jsx`](../../../webui-frontend/src/views/Backup.jsx)
 
 ## 验证入口
+
+- [`webui-frontend/tests/logs-flow.spec.js`](../../../webui-frontend/tests/logs-flow.spec.js)
 
 - [`crates/webui/tests/pages_api.rs`](../../../crates/webui/tests/pages_api.rs)
 

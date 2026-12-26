@@ -1,7 +1,8 @@
+import { bindPanel } from '../panel-host'
 import { useRoute, useRouter } from '../router'
 import { api } from '../api'
 import { fmtTs } from '../fmt'
-import { normalizePlatform, platformTitle } from '../platforms'
+import { normalizePlatform } from '../platforms'
 import EmptyState from '../components/EmptyState'
 import YtIcon from '../components/YtIcon'
 import mascot from '../assets/mascot.png'
@@ -12,12 +13,12 @@ import './Memories.css'
 
 // NSH reuses the same view across platform routes. Each channel owns its
 // requests, profile drawers, date filter, search debounce and refresh timer.
-export default function Memories() {
+export default function Memories(props) {
   const route = useRoute()
-  return route.name === 'memories-platform' ? <ChannelMemories key={route.params.platform} /> : null
+  return route.name === 'memories-platform' ? <ChannelMemories {...props} key={route.params.platform} /> : null
 }
 
-const ChannelMemories = screen(function ChannelMemories() {
+const ChannelMemories = screen(function ChannelMemories(props) {
   type Person = { id: string; name: string; platform?: string | null; qq?: string | null; avatar_url?: string | null; kind?: string; profile?: Profile[]; profile_updated_at?: number | null; portrait_preview?: string | null; imported_only?: boolean; can_refresh?: boolean }
   type Conversation = { id: string; chat_type: string | null; label: string }
   type Memory = { id: number; owner_type: string; owner_id: string; owner: Person; content: string; source: string; updated_at: number; date?: string; source_msg_id?: number; source_end_msg_id?: number; conversation?: Conversation; group_card?: string }
@@ -31,7 +32,6 @@ const ChannelMemories = screen(function ChannelMemories() {
   const route = useRoute()
   const router = useRouter()
   const activePlatform = ref(normalizePlatform(route.params.platform))
-  const currentPlatformTitle = computed(() => platformTitle(activePlatform.value) || '未知平台')
   const search = ref('')
   const conversationKey = ref<string | null>(null)
   const conversations = ref<Conversation[]>([])
@@ -259,31 +259,13 @@ const ChannelMemories = screen(function ChannelMemories() {
   })
   onBeforeUnmount(() => { disposed = true; clearTimeout(searchTimer); clearInterval(activityTimer); listController?.abort(); peopleController?.abort(); conversationController?.abort(); sourceController?.abort(); refreshController?.abort(); activityController?.abort(); historyController?.abort() })
 
+  bindPanel(props, () => ({
+    platform: activePlatform.value || '', count: peopleTotal.value,
+    busy: loading.value || peopleLoading.value,
+  }), { refresh })
+
   return () => (
     <div class="yt-page memories-page">
-      <div class="topbar yt-channel-bar">
-        <NButton text onClick={$event => { router.push({ name: 'memories' }) }} aria-label="返回平台列表">{"〈 返回平台列表"}</NButton>
-        <div class="yt-channel-switch" role="tablist" aria-label="渠道视图切换">
-          <button type="button" role="tab" aria-selected={true} class="yt-channel-tab is-active">{"记忆库"}</button>
-          <button type="button" role="tab" aria-selected={false} class="yt-channel-tab"
-            onClick={() => { router.push({ name: 'relations-platform', params: { platform: activePlatform.value || 'onebot' } }) }}>
-            {"关系图谱"}
-          </button>
-        </div>
-      </div>
-      <div class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>
-            {"记忆库 · "}
-            {currentPlatformTitle.value}
-          </h1>
-          <span class="yt-page-sub mono">
-            {peopleTotal.value}
-            {" 位人物"}
-          </span>
-        </div>
-        <NButton size="small" secondary loading={loading.value || peopleLoading.value} onClick={refresh}>{"刷新"}</NButton>
-      </div>
       <div class={classes("yt-toolbar memory-toolbar", { 'profile-toolbar': tab.value === 'profile' })}>
         <NInput
           onUpdateValue={$event => { search.value = $event }}

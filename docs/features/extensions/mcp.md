@@ -20,6 +20,10 @@
 - 当前是 MCP 的工具调用子集，并非覆盖全部 MCP 资源、提示词或传输方式；应按所用服务的协议兼容性单独测试。
 - MCP 子进程不会因为 Docker 沙箱可用就自动被隔离；只连接可信服务。
 
+## 面板交互
+
+MCP 服务卡片、启停、新增和保存操作由 NSH 管理。卡片摘要仅展示程序和参数数量，完整参数与环境变量编辑在浏览器控件内完成。列表接口只返回环境变量键名。保存接口支持可选字段 `preserve_env_keys`，按同名服务列出应保留的键，服务端从当前磁盘配置补全，显式新值优先。指定的服务或键不存在时返回 409 并取消写入。省略该字段沿用整段替换行为。已保存的服务应使用原标识，换名需重新录入凭据。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。
+
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/mcp.rs`](../../../crates/core/src/mcp.rs)
@@ -27,6 +31,9 @@
 - [`webui-frontend/src/views/Mcp.jsx`](../../../webui-frontend/src/views/Mcp.jsx)
 
 ## 验证入口
+
+- [`crates/webui/src/mcp_api.rs`](../../../crates/webui/src/mcp_api.rs)
+- [`webui-frontend/tests/models-flow.spec.js`](../../../webui-frontend/tests/models-flow.spec.js)
 
 - [`crates/core/tests/plugin_host.rs`](../../../crates/core/tests/plugin_host.rs)
 

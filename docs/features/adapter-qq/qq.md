@@ -48,6 +48,10 @@ OneBot 在登录握手后接收 NapCat 的 `notice/notify/poke`。事件账号�
 
 验证覆盖模拟官方网关及重复事件、SQLite 与模拟回复接口、跨通道历史记忆的范围限制，以及面板两套配置的独立提交。真实账号权限、网络和 QQ 客户端收发仍需在目标环境验收。
 
+## 面板交互
+
+平台接入由 NSH 触发首读、刷新与状态轮询，展示配置与连接告警。平台凭据、连接表单和操作确认保留在浏览器控件内。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。
+
 ## 对应实现（本页负责的主源码）
 
 - [`crates/adapter-qq/src/client.rs`](../../../crates/adapter-qq/src/client.rs)

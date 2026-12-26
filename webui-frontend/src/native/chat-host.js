@@ -1,6 +1,5 @@
 import { effect } from '@preact/signals'
 import { isLoggedIn } from '../api'
-import { mountChatControls } from './chat-controls'
 import { createChatSession } from './chat-session'
 
 let active
@@ -26,7 +25,16 @@ export function registerChat(player) {
     element.dataset.screen = 'Chat'
     element.className = 'chat-controls'
     const session = createChatSession()
-    const unmount = mountChatControls(element, session)
+    // Keep the composer, overlays and their dependencies off the dashboard path.
+    // Session reads can proceed while the browser fetches the controls.
+    let unmount
+    import('./chat-controls').then(({ mountChatControls }) => {
+      if (active === session) unmount = mountChatControls(element, session)
+    }).catch(() => {
+      if (active !== session) return
+      element.setAttribute('role', 'alert')
+      element.textContent = '聊天控件加载失败，请刷新重试。'
+    })
     active = session
     let stop, focusFrame
     let drawerOpen = false
@@ -76,7 +84,7 @@ export function registerChat(player) {
         cancelAnimationFrame(focusFrame)
         stop?.()
         session.dispose()
-        unmount()
+        unmount?.()
       },
     }
   })

@@ -8,7 +8,9 @@
 
 ## 实际行为
 
-面板使用 [Native Shell 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0) 的 Web 目标。[应用入口](../../../webui-frontend/App.tsx) 根据会话和 [路由表](../../../webui-frontend/src/native/routes.ts) 选择页面，工作区控制导航、抽屉和页面生命周期。登录、知识库、渠道概览、总览和[聊天](../adapter-webchat/web-chat.md)使用 NSH 页面组件。其余 16 个业务页面由 [浏览器宿主](../../../webui-frontend/src/host.jsx) 按需加载为 NSH Web 组件，使用 Preact 和 Signals 渲染表单、图谱等 DOM 内容。它们依赖浏览器 API，其他原生平台需要另行适配。
+面板使用 [Native Shell 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0) 的 Web 目标。[应用入口](../../../webui-frontend/App.tsx) 根据会话和 [路由表](../../../webui-frontend/src/native/routes.ts) 选择页面，工作区控制导航、抽屉和页面生命周期。21 个页面组件均由 NSH 定义，记忆库和关系图谱的渠道入口共用一个组件。数据页、配置页和运维页使用统一的原生页头、操作、滚动与反馈区域。决策追踪的队列指标和筛选、任务筛选、插件分类和搜索等在 NSH 中处理。详见[聊天页](../adapter-webchat/web-chat.md)及下列分组入口。
+
+[浏览器宿主](../../../webui-frontend/src/host.jsx) 按需挂载表单、表格、图谱和媒体等 Preact 控件。[控件接口](../../../webui-frontend/src/panel-host.js) 仅发送各页选定的展示状态，操作通过当前控件引用分派。卸载时移除订阅与尺寸监听。浏览器专用控件仍需单独适配其他平台。
 
 宿主保管会话令牌，通过同源 HTTP 和 WebSocket 访问原接口。退出或凭据失效后关闭连接，历史记录与查询参数由宿主同步给 NSH。构建时预加载浏览器宿主，导航优先复用 NSH 生成的 180 像素图标，按需加载的业务页保持独立。CI 生成一次静态站点，浏览器回归和 Linux 发布构建使用相同产物。Axum 为 WebAssembly 返回 application/wasm，HTML 需重新验证，带内容哈希的面板资源、NSH 引擎、宿主和图标允许长期缓存。未带指纹的入口及清单仍须重新验证。
 
@@ -23,6 +25,8 @@
 自知核心插件的连接配置页提供本地上传、GitHub/官方下载链接及服务器inbox导入，显示实际验证回执、启停与回退。`/api/extensions`复用管理员会话校验，仅该上传路由提高JSON请求体限额；具体协议及执行边界见[自知](../extensions/plugins/self-manager.md)。
 
 Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏；侧栏底部“管理控制台”可回到总览，其他页面仍使用原管理外壳。模型选择位于输入区底部，Router / Chat / Agent、上下文及调用统计收进默认关闭的会话信息抽屉，速度统一显示 `t/s`。聊天页直接采用动态视口高度，浏览器可用空间缩小时同步限制输入区位置，不必等待 NSH 刷新宿主尺寸。接口、指标口径和界面行为见[Web聊天](../adapter-webchat/web-chat.md)，旧配置键兼容见[模型角色](models.md)。配置热重载继续安装用量统计与会话指标保存器，避免保存模型服务后统计中断。
+
+总览对 HTTP 历史快照做全量替换，快照返回后先同步完整列表，后续逐帧合并，只传新增的事件摘要。显示窗口保留最近 8 条摘要，未变的热力网格和小时柱复用原节点。聊天输入及详情控件在进入聊天时加载。
 
 总览使用 NSH 布局、筛选、刷新与错误重试。[数据和图表宿主](../../../webui-frontend/src/native/dashboard-host.js) 复用浏览器连接，在本地维护事件和热力图，向 NSH 传送近期事件摘要、小时桶和热力图引用。计数动画、折线、柱状图及热力网格保留为浏览器控件。
 
@@ -67,6 +71,10 @@ Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏�
 - [`crates/webui/src/static_files.rs`](../../../crates/webui/src/static_files.rs)
 - [`crates/webui/src/ws.rs`](../../../crates/webui/src/ws.rs)
 - [`webui-frontend/src/event-feed.js`](../../../webui-frontend/src/event-feed.js)
+- [`webui-frontend/src/native/Panel.tsx`](../../../webui-frontend/src/native/Panel.tsx)
+- [`webui-frontend/src/native/DataPages.tsx`](../../../webui-frontend/src/native/DataPages.tsx)
+- [`webui-frontend/src/native/OpsPages.tsx`](../../../webui-frontend/src/native/OpsPages.tsx)
+- [`webui-frontend/src/native/ConfigPages.tsx`](../../../webui-frontend/src/native/ConfigPages.tsx)
 - [`webui-frontend/src/native/Dashboard.tsx`](../../../webui-frontend/src/native/Dashboard.tsx)
 - [`webui-frontend/src/native/Login.tsx`](../../../webui-frontend/src/native/Login.tsx)
 - [`webui-frontend/src/native/PlatformHub.tsx`](../../../webui-frontend/src/native/PlatformHub.tsx)

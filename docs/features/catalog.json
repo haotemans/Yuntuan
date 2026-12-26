@@ -286,6 +286,8 @@
         "webui-frontend/src/views/Mcp.jsx"
       ],
       "tests": [
+        "crates/webui/src/mcp_api.rs",
+        "webui-frontend/tests/models-flow.spec.js",
         "crates/core/tests/plugin_host.rs"
       ],
       "module": "extensions"
@@ -352,6 +354,10 @@
         "webui-frontend/src/host.jsx",
         "webui-frontend/src/native/Workspace.tsx",
         "webui-frontend/src/native/navigation-host.jsx",
+        "webui-frontend/src/native/Panel.tsx",
+        "webui-frontend/src/native/DataPages.tsx",
+        "webui-frontend/src/native/OpsPages.tsx",
+        "webui-frontend/src/native/ConfigPages.tsx",
         "webui-frontend/src/native/Dashboard.tsx",
         "webui-frontend/src/native/Login.tsx",
         "webui-frontend/src/native/PlatformHub.tsx",
@@ -392,6 +398,7 @@
         "webui-frontend/src/views/Backup.jsx"
       ],
       "tests": [
+        "webui-frontend/tests/logs-flow.spec.js",
         "crates/webui/tests/pages_api.rs"
       ],
       "module": "runtime"

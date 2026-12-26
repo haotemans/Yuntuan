@@ -1,8 +1,9 @@
+import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import EmptyState from '../components/EmptyState'
 import MemeImage from '../components/MemeImage'
 import { Fragment } from 'preact'
-import { NAlert, NButton, NCard, NCheckbox, NInput, NPagination, NPopconfirm, NSelect, NSpin, NTab, NTabs, NTag } from '../controls'
+import { NAlert, NButton, NCard, NCheckbox, NInput, NPagination, NPopconfirm, NSelect, NSpin, NTag } from '../controls'
 import { classes, computed, onBeforeUnmount, onMounted, ref, screen, watch } from '../screen'
 import './Meme.css'
 
@@ -135,33 +136,17 @@ export default screen(function Meme(props) {
   onMounted(load)
   onBeforeUnmount(() => { controller?.abort(); clearTimeout(searchTimer) })
 
+  bindPanel(props, () => ({
+    pending: counts.value.pending, active: counts.value.active, status: status.value,
+    busy: busy.value, loading: loading.value,
+  }), {
+    refresh: () => { if (!busy.value && !loading.value) void load() },
+    status: (value: string) => { if (value === 'pending' || value === 'active') changeStatus(value) },
+  })
+
   return () => (
     <div class="yt-page meme-page">
-      <div class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>{"表情图库"}</h1>
-          <span class="yt-page-sub mono">
-            {"待审 "}
-            {counts.value.pending}
-            {" · 已入库 "}
-            {counts.value.active}
-          </span>
-        </div>
-        <NButton size="small" secondary loading={loading.value} disabled={busy.value} onClick={load}>{"刷新"}</NButton>
-      </div>
       <NCard size="small">
-        <NTabs value={status.value} type="line" disabled={busy.value} onUpdateValue={changeStatus}>
-          <NTab name="pending">
-            {"待审队列 ("}
-            {counts.value.pending}
-            {")"}
-          </NTab>
-          <NTab name="active">
-            {"已入库 ("}
-            {counts.value.active}
-            {")"}
-          </NTab>
-        </NTabs>
         <p class="gallery-help">
           {status.value === 'pending' ? '采集后会逐张识别：明确合适的表情自动分类入库，截图、普通图片或判断不准的留待人工审核。可修改建议分类；留空时归入 misc。' : '已入库表情会按情绪和聊天语境选用，避免连续重复；点击图片查看原图。'}
         </p>

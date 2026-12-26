@@ -1,3 +1,5 @@
+import { bindPanel } from '../panel-host'
+import { queueStates as metrics } from '../native/data-options'
 import { api } from '../api'
 import { subscribeWs, wsConnected } from '../ws'
 import { kindColor, kindLabel, actionColor, eventSummary, fmtAgo, fmtTs } from '../fmt'
@@ -5,7 +7,7 @@ import JsonView from '../components/JsonView'
 import EmptyState from '../components/EmptyState'
 import { mergeEventRows, messageEventKey } from '../event-feed'
 import { Fragment } from 'preact'
-import { NAlert, NButton, NCard, NInput, NSelect, NSpace, NTab, NTabs, NTag } from '../controls'
+import { NAlert, NButton, NCard, NInput, NSelect, NSpace, NTag } from '../controls'
 import { classes, onMounted, onUnmounted, ref, screen } from '../screen'
 import './Trace.css'
 
@@ -26,7 +28,6 @@ export default screen(function Trace(props) {
   /** @type {import('@preact/signals').Signal<any>} */
   const status = ref(null)
   const now = ref(Math.floor(Date.now() / 1000))
-  const metrics = [{ key: 'pending', label: '待判断' }, { key: 'deciding', label: '已领取' }, { key: 'executing', label: '执行中' }, { key: 'uncertain', label: '待核实' }, { key: 'failed', label: '已停止重试' }]
   const stateOptions = metrics.map(m => ({ value: m.key, label: m.label }))
   function summary(e) { return e.kind === 'DecisionMade' ? e.payload?.reason || (e.payload?.fallback ? '判断未完成' : actionLabel(e.payload?.action)) : eventSummary(e) }
   function replyModeLabel(mode) { return ({ answer: '答疑', social: '自然接话', clarify: '澄清', state_uncertainty: '说明不确定' })[mode] || mode }
@@ -153,34 +154,20 @@ export default screen(function Trace(props) {
   })
   onUnmounted(() => { statusRequest++; eventsRequest?.abort(); off?.(); if (poll) clearInterval(poll) })
 
+  // Send counts and filter state, never the event payloads or queue messages.
+  bindPanel(props, () => ({
+    total: items.value.length, busy: loading.value, view: view.value, queue: queueState.value || '',
+    counts: metrics.map(({ key }) => status.value?.counts?.[key] ?? null),
+    warning: status.value?.blocked_reason || '',
+    alert: [statusError.value, view.value === 'events' && eventsError.value].filter(Boolean).join('\n'),
+  }), {
+    refresh: reset,
+    queue(value) { if (metrics.some(item => item.key === value)) showQueue(value) },
+    view(value) { if (value === 'events' || value === 'queue') view.value = value },
+  })
+
   return () => (
     <div class="yt-page">
-      <div class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>{"决策追踪"}</h1>
-          <span class="yt-page-sub mono">
-            {items.value.length}
-            {" 条记录"}
-          </span>
-        </div>
-        <NButton size="small" secondary loading={loading.value} onClick={reset}>{"刷新"}</NButton>
-      </div>
-      {(status.value?.blocked_reason) ? <NAlert type="warning" bordered={false}>{status.value.blocked_reason}</NAlert> : null}
-      {(statusError.value) ? <NAlert type="error" bordered={false}>{statusError.value}</NAlert> : null}
-      {(view.value === 'events' && eventsError.value) ? <NAlert type="error" bordered={false}>{eventsError.value}</NAlert> : null}
-      <div class="decision-metrics">
-        {metrics.map(metric => (<button key={metric.key} type="button" class="decision-metric"
-          aria-pressed={view.value === 'queue' && queueState.value === metric.key}
-          data-alert={['uncertain', 'failed'].includes(metric.key) && status.value?.counts?.[metric.key] > 0 ? 'true' : undefined}
-          onClick={() => showQueue(metric.key)}>
-          <span>{metric.label}</span>
-          <strong class="mono">{status.value?.counts?.[metric.key] ?? '—'}</strong>
-        </button>))}
-      </div>
-      <NTabs onUpdateValue={$event => { view.value = $event }} value={view.value} type="line" size="small">
-        <NTab name="events">{"决策记录"}</NTab>
-        <NTab name="queue">{"消息处理"}</NTab>
-      </NTabs>
       {(status.value?.policy) ? <div class="decision-policy trace-policy">
         <span>
           {"群聊 "}

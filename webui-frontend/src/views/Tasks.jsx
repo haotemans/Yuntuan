@@ -1,17 +1,16 @@
+import { bindPanel } from '../panel-host'
+import { taskKinds, taskStates } from '../native/data-options'
 import { api } from '../api'
 import { useRoute } from '../router'
 import { fmtTs } from '../fmt'
 import EmptyState from '../components/EmptyState'
 import { Fragment } from 'preact'
-import { NAlert, NButton, NCard, NCollapse, NCollapseItem, NGi, NGrid, NPagination, NSelect, NSkeleton, NTag, NTimeline, NTimelineItem } from '../controls'
-import { classes, onMounted, ref, screen } from '../screen'
+import { NAlert, NButton, NCard, NCollapse, NCollapseItem, NGi, NGrid, NPagination, NSkeleton, NTag, NTimeline, NTimelineItem } from '../controls'
+import { classes, onMounted, onUnmounted, ref, screen } from '../screen'
 import './Tasks.css'
 
 export default screen(function Tasks(props) {
   const route = useRoute()
-
-
-
   const list = ref([])
   const cur = ref(null)
   const events = ref([])
@@ -30,9 +29,7 @@ export default screen(function Tasks(props) {
   const pageSize=24
   const total=ref(0)
   const listError=ref('')
-  const kindOptions=[{label:'全部执行',value:'all'},{label:'Agent 任务',value:'agent'},{label:'技能直派',value:'skill'}]
-  const stateLabel=s=>({pending:'待执行',running:'执行中',finished:'已完成',failed:'失败',archived:'已归档',unknown:'结果待核实'})[s] || s
-  const stateOptions = ['pending', 'running', 'finished', 'failed', 'archived','unknown'].map((s) => ({ label: stateLabel(s), value: s }))
+  const stateLabel = value => taskStates.find(item => item.value === value)?.title || value
 
   function stateTag(s) {
     return ({ running: 'success', finished: 'info', failed: 'error', archived: 'default', pending: 'warning' })[s] || 'default'
@@ -90,39 +87,25 @@ export default screen(function Tasks(props) {
     } catch(e) {if(version===requestVersion)loadError.value=e.response?.data?.error || '加载失败'}
   }
   onMounted(load)
+  onUnmounted(() => { ++requestVersion; ++listVersion })
+  bindPanel(props, () => ({
+    total: total.value, kind: kind.value, filter: state.value || '',
+  }), {
+    refresh: load,
+    kind(value) {
+      if (kind.value === value || !taskKinds.some(item => item.value === value)) return
+      kind.value = value
+      changeFilters()
+    },
+    filter(value) {
+      if (value && !taskStates.some(item => item.value === value)) return
+      state.value = value || null
+      changeFilters()
+    },
+  })
 
   return () => (
     <div class="yt-page">
-      <div class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>{"任务回放"}</h1>
-          <span class="yt-page-sub mono">
-            {total.value}
-            {" 条执行记录"}
-          </span>
-        </div>
-        <NButton size="small" secondary onClick={load}>{"刷新"}</NButton>
-      </div>
-      <div class="yt-toolbar">
-        <NSelect
-          onUpdateValue={$event => { kind.value = $event; changeFilters($event) }}
-          value={kind.value}
-          options={kindOptions}
-          aria-label="执行类型"
-          size="small"
-          style="width: 180px"
-         />
-        <NSelect
-          onUpdateValue={$event => { state.value = $event; changeFilters($event) }}
-          value={state.value}
-          options={stateOptions}
-          clearable
-          placeholder="执行状态"
-          aria-label="执行状态"
-          size="small"
-          style="width: 160px"
-         />
-      </div>
       {(listError.value) ? <NAlert type="error" class="list-error">
         {listError.value}
         {" "}
