@@ -22,13 +22,13 @@
 
 ## 面板交互
 
-MCP 服务卡片、启停、新增和保存操作由 NSH 管理。卡片摘要仅展示程序和参数数量，完整参数与环境变量编辑在浏览器控件内完成。列表接口只返回环境变量键名。保存接口支持可选字段 `preserve_env_keys`，按同名服务列出应保留的键，服务端从当前磁盘配置补全，显式新值优先。指定的服务或键不存在时返回 409 并取消写入。省略该字段沿用整段替换行为。已保存的服务应使用原标识，换名需重新录入凭据。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。
+MCP 服务卡片、启停、新增和保存操作由 NSH 管理。卡片摘要仅展示程序和参数数量，参数与环境变量通过 NSH 对话框编辑。列表接口只返回环境变量键名。保存接口支持可选字段 `preserve_env_keys`，按同名服务列出应保留的键，服务端从当前磁盘配置补全，显式新值优先。指定的服务或键不存在时返回 409 并取消写入。省略该字段沿用整段替换行为。已保存的服务应使用原标识，换名需重新录入凭据。
 
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/mcp.rs`](../../../crates/core/src/mcp.rs)
 - [`crates/webui/src/mcp_api.rs`](../../../crates/webui/src/mcp_api.rs)
-- [`webui-frontend/src/views/Mcp.jsx`](../../../webui-frontend/src/views/Mcp.jsx)
+- [`webui-frontend/src/native/Mcp.tsx`](../../../webui-frontend/src/native/Mcp.tsx)
 
 ## 验证入口
 

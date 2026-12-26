@@ -73,11 +73,11 @@ async function openGallery(page, options = {}) {
     return route.fulfill({ json: {} })
   })
   await page.goto('/meme')
-  if (!state.failLoad) await expect(page.locator('.meme-card')).toHaveCount(24)
+  if (!state.failLoad) await expect(page.getByRole('group', { name: /^表情卡片 \d+$/ })).toHaveCount(24)
   return state
 }
 
-function card(page, id) { return page.locator('.meme-card').filter({ has: page.getByText(`#${id}`, { exact: true }) }) }
+function card(page, id) { return page.getByRole('group', { name: /^表情卡片 \d+$/ }).filter({ has: page.getByText(`#${id}`, { exact: true }) }) }
 
 test('collected images show judgments and only suitable memes suggest a category', async ({ page }) => {
   const state = await openGallery(page, { reviews: true })
@@ -88,7 +88,7 @@ test('collected images show judgments and only suitable memes suggest a category
   await expect(card(page, 24)).toContainText('不建议使用')
   await expect(card(page, 24).getByRole('textbox', { name: '表情包 24 分类' })).toHaveValue('')
   await card(page, 26).getByRole('button', { name: '入库', exact: true }).click()
-  expect(state.writes[0].category).toBe('疑惑')
+  await expect.poll(() => state.writes[0]?.category).toBe('疑惑')
 })
 
 test('pagination, search, category and usage sorting with visible previews', async ({ page }) => {
@@ -96,11 +96,16 @@ test('pagination, search, category and usage sorting with visible previews', asy
   const state = await openGallery(page)
   await expect(card(page, 26).locator('img')).toBeVisible()
   expect(state.images.length).toBeLessThanOrEqual(24)
+  await card(page, 26).locator('img').click()
+  const preview = page.getByRole('dialog', { name: /^表情包 26/ })
+  await expect(preview.locator('img')).toBeVisible()
+  await preview.getByRole('button', { name: '关闭' }).click()
+  await expect(preview).toBeHidden()
   await page.screenshot({ path: path.join(artifacts, 'desktop.png'), fullPage: true })
-  await page.locator('.n-pagination-item').filter({ hasText: /^2$/ }).click()
-  await expect(page.locator('.meme-card')).toHaveCount(2)
+  await page.getByRole('button', { name: '第 2 页' }).click()
+  await expect(page.getByRole('group', { name: /^表情卡片 \d+$/ })).toHaveCount(2)
   await page.getByPlaceholder('搜索文件名、分类或编号').fill('待审26')
-  await expect(page.locator('.meme-card')).toHaveCount(1)
+  await expect(page.getByRole('group', { name: /^表情卡片 \d+$/ })).toHaveCount(1)
   await expect(card(page, 26)).toBeVisible()
   expect(state.reads.at(-1).get('page')).toBe('1')
   await page.getByPlaceholder('搜索文件名、分类或编号').fill('不存在')
@@ -109,14 +114,14 @@ test('pagination, search, category and usage sorting with visible previews', asy
   const reviewed = page.getByRole('tab', { name: '已入库 (4)', exact: true })
   await reviewed.click()
   await expect(reviewed).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator('.meme-card')).toHaveCount(4)
-  await page.getByLabel('表情分类').click()
+  await expect(page.getByRole('group', { name: /^表情卡片 \d+$/ })).toHaveCount(4)
+  await page.getByRole('combobox', { name: '表情分类' }).click()
   await page.getByRole('option', { name: '开心', exact: true }).click()
   await expect.poll(() => state.reads.at(-1).get('category')).toBe('开心')
-  await page.locator('.meme-filter .n-select').last().click()
+  await page.getByRole('combobox', { name: '表情包排序' }).click()
   await page.getByRole('option', { name: '使用最多', exact: true }).click()
   await expect.poll(() => state.reads.at(-1).get('sort')).toBe('popular')
-  await expect(page.locator('.meme-card').first()).toContainText('#30')
+  await expect(page.getByRole('group', { name: /^表情卡片 \d+$/ }).first()).toContainText('#30')
 })
 
 test('bulk approval, recategorization and confirmed deletion', async ({ page }) => {
@@ -124,7 +129,7 @@ test('bulk approval, recategorization and confirmed deletion', async ({ page }) 
   await page.getByText('选择本页', { exact: true }).click()
   await page.getByPlaceholder('统一分类（可选）').fill('生气')
   await page.getByRole('button', { name: '批量入库', exact: true }).click()
-  await expect(page.locator('.meme-card')).toHaveCount(2)
+  await expect(page.getByRole('group', { name: /^表情卡片 \d+$/ })).toHaveCount(2)
   expect(state.writes[0].ids).toHaveLength(24)
   expect(state.writes[0].category).toBe('生气')
   await expect(page.getByRole('status')).toContainText('已处理 24 张')
@@ -186,7 +191,7 @@ test('load and image failures can be retried, mobile layout fits and object URLs
   state.failImage = false
   await card(page, 26).getByRole('button', { name: '重试图片' }).click()
   await expect(card(page, 26).locator('img')).toBeVisible()
-  expect(await page.locator('.meme-page').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(await page.getByRole('region', { name: '图库内容' }).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.screenshot({ path: path.join(artifacts, 'mobile.png'), fullPage: true })
   await page.getByRole('button', { name: '切换主题' }).click()
   await page.screenshot({ path: path.join(artifacts, 'mobile-dark.png'), fullPage: true })
@@ -198,11 +203,11 @@ test('load and image failures can be retried, mobile layout fits and object URLs
 test('own stickers have a visible identity and server-side pack filter', async ({ page }) => {
   const state = await openGallery(page, { ownPack: true })
   await page.getByText('已入库 (4)', { exact: true }).click()
-  await expect(page.locator('.meme-card').filter({ hasText: 'cloud-v1-01-01.png' })).toContainText('云团专属')
-  await page.getByLabel('表情图包').click()
+  await expect(page.getByRole('group', { name: /^表情卡片 \d+$/ }).filter({ hasText: 'cloud-v1-01-01.png' })).toContainText('云团专属')
+  await page.getByRole('combobox', { name: '表情图包' }).click()
   await page.getByRole('option', { name: '云团专属', exact: true }).click()
-  await expect(page.locator('.meme-card')).toHaveCount(1)
-  await expect(page.locator('.meme-card')).toContainText('cloud-v1-01-01.png')
+  await expect(page.getByRole('group', { name: /^表情卡片 \d+$/ })).toHaveCount(1)
+  await expect(page.getByRole('group', { name: /^表情卡片 \d+$/ })).toContainText('cloud-v1-01-01.png')
   expect(state.reads.at(-1).get('pack')).toBe('self')
   expect(state.writes).toEqual([])
   await page.setViewportSize({ width: 390, height: 844 })

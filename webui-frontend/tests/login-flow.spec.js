@@ -43,7 +43,7 @@ test('NSH guards deep links, initializes the account and handles an expired sess
   expect(failures).toEqual([])
 })
 
-test('navigating between browser components and an NSH page preserves history', async ({ page }) => {
+test('navigating between native NSH pages preserves history', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('yt_token', 'session-test-only'))
   await page.routeWebSocket('**/ws**', () => {})
   const replies = {
@@ -56,7 +56,7 @@ test('navigating between browser components and an NSH page preserves history', 
     json: replies[new URL(route.request().url()).pathname] ?? {},
   }))
   await page.goto('/backup')
-  await expect(page.getByText('sample.zip')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'sample.zip' }).getByText('sample.zip')).toBeVisible()
   const nav = page.getByRole('navigation', { name: '主导航' })
   await nav.getByRole('link', { name: '配置', exact: true }).click()
   await nav.getByRole('link', { name: 'MCP 服务', exact: true }).click()
@@ -73,5 +73,5 @@ test('navigating between browser components and an NSH page preserves history', 
   await page.goBack()
   await expect(page).toHaveURL(/\/models$/)
   await page.goBack()
-  await expect(page.getByText('sample.zip')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'sample.zip' }).getByText('sample.zip')).toBeVisible()
 })

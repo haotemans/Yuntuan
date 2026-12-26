@@ -38,7 +38,7 @@
 
 ## 实现与验证
 
-- [核心边界](../../../crates/core/src/management.rs)、[WebUI API](../../../crates/webui/src/management_api.rs)、[管理页](../../../webui-frontend/src/views/Management.jsx)。
+- [核心边界](../../../crates/core/src/management.rs)、[WebUI API](../../../crates/webui/src/management_api.rs)、[管理页](../../../webui-frontend/src/native/Management.tsx)。
 - [权限/重载/密钥保留/重启信号回归](../../../crates/core/tests/management.rs)、[插件生命周期](../../../crates/core/tests/plugin_host.rs)、[认证接口](../../../crates/webui/tests/pages_api.rs)、[浏览器流程](../../../webui-frontend/tests/management-flow.spec.js)。
 
 以上测试是可追踪入口，真实模型选择正确管理工具、实际 QQ 消息交互、Docker 自动重启与部署健康需要分别现场验收，不能由静态设计或 mock 测试替代。
@@ -48,4 +48,4 @@
 
 ## 面板交互
 
-机器人管理的刷新、加载状态、维护结果与告警由 NSH 显示。身份授权表单和插件操作保留在浏览器控件内。保存官方主人列表或重启服务时，由 NSH 显示操作确认对话框。取消后不发起写请求。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。
+NSH 管理主人身份、管理员授权草稿、插件维护和历史记录。轮询不覆盖未提交的授权，插件操作使用当前修订号。替换官方主人或重启前须确认，取消不会发起写请求。

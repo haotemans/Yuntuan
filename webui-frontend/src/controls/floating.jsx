@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, screen, toChildArray } from '../screen'
+import { onMounted, onUnmounted, screen } from '../screen'
 
 // A searchable picker may be inside a native modal. The HTML popover top
 // layer keeps its scroll/focus context without moving its DOM to the body.
@@ -46,20 +46,3 @@ export const Floating = screen(function Floating(props) {
       style={{ width: props.width, margin: 0, inset: 'auto' }}>{props.children}</div>
   )
 })
-
-// NSH owns the confirmation surface. Never send the callback or an editor
-// model across the bridge, and disregard answers after the trigger is gone.
-export function NPopconfirm(props) {
-  const content = props.slots || props.children
-  function request(event) {
-    const anchor = event.currentTarget.firstElementChild
-    if (!anchor || anchor.disabled || props.disabled) return
-    const message = content.default ? content.default() : toChildArray(props.children).join('')
-    anchor.dispatchEvent(new CustomEvent('yt-confirm', {
-      bubbles: true,
-      detail: { message: message.trim(), accept: props.positiveText || '确认', cancel: props.negativeText || '取消',
-        confirm: () => props.onPositiveClick() },
-    }))
-  }
-  return <span style={{ display: 'contents' }} onClick={request}>{content.trigger()}</span>
-}

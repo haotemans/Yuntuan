@@ -34,14 +34,14 @@
 
 ## 面板交互
 
-运行控制台由 NSH 管理日志与进程视图、进程指标、手动刷新和轮询生命周期。日志检索、日期选择、历史翻页和详情通过浏览器控件直接更新 DOM。查看历史记录或暂停时停止实时增量读取，进程状态仍按独立周期刷新。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
+运行控制台由 NSH 管理日志与进程视图、进程指标、手动刷新和轮询生命周期。日志检索、分页、详情和进程状态由 NSH 组件展示，日期选择和复制使用浏览器接口。查看历史记录或暂停时停止实时增量读取，进程状态仍按独立周期刷新。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
 
 ## 对应实现与验证
 
 - [`crates/core/src/runtime_logs.rs`](../../../crates/core/src/runtime_logs.rs) 提供有界缓存、脱敏、写盘、轮转及持久化回归。
 - [`crates/yuantuan/src/logging.rs`](../../../crates/yuantuan/src/logging.rs) 提供 tracing Layer、span 关联、配置凭据注册及 panic 捕获。
 - [`crates/webui/src/logs_api.rs`](../../../crates/webui/src/logs_api.rs) 提供筛选、游标、进程查询及接口回归。
-- [`webui-frontend/src/views/Logs.jsx`](../../../webui-frontend/src/views/Logs.jsx) 提供日志与组件界面。
+- [`webui-frontend/src/native/Logs.tsx`](../../../webui-frontend/src/native/Logs.tsx) 提供日志与组件界面。
 - [`webui-frontend/tests/logs-flow.spec.js`](../../../webui-frontend/tests/logs-flow.spec.js) 以模拟 API 验证筛选、详情、进程状态、读取失败、浅色／深色主题同步和手机布局。
 
 界面接入实际接口。浏览器替身验证交互，Rust 测试验证持久化与过滤；实际部署、QQ 及服务故障的端到端验收需另外记录。

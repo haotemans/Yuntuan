@@ -5,6 +5,7 @@ import { api, isLoggedIn, TOKEN_KEY } from './api'
 import { ensureWs, disconnectWs, wsConnected } from './ws'
 import router, { currentRoute } from './router'
 import { useUiStore } from './store/ui'
+import { registerData, dataCall } from './native/data-api'
 import { registerChat, chatCall } from './native/chat-host'
 import { registerDashboard, dashboardCall } from './native/dashboard-host'
 import { registerNavigation } from './native/navigation-host'
@@ -28,15 +29,6 @@ function panelEditor(ctx, name, load) {
   observer.observe(content)
   let alive = true
   let Editor, mountEditor, dispose, route, dispatch
-  let pending, requestId = 0
-  content.addEventListener('yt-confirm', event => {
-    const trigger = event.target
-    if (!alive || pending || !trigger.isConnected || trigger.disabled) return
-    const { message, accept, cancel, confirm } = event.detail
-    const id = ++requestId
-    pending = { id, trigger, confirm }
-    ctx.emit('confirm', { id, message, accept, cancel })
-  })
   function mounted(handler) {
     dispatch = handler
     ctx.emit('mounted', { ready: true })
@@ -71,17 +63,10 @@ function panelEditor(ctx, name, load) {
     setProp(key, value) { if (key === 'route') { route = value; draw() } },
     command(action, value) {
       if (!alive || !isLoggedIn() || resolveRoute(currentRoute.value.url)?.view !== name) return
-      if (action !== 'answer') return dispatch?.(action, value)
-      if (!pending || pending.id !== value?.id) return
-      const { trigger, confirm } = pending
-      pending = undefined
-      if (!content.contains(trigger) || trigger.disabled || !trigger.isConnected) return
-      if (value.confirmed === true) confirm()
-      requestAnimationFrame(() => { if (alive && trigger.isConnected) trigger.focus() })
+      dispatch?.(action, value)
     },
     destroy() {
       alive = false
-      pending = undefined
       observer.disconnect()
       dispose?.()
     },
@@ -161,6 +146,14 @@ async function readChannels(signal) {
 async function call(name, args) {
   if (name.startsWith('chat.')) return chatCall(name, args)
   if (name.startsWith('dashboard.')) return dashboardCall(name, args)
+  if (/^(?:platform|personality|management|data|config|ops|schedules)\./.test(name)) {
+    if (!isLoggedIn()) throw Error('请先登录')
+    if (name.startsWith('schedules.')) return (await import('./native/schedule-api')).scheduleCall(name, args)
+    if (name.startsWith('data.')) return dataCall(name, args)
+    if (name.startsWith('config.')) return (await import('./native/config-api')).configCall(name, args)
+    if (name.startsWith('ops.')) return (await import('./native/ops-api')).opsCall(name, args)
+    return (await import('./native/profile-api')).profileCall(name, args)
+  }
   switch (name) {
     case 'app.state': return snapshot()
     case 'app.navigate': return router.push(args.url)
@@ -203,6 +196,7 @@ export function createHost(player) {
   registerNavigation(player)
   registerChat(player)
   registerDashboard(player)
+  registerData(player)
   for (const [path, load] of Object.entries(pages)) {
     const name = path.split('/').pop().split('.')[0]
     player.registerComponent('yuntuan.' + name + 'Editor', ctx => panelEditor(ctx, name, load))

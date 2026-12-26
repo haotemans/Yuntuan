@@ -25,7 +25,7 @@
 
 ## 面板交互
 
-NSH 显示待审和已入库数量并管理页签、刷新与忙碌状态。图片、审核详情和批量选择留在浏览器图库控件中。单张和批量永久删除均由 NSH 弹出确认对话框，分别显示表情编号或选中数量。见 [NSH 页面实现](../../../webui-frontend/src/native/DataPages.tsx)。
+表情卡片、审核结果、分页、批量选择、分类草稿与删除确认由 NSH 管理。浏览器仅在图片接近可见范围后请求鉴权文件，在图片卸载时取消请求并释放对象地址。单张和批量提交均保留失败的草稿，批量失败项继续选中。
 
 ## 对应实现（本页负责的主源码）
 
@@ -34,7 +34,7 @@ NSH 显示待审和已入库数量并管理页签、刷新与忙碌状态。图�
 - [`crates/core/src/meme.rs`](../../../crates/core/src/meme.rs)
 - [`crates/core/src/meme/context.rs`](../../../crates/core/src/meme/context.rs)
 - [`crates/webui/src/memes.rs`](../../../crates/webui/src/memes.rs)
-- [`webui-frontend/src/views/Meme.tsx`](../../../webui-frontend/src/views/Meme.tsx)
+- [`webui-frontend/src/native/Meme.tsx`](../../../webui-frontend/src/native/Meme.tsx)
 
 ## 验证入口
 

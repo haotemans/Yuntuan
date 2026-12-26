@@ -1,0 +1,220 @@
+import { galleryCall, galleryImage } from './meme-host'
+import { effect } from '@preact/signals-core'
+import { api, isLoggedIn } from '../api'
+import { subscribeWs, wsConnected } from '../ws'
+import { fmtTs, kindLabel } from '../fmt'
+import { messageEventKey } from '../event-feed'
+import { queueStates, taskKinds, taskStates } from './data-options'
+
+function taskPath(id) {
+  if (typeof id !== 'string' || !id || id === '.' || id === '..' || /[\\/]/.test(id)) throw Error()
+  return '/tasks/' + encodeURIComponent(id)
+}
+
+async function tasks({ page, kind, state, initial }) {
+  if (!Number.isSafeInteger(page) || page < 1 || !taskKinds.some(item => item.value === kind)
+      || (state && !taskStates.some(item => item.value === state))) throw Error()
+  const params = { page, kind, limit: 24, state: state || undefined }
+  const { data } = await api.get('/tasks', { params })
+  const rows = [...(data.tasks || [])]
+  const total = data.total ?? rows.length
+  const requested = initial ? new URLSearchParams(location.search).get('task') : null
+  if (requested && !rows.some(item => item.task_id === requested)) {
+    const exact = await api.get('/tasks', { params: { kind: 'all', task_id: requested } })
+    rows.unshift(...(exact.data.tasks || []))
+  }
+  return {
+    requested, total, page: data.page || 1,
+    rows: rows.map(({ task_id, goal, state, used_calls, budget_max_calls, execution_kind, created_at }) => ({
+      id: task_id, goal, state, skill: execution_kind === 'skill', date: fmtTs(created_at),
+      calls: (used_calls ?? '—') + '/' + (budget_max_calls ?? '—'),
+    })),
+  }
+}
+
+const toolStates = {
+  started: '执行结果待确认', succeeded: '执行成功', rejected: '未执行', failed: '执行失败', unknown: '结果待核实', cancelled: '已中止',
+}
+
+function message(event) {
+  const value = event.payload
+  if (event.kind === 'skill_started') {
+    return { title: '开始技能执行', body: (value?.skill || '') + (value?.anchor_id ? ' · 来源消息 #' + value.anchor_id : '') }
+  }
+  if (event.kind === 'skill_receipt') {
+    return { title: '收到执行回执', body: [toolStates[value?.state] || value?.state, value?.summary].filter(Boolean).join('\n') }
+  }
+  return { title: '#' + event.seq + ' ' + event.kind, body: value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value) }
+}
+
+async function detail(id) {
+  const path = taskPath(id)
+  const [history, { data }] = await Promise.all([api.get(path + '/events'), api.get(path + '/runtime')])
+  const { runtime, brief } = data
+  return {
+    phase: runtime?.phase || '', child: !!runtime?.parent_id, delivery: runtime?.delivery_state || '',
+    stop: runtime?.stop_reason || '', result: runtime?.final_text || '',
+    brief: !brief ? null : {
+      goal: brief.goal, revision: brief.revision,
+      conditions: (brief.working_context || []).flatMap(work => (work.conditions || []).map(c => ({
+        label: c.key, quote: c.quote, source: '#' + c.source_msg_id,
+      }))),
+      request: brief.request && {
+        text: brief.request.text, source: '#' + brief.request.msg_id + ' · ' + fmtTs(brief.request.ts),
+      },
+      changes: (brief.changes || []).map(c => ({ text: c.text, source: c.source ? '#' + c.source.msg_id : '管理员调整' })),
+      versions: (data.brief_versions || []).map(v => ({ revision: v.revision, kind: v.event_kind, source: v.source_msg_id })),
+    },
+    calls: (data.invocations || []).map(c => ({
+      title: [c.tool, toolStates[c.status || c.state] || c.status || c.state, fmtTs(c.started_at)].join(' · '),
+      source: !c.call_id ? '' : c.protocol + ' / ' + c.call_id + ' / v' + c.revision + ' · ' + c.elapsed_ms + 'ms',
+      error: c.error?.message || '',
+    })),
+    events: (history.data.events || []).map(event => ({ ...message(event), date: fmtTs(event.ts) })),
+  }
+}
+
+let player, current, liveId = 0
+
+// Keep the system calendar and selectable, syntax-highlighted code as two
+// leaf controls. Filtering, selection and clipboard feedback live in NSH.
+function calendar(ctx) {
+  const element = document.createElement('input')
+  element.type = 'date'
+  element.style.colorScheme = 'var(--yt-controls-scheme)'
+  element.style.color = 'var(--yt-ink-1)'
+  element.setAttribute('aria-label', '决策日期')
+  element.oninput = () => ctx.emit('change', { value: element.value })
+  return {
+    element,
+    setProp(key, value) {
+      if (key === 'type' && value === 'time') element.type = 'time'
+      if (key === 'label' && value) element.setAttribute('aria-label', value)
+      if (key === 'value' && element.value !== value) element.value = value
+    },
+    destroy() { element.oninput = null },
+  }
+}
+
+function codeBlock() {
+  const element = document.createElement('pre')
+  element.style.cssText = 'margin:0;color:var(--yt-ink-2);white-space:pre-wrap;word-break:break-all;overflow:auto;font:12px/1.65 var(--yt-code-font)'
+  const token = /("(?:\\.|[^\\"])*")(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\btrue\b|\bfalse\b|\bnull\b/g
+  return {
+    element,
+    setProp(key, value) {
+      if (key !== 'source') return
+      const code = document.createElement('code')
+      let start = 0
+      for (const part of value.matchAll(token)) {
+        if (start < part.index) code.append(value.slice(start, part.index))
+        const span = document.createElement('span')
+        const color = part[1] ? (part[2] ? 'key' : 'str') : part[0] === 'null' ? 'null' : /^[tf]/.test(part[0]) ? 'bool' : 'num'
+        span.style.color = 'var(--yt-jk-' + color + ')'
+        span.textContent = part[0]
+        code.append(span)
+        start = part.index + part[0].length
+      }
+      code.append(value.slice(start))
+      element.replaceChildren(code)
+      element.scrollTop = 0
+    },
+  }
+}
+
+export function registerData(instance) {
+  player = instance
+  player.registerComponent('yuntuan.GalleryImage', galleryImage)
+  player.registerComponent('yuntuan.Calendar', calendar)
+  player.registerComponent('yuntuan.JsonCode', codeBlock)
+}
+
+function eventRow(item) {
+  const payload = item.payload ?? item
+  const ts = item.ts ?? Math.floor(Date.now() / 1000)
+  return {
+    id: item.id, key: messageEventKey(item) ?? (item.id != null ? 'event:' + item.id : 'live:' + ++liveId),
+    kind: item.kind, title: kindLabel(item.kind), ts, date: fmtTs(ts), payload,
+  }
+}
+
+function watch(session) {
+  current?.dispose()
+  const emit = message => {
+    if (isLoggedIn() && current?.session === session) player.hostEvent('data.live', { session, ...message })
+  }
+  const lifetime = new AbortController()
+  const off = subscribeWs(event => {
+    if (event?.kind) emit({ row: eventRow({ kind: event.kind, ts: event.ts, payload: event.payload ?? event }) })
+  })
+  current = {
+    session, lifetime,
+    dispose() { off(); stop(); lifetime.abort() },
+  }
+  const stop = effect(() => emit({ connected: wsConnected.value }))
+}
+
+async function trace(name, args) {
+  if (!current || current.session !== args.session) throw Error()
+  const params = new URLSearchParams()
+  if (args.chat?.trim()) params.set('chat_id', args.chat.trim())
+  if (name === 'data.status') {
+    if (args.poll && document.hidden) return { skipped: true }
+    if (args.state && queueStates.some(s => s.key === args.state)) params.set('state', args.state)
+    const { data } = await api.get('/decisions/status?' + params, { signal: current.lifetime.signal })
+    return {
+      counts: data.counts, policy: data.policy, warning: data.blocked_reason || '',
+      messages: (data.messages || []).map(m => ({
+        name: m.sender_name, sender: (m.sender_pid || '').replace(/^p_/, ''), state: m.state, text: m.text || '图片或表情',
+        source: (m.chat_type === 'private' ? '私聊 ' : '群聊 ') + m.chat_id + ' · #' + m.msg_id + ' · ' + fmtTs(m.ts),
+        retry: m.state === 'pending' && m.retry_at > Date.now() / 1000 ? fmtTs(m.retry_at) + ' 后重试' : '',
+        attempts: m.attempts, error: m.error,
+      })),
+    }
+  }
+  params.set('limit', '50')
+  if (args.kind) params.set('kind', args.kind)
+  if (args.before) params.set('before_id', String(args.before))
+  if (args.date) {
+    // Local day boundaries may span 23 or 25 hours.
+    const start = new Date(args.date + 'T00:00:00')
+    const end = new Date(start)
+    end.setDate(end.getDate() + 1)
+    params.set('from_ts', String(start.getTime() / 1000))
+    params.set('until_ts', String(end.getTime() / 1000))
+  }
+  current.events?.abort()
+  const request = current.events = new AbortController()
+  const signal = AbortSignal.any([current.lifetime.signal, request.signal])
+  const { data } = await api.get('/events?' + params, { signal })
+  return { rows: data.events.map(eventRow), more: data.has_more ?? (data.events.length === 50) }
+}
+
+export async function dataCall(name, args) {
+  try {
+    switch (name) {
+      case 'data.memes':
+      case 'data.changeMeme':
+      case 'data.cancelMemes': return await galleryCall(name, args)
+      case 'data.tasks': return await tasks(args)
+      case 'data.task': return await detail(args.id)
+      case 'data.control':
+        if (!['pause', 'resume', 'cancel'].includes(args.action)) throw Error()
+        await api.post(taskPath(args.id) + '/control', { action: args.action })
+        return true
+      case 'data.watch': watch(args.session); return true
+      case 'data.unwatch':
+        if (current?.session === args.session) { current.dispose(); current = null }
+        return true
+      case 'data.events':
+      case 'data.status': return await trace(name, args)
+      case 'data.copy':
+        if (typeof args.text !== 'string') throw Error()
+        await navigator.clipboard.writeText(args.text)
+        return true
+      default: throw Error()
+    }
+  } catch (error) {
+    return { error: error.response?.data?.error || true }
+  }
+}

@@ -18,13 +18,13 @@
 
 ## 面板交互
 
-人设页由 NSH 发起首次加载和手动刷新，在标题区显示版本数。提示词草稿、保存和历史版本列表由浏览器编辑控件处理。回滚历史版本时，NSH 对话框要求确认，确认后由控件提交对应版本号。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。
+NSH 控制提示词、最多 20 组问答、版本列表和回滚确认。刷新历史保留草稿，对比只读取选中的两个版本，包括示例变化。
 
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/personality.rs`](../../../crates/core/src/personality.rs)
 - [`crates/webui/src/personality.rs`](../../../crates/webui/src/personality.rs)
-- [`webui-frontend/src/views/Personality.jsx`](../../../webui-frontend/src/views/Personality.jsx)
+- [`webui-frontend/src/native/Personality.tsx`](../../../webui-frontend/src/native/Personality.tsx)
 
 ## 验证入口
 

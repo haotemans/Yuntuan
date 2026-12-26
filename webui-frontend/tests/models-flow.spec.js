@@ -9,11 +9,11 @@ test('nightly portrait defaults are visible and save with runtime settings', asy
     return route.fulfill({json:{config:{consolidation:{enabled:true,daily_time:'03:00',run_on_startup:false}}}})
   })
   await page.goto('/params')
-  const card=page.locator('.n-card').filter({hasText:'夜间记忆归纳'})
+  const card=page.getByRole('group', { name: '夜间记忆归纳' })
   await expect(card.getByText('执行时刻（北京时间）',{exact:true})).toBeVisible()
-  const limit=card.locator('.n-form-item').filter({hasText:'每晚画像人数上限'}).getByRole('textbox')
-  const gap=card.locator('.n-form-item').filter({hasText:'画像间隔（秒）'}).getByRole('textbox')
-  const conversations=card.locator('.n-form-item').filter({hasText:'每晚会话批次上限'}).getByRole('textbox')
+  const limit=card.locator('input').and(card.getByLabel('每晚画像人数上限', { exact: true }))
+  const gap=card.locator('input').and(card.getByLabel('画像间隔（秒）', { exact: true }))
+  const conversations=card.locator('input').and(card.getByLabel('每晚会话批次上限', { exact: true }))
   await expect(limit).toHaveValue('10')
   await expect(gap).toHaveValue('60')
   await expect(conversations).toHaveValue('20')
@@ -74,7 +74,7 @@ async function openModels(page, { saveError = false, staleReadback = false, test
     return route.fulfill({ json: {} })
   })
   await page.goto('/models')
-  const card = page.locator('.role-card').filter({ has: page.getByText('Chat', { exact: true }) })
+  const card = page.getByRole('group', { name: 'Chat', exact: true })
   if (!loadGate && !loadError) await expect(card.getByRole('button', { name: '保存并测试' })).toBeEnabled()
   return { card, calls, stored: () => stored }
 }
@@ -96,7 +96,7 @@ test('slow configuration shows loading instead of empty providers or unbound rol
 test('failed configuration loads can be retried without showing an empty editor', async ({ page }) => {
   const { card } = await openModels(page, { loadError: true })
   await expect(page.getByRole('alert')).toContainText('模拟读取失败')
-  await expect(page.locator('.role-card')).toHaveCount(0)
+  await expect(page.getByRole('group', { name: /^(Chat|Agent|Router)$/ })).toHaveCount(0)
   await expect(page.getByText('尚未添加模型服务商')).toHaveCount(0)
   await page.getByRole('button', { name: '重新加载', exact: true }).click()
   await expect(card.getByRole('button', { name: '保存并测试' })).toBeEnabled()
@@ -105,20 +105,20 @@ test('failed configuration loads can be retried without showing an empty editor'
 
 test('recommended reasoning persists independently per role and is used by save and test', async ({ page }) => {
   const { card, stored } = await openModels(page)
-  const decision = page.locator('.role-card').filter({ has: page.getByText('Router', { exact: true }) })
-  const agent = page.locator('.role-card').filter({ has: page.getByText('Agent', { exact: true }) })
+  const decision = page.getByRole('group', { name: 'Router', exact: true })
+  const agent = page.getByRole('group', { name: 'Agent', exact: true })
   await page.getByRole('button', { name: '决策 low / 回复 high' }).click()
-  await expect(decision.locator('.n-select').nth(2)).toContainText('low')
-  await expect(card.locator('.n-select').nth(2)).toContainText('high')
-  await expect(agent.locator('.n-select').nth(2)).toContainText('服务商默认')
+  await expect(decision.getByRole('combobox', { name: '思考强度' })).toContainText('low')
+  await expect(card.getByRole('combobox', { name: '思考强度' })).toContainText('high')
+  await expect(agent.getByRole('combobox', { name: '思考强度' })).toContainText('服务商默认')
   await card.getByRole('button', { name: '保存并测试' }).click()
   await expect(card.getByText('space-bunny-free · high · 42ms')).toBeVisible()
   expect(stored().roles.decision.reasoning_effort).toBe('low')
   expect(stored().roles.bot_chat.reasoning_effort).toBe('high')
   expect(stored().roles.agent_exec.reasoning_effort).toBeUndefined()
   await page.reload()
-  await expect(card.locator('.n-select').nth(2)).toContainText('high')
-  await expect(decision.locator('.n-select').nth(2)).toContainText('low')
+  await expect(card.getByRole('combobox', { name: '思考强度' })).toContainText('high')
+  await expect(decision.getByRole('combobox', { name: '思考强度' })).toContainText('low')
   await expect(page.getByText('有未保存更改')).toHaveCount(0)
 })
 
@@ -132,8 +132,8 @@ test('reasoning-only readback mismatch prevents testing an outdated binding', as
 })
 
 async function selectModel(page, card, model) {
-  await card.locator('.n-select').nth(1).click()
-  await page.locator('.n-base-select-option').filter({ hasText: new RegExp(`^${model}$`) }).click()
+  await card.getByRole('combobox', { name: '模型 ID' }).click()
+  await page.getByRole('option', { name: model, exact: true }).click()
 }
 
 test('save and test uses the selected model and survives page reload', async ({ page }) => {
@@ -148,9 +148,9 @@ test('save and test uses the selected model and survives page reload', async ({ 
   await selectModel(page, card, 'mimo-v2.6-flash-free')
   await expect(card.getByText('kimi-k3 · 42ms')).toHaveCount(0)
   await page.getByRole('button', { name: '刷新', exact: true }).click()
-  await expect(card.locator('.n-select').nth(1)).toContainText('kimi-k3')
+  await expect(card.getByRole('combobox', { name: '模型 ID' })).toContainText('kimi-k3')
   await page.reload()
-  await expect(card.locator('.n-select').nth(1)).toContainText('kimi-k3')
+  await expect(card.getByRole('combobox', { name: '模型 ID' })).toContainText('kimi-k3')
   await expect(page.getByText('有未保存更改')).toHaveCount(0)
 })
 
@@ -161,7 +161,7 @@ test('save failure keeps the draft and never tests the old model', async ({ page
   await card.getByRole('button', { name: '保存并测试' }).click()
   await expect(card.getByText('模拟保存失败')).toBeVisible()
   expect(calls).toEqual(['save'])
-  await expect(card.locator('.n-select').nth(1)).toContainText('kimi-k3')
+  await expect(card.getByRole('combobox', { name: '模型 ID' })).toContainText('kimi-k3')
   await expect(page.getByText('有未保存更改')).toBeVisible()
 })
 
@@ -185,32 +185,32 @@ test('late response cannot overwrite results after changing the selection', asyn
   const finished = page.waitForResponse('**/api/llm/test')
   release()
   await finished
-  await expect(card.locator('.test-badge')).toHaveCount(0)
+  await expect(card.getByRole('status', { name: '测试结果' })).toHaveCount(0)
   await expect(page.getByText('有未保存更改')).toBeVisible()
 })
 
 
 test('Agent tool protocol saves independently and survives reload', async ({ page }) => {
   const { stored } = await openModels(page)
-  const agent = page.locator('.role-card').filter({ has: page.getByText('Agent', { exact: true }) })
-  await agent.locator('.n-select').nth(3).click()
-  await page.getByText('原生 tool_calls', { exact: true }).click()
+  const agent = page.getByRole('group', { name: 'Agent', exact: true })
+  await agent.getByRole('combobox', { name: '工具协议' }).click()
+  await page.getByRole('option', { name: '原生 tool_calls', exact: true }).click()
   await agent.getByRole('button', { name: '保存并测试' }).click()
   await expect(agent.getByText('space-bunny-free · 42ms')).toBeVisible()
   expect(stored().roles.agent_exec.tool_protocol).toBe('native')
   expect(stored().roles.bot_chat.tool_protocol).toBeUndefined()
   expect(stored().roles.decision.tool_protocol).toBeUndefined()
   await page.reload()
-  await expect(agent.locator('.n-select').nth(3)).toContainText('原生 tool_calls')
+  await expect(agent.getByRole('combobox', { name: '工具协议' })).toContainText('原生 tool_calls')
   await expect(page.getByText('有未保存更改')).toHaveCount(0)
   await expect(agent.getByText(/连通测试不验证工具执行/)).toBeVisible()
 })
 
 test('tool protocol readback mismatch stops testing', async ({ page }) => {
   const { calls } = await openModels(page, { staleReadback: true })
-  const agent = page.locator('.role-card').filter({ has: page.getByText('Agent', { exact: true }) })
-  await agent.locator('.n-select').nth(3).click()
-  await page.getByText('原生 tool_calls', { exact: true }).click()
+  const agent = page.getByRole('group', { name: 'Agent', exact: true })
+  await agent.getByRole('combobox', { name: '工具协议' }).click()
+  await page.getByRole('option', { name: '原生 tool_calls', exact: true }).click()
   calls.length = 0
   await agent.getByRole('button', { name: '保存并测试' }).click()
   await expect(agent.getByText('保存后回读的模型配置不一致，请重试')).toBeVisible()
@@ -226,10 +226,11 @@ test('runtime settings wait for a successful read before saving', async ({ page 
     if (new URL(request.url()).pathname !== '/api/config') return route.fulfill({ json: {} })
     if (request.method() === 'POST') {
       writes++
+      expect(request.postDataJSON().config.unchanged).toBe(3)
       return route.fulfill({ json: { requires_restart: ['sandbox'] } })
     }
     if (++reads === 1) return route.fulfill({ status: 503, json: { error: '暂时无法读取运行参数' } })
-    return route.fulfill({ json: { config: {} } })
+    return route.fulfill({ json: { config: { unchanged: reads } } })
   })
   await page.goto('/params')
   await expect(page.getByRole('heading', { name: '运行参数', level: 1 })).toBeVisible()
@@ -237,7 +238,8 @@ test('runtime settings wait for a successful read before saving', async ({ page 
   await page.getByRole('button', { name: '重新加载' }).click()
   await page.getByRole('button', { name: '保存运行参数' }).click()
   await expect(page.getByRole('alert')).toContainText('sandbox')
-  expect(reads).toBe(2)
+  // Saving re-reads the latest snapshot so unrelated settings remain intact.
+  expect(reads).toBe(3)
   expect(writes).toBe(1)
 })
 

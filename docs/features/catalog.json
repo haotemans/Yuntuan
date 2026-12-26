@@ -10,7 +10,7 @@
       "source": [
         "crates/core/src/management.rs",
         "crates/webui/src/management_api.rs",
-        "webui-frontend/src/views/Management.jsx"
+        "webui-frontend/src/native/Management.tsx"
       ],
       "tests": [
         "crates/core/tests/management.rs",
@@ -25,7 +25,7 @@
       "title": "运行控制台与日志采集",
       "status": "新增代码入口（真实服务验收待完成）",
       "doc": "docs/features/runtime/console.md",
-      "source": ["crates/core/src/runtime_logs.rs", "crates/yuantuan/src/logging.rs", "crates/webui/src/logs_api.rs", "webui-frontend/src/views/Logs.jsx"],
+      "source": ["crates/core/src/runtime_logs.rs", "crates/yuantuan/src/logging.rs", "crates/webui/src/logs_api.rs", "webui-frontend/src/native/Logs.tsx"],
       "tests": ["crates/core/src/runtime_logs.rs", "crates/yuantuan/src/logging.rs", "crates/webui/src/logs_api.rs", "webui-frontend/tests/logs-flow.spec.js"],
       "module": "runtime"
     },
@@ -58,7 +58,7 @@
         "crates/adapter-qq/src/platform.rs",
         "crates/adapter-qq/src/server.rs",
         "crates/core/src/platform.rs",
-        "webui-frontend/src/views/Platform.jsx"
+        "webui-frontend/src/native/Platform.tsx"
       ],
       "tests": [
         "crates/core/src/platform.rs",
@@ -198,7 +198,7 @@
       "source": [
         "crates/core/src/personality.rs",
         "crates/webui/src/personality.rs",
-        "webui-frontend/src/views/Personality.jsx"
+        "webui-frontend/src/native/Personality.tsx"
       ],
       "tests": [
         "webui-frontend/tests/personality-flow.spec.js",
@@ -216,7 +216,7 @@
         "crates/core/src/tools.rs",
         "crates/core/src/tools/sandbox.rs",
         "crates/webui/src/tasks_api.rs",
-        "webui-frontend/src/views/Tasks.jsx",
+        "webui-frontend/src/native/Tasks.tsx",
         "crates/core/src/agent/runtime.rs",
         "crates/core/src/agent/delivery.rs",
         "crates/webui/src/runtime_api.rs",
@@ -252,7 +252,7 @@
         "crates/plugin-api/src/platform.rs",
         "crates/plugin-api/src/platform/qq.rs",
         "crates/webui/src/plugins_api.rs",
-        "webui-frontend/src/views/Plugins.jsx",
+        "webui-frontend/src/native/Plugins.tsx",
         "crates/plugin-api/src/membership.rs",
         "crates/core/src/capabilities.rs",
         "crates/plugin-api/src/schema.rs",
@@ -283,7 +283,7 @@
       "source": [
         "crates/core/src/mcp.rs",
         "crates/webui/src/mcp_api.rs",
-        "webui-frontend/src/views/Mcp.jsx"
+        "webui-frontend/src/native/Mcp.tsx"
       ],
       "tests": [
         "crates/webui/src/mcp_api.rs",
@@ -301,7 +301,7 @@
         "crates/core/src/meme.rs",
         "crates/core/src/meme/context.rs",
         "crates/webui/src/memes.rs",
-        "webui-frontend/src/views/Meme.tsx",
+        "webui-frontend/src/native/Meme.tsx",
         "crates/core/src/meme_pack.rs",
         "crates/core/src/meme_review.rs"
       ],
@@ -323,8 +323,8 @@
         "crates/core/src/llm/session.rs",
         "crates/webui/src/config_api.rs",
         "crates/webui/src/llm_test.rs",
-        "webui-frontend/src/views/Models.jsx",
-        "webui-frontend/src/views/Params.jsx"
+        "webui-frontend/src/native/Models.tsx",
+        "webui-frontend/src/native/Params.tsx"
       ],
       "tests": [
         "crates/webui/tests/config_hot.rs",
@@ -357,11 +357,13 @@
         "webui-frontend/src/native/Panel.tsx",
         "webui-frontend/src/native/DataPages.tsx",
         "webui-frontend/src/native/OpsPages.tsx",
-        "webui-frontend/src/native/ConfigPages.tsx",
+        "webui-frontend/src/native/ProfileFields.tsx",
+        "webui-frontend/src/native/DataControls.tsx",
+        "webui-frontend/src/native/OpsControls.tsx",
         "webui-frontend/src/native/Dashboard.tsx",
         "webui-frontend/src/native/Login.tsx",
         "webui-frontend/src/native/PlatformHub.tsx",
-        "webui-frontend/src/views/Trace.jsx"
+        "webui-frontend/src/native/Trace.tsx"
       ],
       "tests": [
         "crates/webui/tests/auth_status.rs",
@@ -395,7 +397,7 @@
       "source": [
         "crates/core/src/backup.rs",
         "crates/webui/src/backup_api.rs",
-        "webui-frontend/src/views/Backup.jsx"
+        "webui-frontend/src/native/Backup.tsx"
       ],
       "tests": [
         "webui-frontend/tests/logs-flow.spec.js",
@@ -599,7 +601,7 @@
         "crates/core/src/scheduler/agents.rs",
         "crates/webui/src/agent_api.rs",
         "crates/webui/src/schedule_api.rs",
-        "webui-frontend/src/views/Schedules.jsx"
+        "webui-frontend/src/native/Schedules.tsx"
       ],
       "tests": [
         "crates/core/tests/sqlx_storage.rs",

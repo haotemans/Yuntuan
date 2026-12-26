@@ -37,15 +37,15 @@ BotChat 视觉输入统一携带 PNG 像素：定向消息先在应用侧下载�
 
 ## 面板交互
 
-模型服务和运行参数的加载、刷新、保存入口、失败提示与禁用状态由 NSH 控制。服务商、密钥和参数草稿由浏览器表单处理，刷新与保存继续使用原接口。删除服务商时由 NSH 显示包含服务商名称的确认对话框。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。
+模型服务和运行参数均使用 NSH 表单与信号。保存运行参数时按允许的字段合并最新配置。模型服务仅展示已有密钥的配置状态，输入新密钥时遮蔽显示。
 
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/llm.rs`](../../../crates/core/src/llm.rs)
 - [`crates/webui/src/config_api.rs`](../../../crates/webui/src/config_api.rs)
 - [`crates/webui/src/llm_test.rs`](../../../crates/webui/src/llm_test.rs)
-- [`webui-frontend/src/views/Models.jsx`](../../../webui-frontend/src/views/Models.jsx)
-- [`webui-frontend/src/views/Params.jsx`](../../../webui-frontend/src/views/Params.jsx)
+- [`webui-frontend/src/native/Models.tsx`](../../../webui-frontend/src/native/Models.tsx)
+- [`webui-frontend/src/native/Params.tsx`](../../../webui-frontend/src/native/Params.tsx)
 
 ## 验证入口
 

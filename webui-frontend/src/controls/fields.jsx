@@ -131,12 +131,6 @@ export const NInputNumber = screen(function NInputNumber(props) {
   }
 })
 
-export function NTimePicker(props) {
-  const field = fieldAttributes(props)
-  return <input {...field} type="time" class="n-time-picker" value={props.formattedValue || ''} style={props.style}
-    onChange={event => props.onUpdateFormattedValue?.(event.currentTarget.value)} />
-}
-
 export function NCheckbox(props) {
   const field = fieldAttributes(props)
   return (

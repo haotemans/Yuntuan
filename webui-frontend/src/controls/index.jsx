@@ -2,11 +2,10 @@ import { ref, screen } from '../screen'
 import { classes, styleOf, tone } from './shared'
 import './controls.css'
 
-export { NButton, NForm, NFormItem, NInput, NInputNumber, NTimePicker, NSwitch, NCheckbox, NRadioGroup, NRadioButton } from './fields'
+export { NButton, NForm, NFormItem, NInput, NInputNumber, NSwitch, NCheckbox, NRadioGroup, NRadioButton } from './fields'
 export { NSelect } from './select'
-export { NPopconfirm } from './floating'
-export { NImage, NModal, NDrawer, NDrawerContent } from './dialogs'
-export { NTimeline, NTimelineItem, NPagination, NDataTable, NCollapse, NCollapseItem, NCollapseTransition, NTabs, NTab, NTabPane } from './collections'
+export { NModal, NDrawer, NDrawerContent } from './dialogs'
+export { NPagination, NCollapse, NCollapseItem, NTabs, NTab } from './collections'
 
 export function NCard(props) {
   const { children, slots, title } = props
@@ -21,31 +20,6 @@ export function NCard(props) {
       <div class="n-card__content">{children}</div>
     </div>
   )
-}
-
-export function NGrid({ cols, xGap, yGap, style, children }) {
-  const columns = {}
-  for (const spec of String(cols).split(/\s+/)) {
-    const [key, n] = spec.split(':')
-    columns[n ? '--cols-' + key : '--cols'] = n || key
-  }
-  return <div class="n-grid" style={{ columnGap: xGap, rowGap: yGap, ...columns, ...styleOf(style) }}>{children}</div>
-}
-
-export function NGi({ children }) {
-  return <div class="n-grid-cell">{children}</div>
-}
-
-export function NSpace({ align, size, children, style }) {
-  return <div class="n-space" style={{ alignItems: align, gap: size === 'small' ? 8 : size, ...styleOf(style) }}>{children}</div>
-}
-
-export function NDivider() {
-  return <hr class="n-divider" />
-}
-
-export function NText({ children }) {
-  return <span class="n-text">{children}</span>
 }
 
 export function NTag(props) {
