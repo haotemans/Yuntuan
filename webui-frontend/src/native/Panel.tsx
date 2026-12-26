@@ -58,7 +58,7 @@ function Segments(props: { panel: PanelProps, colors: PaletteTokens }) {
   return (
     <View role={group() ? 'group' : 'tablist'} accessibilityLabel={props.panel.tabLabel}
       style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
-      <Each of={props.panel.tabs || []}>
+      <Each of={props.panel.tabs || []} key="index">
         {tab => (
           <View role={group() ? 'button' : 'tab'} accessibilityLabel={tab().label}
             accessibilityState={group() ? { pressed: tab().selected, disabled: !!tab().disabled }
@@ -131,7 +131,7 @@ export function Panel(props: PanelProps) {
                     </View>
                   )}
                 </If>
-                <Each of={props.actions || []}>
+                <Each of={props.actions || []} key="index">
                   {action => (
                     <Button accessibilityLabel={action().label} disabled={!props.bridge.ready() || !!action().disabled}
                       onPress={() => action().onPress()} hoverStyle={{ opacity: .82 }}

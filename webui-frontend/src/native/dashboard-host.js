@@ -78,7 +78,6 @@ function remember(session, item) {
 
 function summary(item) {
   return {
-    id: messageEventKey(item) ?? (item.id != null ? 'event:' + item.id : item._key),
     kind: item.kind, label: kindLabel(item.kind), text: eventSummary(item), ts: item.ts,
   }
 }
@@ -106,7 +105,7 @@ async function events(session) {
       remember(session, item)
       countHour(session, item)
     }
-    session.rows = rows.slice(0, 8).map(item => summary(item.id == null && !item._key ? { ...item, _key: 'row:' + ++session.uid } : item))
+    session.rows = rows.slice(0, 8).map(summary)
     return preview(session)
   } finally {
     session.pending = null
@@ -116,7 +115,7 @@ async function events(session) {
 function receive(session, event) {
   if (session !== current || !event?.kind || !remember(session, event)) return
   const item = { kind: event.kind, ts: event.ts ?? Math.floor(Date.now() / 1000),
-    payload: event.payload ?? event, _key: 'live:' + ++session.uid }
+    payload: event.payload ?? event }
   if (item.kind === 'DecisionMade' && item.payload.mood) useUiStore().setMood(item.payload.mood)
   if (session.pending) {
     session.pending.unshift(item)
@@ -161,7 +160,7 @@ export async function dashboardCall(name, args) {
   if (name === 'dashboard.open') {
     close()
     const session = current = { id: args.session, abort: new AbortController(), rows: [], seen: new Set(),
-      sequence: 0, added: 0, uid: 0, revision: 0, pending: [], hours: emptyHours(), changed: false }
+      sequence: 0, added: 0, revision: 0, pending: [], hours: emptyHours(), changed: false }
     session.off = subscribeWs(event => receive(session, event))
     return true
   }
@@ -192,15 +191,16 @@ function usageGrid(ctx) {
     selected.classList.add('is-selected')
     selected.setAttribute('aria-pressed', 'true')
     selected.tabIndex = 0
-    const index = Number(button.dataset.cell)
+    const index = Number(button.value)
     snapshot[hourly ? 'hour' : 'day'] = index
     ctx.emit('inspect', { hourly, cell: cells[index] })
   }
   element.onclick = event => {
-    if (event.target.dataset.cell != null) choose(event.target)
+    if (event.target.tagName === 'BUTTON') choose(event.target)
   }
   element.onkeydown = event => {
-    const index = Number(event.target.dataset.cell)
+    if (event.target.tagName !== 'BUTTON') return
+    const index = Number(event.target.value)
     if (!Number.isInteger(index)) return
     const x = hourly ? index % 24 : Math.floor(index / 7)
     const y = hourly ? Math.floor(index / 24) : index % 7
@@ -213,7 +213,7 @@ function usageGrid(ctx) {
     if (next === undefined) return
     event.preventDefault()
     if (next !== false) {
-      choose(element.querySelector('[data-cell="' + next + '"]'))
+      choose(element.querySelector('button[value="' + next + '"]'))
       selected.focus()
     }
   }
@@ -243,16 +243,17 @@ function usageGrid(ctx) {
       } else {
         cells.slice(0, 7).forEach(day => append(labels, 'span', 'yt-hm-wh-day', WEEKDAYS[day.weekday]))
       }
-      let group
+      // Daily cells share one column-major CSS grid instead of 52 nested grids.
+      let group = grid
       cells.forEach((item, index) => {
-        if (index % (hourly ? 24 : 7) === 0) {
-          group = append(grid, 'div', hourly ? 'yt-hm-wh-row' : 'yt-hm-week-col')
-          if (hourly) append(group, 'span', 'yt-hm-wh-day', WEEKDAYS[item.weekday])
+        if (hourly && index % 24 === 0) {
+          group = append(grid, 'div', 'yt-hm-wh-row')
+          append(group, 'span', 'yt-hm-wh-day', WEEKDAYS[item.weekday])
         }
         const label = hourly ? WEEKDAYS[item.weekday] + ' ' + pad(item.hour) + ':00' : item.date
         const button = append(group, 'button', (hourly ? 'yt-hm-wh-cell' : 'yt-hm-cell') +
           ' lv-' + item.level + (item.is_peak ? ' is-peak' : ''))
-        button.dataset.cell = String(index)
+        button.value = String(index)
         button.type = 'button'
         button.title = label + ' · ' + item.tokens + ' tokens · ' + item.calls + ' 次调用'
         const active = index === (hourly ? snapshot.hour : snapshot.day)

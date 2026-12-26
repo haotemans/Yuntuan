@@ -15,7 +15,7 @@ type Metrics = {
 type Feed = {
   session: number, sequence: number, changed?: boolean, hours?: Hour[]
   now: number, prepend: boolean
-  rows: { id: string, kind: string, label: string, text: string, ts?: number }[]
+  rows: { kind: string, label: string, text: string, ts?: number }[]
 }
 type Cell = {
   weekday: number, hour: number, date: string, tokens: number, calls: number, input_tokens: number
@@ -470,15 +470,15 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
               <If when={firstEvents() && !rows().length}>
                 <View style={{ height: 180, backgroundColor: colors().surfaceSoft, borderRadius: 8 }} />
               </If>
-              <Each of={rows()} key={item => item.id}>
+              {/* The eight fixed preview slots have no row-local state. */}
+              <Each of={rows()} key="index">
                 {item => (
                   <View role="group" accessibilityLabel={'事件 · ' + item().label}
                     style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 4 }}>
                     <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: dot(item().kind) }} />
                     <Text style={{ color: colors().text, fontSize: 13 }}>{item().label}</Text>
-                    <View role="group" accessibilityLabel="事件摘要" style={{ flex: 1, minWidth: 0 }}>
-                      <Text accessibilityHint={item().text} style={{ color: colors().secondary, fontSize: 13, numberOfLines: 1 }}>{item().text}</Text>
-                    </View>
+                    <Text role="group" accessibilityLabel="事件摘要" accessibilityHint={item().text}
+                      style={{ flex: 1, minWidth: 0, color: colors().secondary, fontSize: 13, numberOfLines: 1 }}>{item().text}</Text>
                     <Text style={{ color: colors().muted, fontSize: 12 }}>{fmtAgo(item().ts, clock())}</Text>
                   </View>
                 )}

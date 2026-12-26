@@ -173,7 +173,10 @@ function installProbe() {
         pending = { marker, done(ms) { clearTimeout(timer); resolve(ms) } }
         window.sendFixture(marker).catch(reject)
       }))
-      await new Promise(resolve => setTimeout(resolve, Math.max(0, sent + interval - performance.now())))
+      // 150 ms is exactly nine 60 Hz frames. Use the same deterministic
+      // offset sequence for both builds to sample different paint phases.
+      const spacing = interval + (i * 7 % 17)
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, sent + spacing - performance.now())))
     }
     return times
   }
@@ -229,9 +232,10 @@ async function sample(root, route) {
     await sleep(settle)
     await renderer.send('HeapProfiler.collectGarbage')
     const { usedSize } = await renderer.send('Runtime.getHeapUsage')
+    const { nodes } = await renderer.send('Memory.getDOMCounters')
     const memory = footprint((await processes(cdp)).cpu.keys())
     if (errors.length) throw Error(errors.join('\n'))
-    return { times, seconds, cpu: cpu / seconds * 100, heap: usedSize / 1048576, ...memory }
+    return { times, seconds, nodes, cpu: cpu / seconds * 100, heap: usedSize / 1048576, ...memory }
   } finally {
     host.close()
     await browser.close()
@@ -260,23 +264,23 @@ const mem = Object.values(results).flat(2).every(row => Number.isFinite(row.pss)
 const summary = [
   '### Live panel benchmark · Chromium / Linux · local mock',
   '',
-  '| Route | Build | WS → frame P50 ms | P95 ms | CPU % | ' + mem.toUpperCase() + ' MiB | JS heap MiB | Load s |',
-  '|---|---|---:|---:|---:|---:|---:|---:|',
+  '| Route | Build | WS → frame P50 ms | P95 ms | CPU % | ' + mem.toUpperCase() + ' MiB | JS heap MiB | Load s | DOM nodes |',
+  '|---|---|---:|---:|---:|---:|---:|---:|---:|',
 ]
 for (const [route, variants] of Object.entries(results)) {
   for (const [index, rows] of variants.entries()) {
     const label = index ? 'candidate' : 'baseline'
     const times = rows.flatMap(row => row.times)
-    const values = [percentile(times), percentile(times, .95), ...['cpu', mem, 'heap', 'seconds'].map(k => percentile(rows.map(r => r[k])))]
+    const values = [percentile(times), percentile(times, .95), ...['cpu', mem, 'heap', 'seconds', 'nodes'].map(k => percentile(rows.map(r => r[k])))]
     summary.push('| /' + route + ' | ' + label + ' | ' + values.join(' | ') + ' |')
-    const units = ['P50 ms', 'P95 ms', 'CPU %', mem.toUpperCase() + ' MiB', 'JS heap MiB', 'load s']
+    const units = ['P50 ms', 'P95 ms', 'CPU %', mem.toUpperCase() + ' MiB', 'JS heap MiB', 'load s', 'DOM nodes']
     const report = values.map((v, i) => units[i] + ' ' + v).join(' · ')
     console.log('::notice title=Live mock /' + route + ' ' + label + '::n=' + times.length + ', pairs=' + pairs + ' · ' + report.replaceAll('%', '%25'))
   }
 }
 summary.push('',
-  '- Alternating AB/BA, one discarded pair. Each route/build: ' + pairs + ' fresh browsers × ' + probes + ' messages (' + pairs * probes + ' timings), after ' + warmup + ' warmups per page. Minimum ' + interval + ' ms spacing, one outstanding. Nearest-rank pooled latency, other columns P50 across loads.',
+  '- Alternating AB/BA, one discarded pair. Each route/build: ' + pairs + ' fresh browsers × ' + probes + ' messages (' + pairs * probes + ' timings), after ' + warmup + ' warmups per page. Same deterministic 150–166 ms target spacing, one outstanding. Nearest-rank pooled latency, other columns P50 across loads.',
   '- 1440×1440, reduced motion, 80 initial rows. Dashboard MessageReceived with 364-day heatmap. Chat BubbleSent includes client scheduling and incremental HTTP fetch (' + apiDelay + ' ms mock API delay).',
   '- Native WebSocket message listener → matching DOM text intersects viewport → next visible rAF. Includes browser instrumentation, excludes upstream delivery and physical presentation. No model or real service.',
-  '- CPU = sum of Chromium CDP process CPU deltas / load wall time (one core = 100%, exited processes excluded). After ' + settle + ' ms settling and renderer GC: summed /proc ' + mem.toUpperCase() + (mem === 'rss' ? ' (shared pages counted per process)' : '') + ' and CDP page V8 used heap.', '')
+  '- CPU = sum of Chromium CDP process CPU deltas / load wall time (one core = 100%, exited processes excluded). After ' + settle + ' ms settling and renderer GC: summed /proc ' + mem.toUpperCase() + (mem === 'rss' ? ' (shared pages counted per process)' : '') + ' and CDP page V8 used heap and DOM node count.', '')
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n')
