@@ -324,24 +324,10 @@ button, input, textarea, select {
   font-variant-numeric: tabular-nums;
 }
 
-.yt-code,
 code,
-pre,
-.json-view {
+pre {
   font-family: var(--yt-code-font);
   font-variant-numeric: tabular-nums;
-}
-
-/* ===== 应用外壳：主导航 rail + 顶栏 + 内容区 ===== */
-.yt-content {
-  width: 100%;
-  display: flow-root;
-  font: 14px/1.55 var(--yt-font);
-  font-variant-numeric: tabular-nums;
-  color: var(--yt-ink-1);
-  user-select: text;
-  touch-action: auto;
-  container-type: inline-size;
 }
 
 .stat-num {
@@ -350,113 +336,6 @@ pre,
   letter-spacing: -0.02em;
   line-height: 1.15;
   color: var(--yt-ink-1);
-}
-
-/* ===== 事件流与时间线 ===== */
-.tl {
-  max-height: calc(100vh - 220px);
-  overflow: auto;
-  padding-right: 4px;
-}
-
-.tl-item {
-  display: flex;
-  gap: 0;
-  cursor: pointer;
-}
-
-.tl-rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 20px;
-  flex: none;
-  padding-top: 16px;
-}
-
-.tl-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
-}
-
-.tl-rail::after {
-  content: '';
-  flex: 1;
-  width: 1px;
-  margin-top: 4px;
-  background: var(--yt-tl-line);
-}
-
-.tl-item:last-child .tl-rail::after {
-  display: none;
-}
-
-.tl-card {
-  flex: 1;
-  min-width: 0;
-  margin: 4px 0 4px 8px;
-  padding: 10px 14px;
-  border: 1px solid var(--yt-card-border);
-  border-radius: 10px;
-  background: var(--yt-surface);
-  transition: background 0.14s ease, border-color 0.14s ease;
-  position: relative;
-  overflow: hidden;
-}
-
-.tl-card.tl-decision {
-  border-left: 3px solid var(--action-c, var(--yt-primary));
-}
-
-.tl-item:hover .tl-card {
-  border-color: var(--yt-card-border-hover);
-  background: var(--yt-elevated);
-}
-
-.tl-item.active .tl-card {
-  background: var(--yt-active-bg);
-  border-color: var(--yt-primary);
-}
-
-.tl-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.tl-time {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--yt-ink-3);
-  white-space: nowrap;
-  font-family: var(--yt-mono);
-}
-
-.tl-text {
-  font-size: 13px;
-  color: var(--yt-ink-1);
-  margin-top: 6px;
-  line-height: 1.5;
-  word-break: break-word;
-}
-
-.tl-chat {
-  font-size: 11.5px;
-  color: var(--yt-ink-3);
-  margin-top: 4px;
-  font-family: var(--yt-mono);
-}
-
-.tl-badge {
-  font-size: 11px;
-  font-weight: 600;
-  font-family: var(--yt-mono);
-  padding: 1px 7px;
-  border-radius: 5px;
-  white-space: nowrap;
 }
 
 /* ===== 关系网画布 ===== */
@@ -478,34 +357,6 @@ pre,
   font-size: 12px !important;
   color: var(--yt-ink-1) !important;
   padding: 8px 10px !important;
-}
-
-/* ===== 空状态 ===== */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 40px 16px;
-  color: var(--yt-ink-3);
-  text-align: center;
-}
-
-.empty-state svg {
-  opacity: 0.45;
-}
-
-.empty-state-title {
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--yt-ink-2);
-}
-
-.empty-state-hint {
-  font-size: 12px;
-  color: var(--yt-ink-3);
-  max-width: 320px;
 }
 
 /* ===== 键盘焦点与滚动条 ===== */

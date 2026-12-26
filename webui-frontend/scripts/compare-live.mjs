@@ -365,6 +365,7 @@ const summary = [
   '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
 ]
 for (const [route, variants] of Object.entries(results)) {
+  const reports = []
   for (const [index, rows] of variants.entries()) {
     const label = index ? 'candidate' : 'baseline'
     const times = rows.flatMap(row => row.times)
@@ -375,8 +376,10 @@ for (const [route, variants] of Object.entries(results)) {
     const units = ['P50 ms', 'P95 ms', 'CPU %', 'PSS MiB', 'RSS MiB', 'JS heap MiB', 'work s', 'DOM nodes', 'CPU ms', 'script ms', 'layout+style ms']
     const report = values.map((v, i) => units[i] + ' ' + v).join(' · ')
     const size = times.length ? 'n=' + times.length : 'read-only loads=' + rows.length
-    console.log('::notice title=Live mock /' + route + ' ' + label + '::' + size + ', pairs=' + pairs + ' · ' + report.replaceAll('%', '%25'))
+    reports.push(label + ': ' + size + ' · ' + report)
   }
+  // Keep both variants together, below the runner's notice limit.
+  console.log('::notice title=Live mock /' + route + '::' + reports.join(' | ').replaceAll('%', '%25'))
 }
 summary.push('',
   '- Alternating AB/BA, one discarded pair. Each live route/build: ' + pairs + ' fresh browsers × ' + probes + ' messages (' + pairs * probes + ' timings), after ' + warmup + ' warmups per page. Same deterministic 150–166 ms target spacing, one outstanding. Nearest-rank pooled latency, other columns P50 across loads.',

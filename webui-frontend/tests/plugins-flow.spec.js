@@ -559,3 +559,21 @@ for (const name of ['quark-drive','tencent-docs']) {
     expect(state.authWrites||[]).toHaveLength(0)
   })
 }
+
+test('NSH plugin drafts survive tab changes and undo restores saved fields without writing', async ({ page }) => {
+  const state = await openPlugins(page)
+  await openConfig(page)
+  await expect(page.locator('[data-screen="PluginSettings"]')).toHaveCount(0)
+  const address = page.getByRole('textbox', { name: 'API 地址', exact: true })
+  const saved = await address.inputValue()
+  await address.fill('https://example.org/unsaved')
+  const tabs = page.getByRole('tablist', { name: '插件详情' })
+  await tabs.getByRole('tab', { name: '运行记录' }).click()
+  await expect(page.getByRole('tabpanel', { name: '运行记录' })).toBeVisible()
+  await tabs.getByRole('tab', { name: '连接配置' }).click()
+  await expect(address).toHaveValue('https://example.org/unsaved')
+  await page.getByRole('button', { name: '撤销修改' }).click()
+  await expect(address).toHaveValue(saved)
+  await expect(page.getByRole('button', { name: '保存并应用' })).toBeDisabled()
+  expect(state.writes).toEqual([])
+})

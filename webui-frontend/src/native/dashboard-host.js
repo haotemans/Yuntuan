@@ -364,9 +364,10 @@ function countUp() {
       const start = performance.now()
       function step(now) {
         const remaining = Math.max(0, 1 - (now - start) / 350)
-        currentValue = Math.round(target + (from - target) * remaining ** 3)
-        element.textContent = String(currentValue)
-        if (remaining) frame = requestAnimationFrame(step)
+        const next = Math.round(target + (from - target) * remaining ** 3)
+        if (next !== currentValue) element.textContent = String(next)
+        currentValue = next
+        if (remaining && next !== target) frame = requestAnimationFrame(step)
       }
       frame = requestAnimationFrame(step)
     },

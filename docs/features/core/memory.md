@@ -86,7 +86,7 @@ V11将原始消息、带出处事实、会话日记、画像当前投影和版�
 - [`crates/core/src/memory/processing.rs`](../../../crates/core/src/memory/processing.rs)
 - [`crates/webui/src/memories.rs`](../../../crates/webui/src/memories.rs)
 - [`crates/webui/src/memories/activity.rs`](../../../crates/webui/src/memories/activity.rs)
-NSH 管理人物目录、画像、发言、摘要和出处抽屉。切换渠道时释放在途请求，人物、会话和日期筛选均在对应渠道内生效。
+NSH 管理人物目录、画像、发言、摘要和出处抽屉。侧栏和画像卡片共享人物展示控件，头像直接设置圆角，加载失败时显示昵称首字。切换渠道时释放在途请求，人物、会话和日期筛选均在对应渠道内生效。
 
 - [`webui-frontend/src/native/Memories.tsx`](../../../webui-frontend/src/native/Memories.tsx)
 

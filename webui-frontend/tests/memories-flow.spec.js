@@ -224,6 +224,7 @@ test('one portrait per person stays primary even with 251 history records', asyn
   await page.setViewportSize({ width: 1440, height: 1000 })
   const state = await openMemories(page)
   await expect(page.getByText('2 位人物', { exact: true })).toBeVisible()
+  await expect(page.locator('[data-screen="Memories"]')).toHaveCount(0)
   await expect(page.getByRole('article', { name: '记忆记录' })).toHaveCount(0)
   expect(state.requests.some(r => ['/api/memories', '/api/summaries'].includes(r.path))).toBe(false)
   expect(state.requests.some(r => r.path.startsWith('/api/relations/person/'))).toBe(false)

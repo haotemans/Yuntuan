@@ -193,3 +193,18 @@ test('1000 disconnected people render with reduced motion on a narrow screen', a
   await expect.poll(() => page.evaluate(() => window.graphDraws), { timeout: 8000 }).toBeGreaterThan(900)
   expect(errors).toEqual([])
 })
+
+test('graph search pages through large channels without mounting the full node list', async ({ page }) => {
+  const errors = await openGraph(page)
+  await expect(page.getByText('159 节点 · 247 关系')).toBeVisible()
+  await expect(page.locator('[data-screen="Relations"]')).toHaveCount(0)
+  await page.getByRole('combobox', { name: '定位人物节点' }).click()
+  await expect(page.getByRole('option')).toHaveCount(40)
+  await page.getByRole('button', { name: '下一页', exact: true }).click()
+  await expect(page.getByRole('option', { name: '人物40', exact: true })).toBeVisible()
+  await page.getByRole('textbox', { name: '搜索人物' }).fill('人物158')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.getByRole('option', { name: '人物158', exact: true }).click()
+  await expect(page.getByRole('region', { name: '人物详情' }).getByRole('heading')).toHaveText('人物158')
+  expect(errors).toEqual([])
+})

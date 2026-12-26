@@ -64,7 +64,7 @@ function graphCanvas(ctx) {
   let colors = palette(false), selfQq = 0, requested = ''
   let net, graphNodes, graphEdges, graphController, settleTimer, frame, disposed = false
   let edges = []
-  const people = new Map()
+  const people = new Map(), initials = new Map()
   const dashboardController = new AbortController()
   const avatarJobs = new Set()
   let updates = []
@@ -83,6 +83,7 @@ function graphCanvas(ctx) {
     graph.id = ''
     edges = []
     people.clear()
+    initials.clear()
   }
 
   function replaceAvatar(id, image) {
@@ -152,14 +153,16 @@ function graphCanvas(ctx) {
     return node.id === 'self' ? mascot : svgFallbackAvatar(node.name || node.id)
   }
 
-  function svgFallbackAvatar(label, isSelf = false) {
+  function svgFallbackAvatar(label) {
     // charAt splits emoji/supplementary characters into lone surrogates, which
     // make encodeURIComponent throw and prevent the entire graph from rendering.
-    const initial = Array.from(String(label || '?').replace(/^['"\s]+/, ''))[0] || 'U'
+    const initial = String(label || '?').replace(/^['"\s]+/, '').match(/^./u)?.[0] || 'U'
     const ch = initial.toUpperCase().replace(/[\uD800-\uDFFF]/gu, '\uFFFD')
-    const bg = isSelf ? '#1d4ed8' : '#475569'
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" rx="60" fill="${bg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="52" font-weight="600">${ch.replace(/[<>&"']/g, '')}</text></svg>`
-    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+    if (initials.has(ch)) return initials.get(ch)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" rx="60" fill="#475569"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="52" font-weight="600">${ch.replace(/[<>&"']/g, '')}</text></svg>`
+    const url = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+    initials.set(ch, url)
+    return url
   }
 
   function avatarUrl(node) {
@@ -170,7 +173,7 @@ function graphCanvas(ctx) {
     }
     const qq = nodeQq(node)
     if (qq) return `https://q1.qlogo.cn/g?b=qq&nk=${qq}&s=100`
-    return svgFallbackAvatar(node.name || node.id, false)
+    return svgFallbackAvatar(node.name || node.id)
   }
 
   const focusBorder = () => colors.danger

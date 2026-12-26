@@ -77,20 +77,23 @@ function content(r: Memory, summaries: boolean) {
 function Avatar(props: Theme & { person: Person, size: number }) {
   const failed = signal('')
   return (
-    <View style={{ width: props.size, height: props.size, borderRadius: props.size / 2, overflow: 'hidden',
-      alignItems: 'center', justifyContent: 'center', backgroundColor: props.colors.primarySoft }}>
-      <If when={props.person.avatar && failed() !== props.person.avatar} else={
-        <Text style={{ fontSize: props.size * .42, color: props.colors.primary }}>{Array.from(props.person.name || '?')[0]}</Text>
-      }>
-        <Image src={props.person.avatar || ''} onFailed={event => failed.set(event.src)} style={{ width: props.size, height: props.size }} />
-      </If>
-    </View>
+    <If when={props.person.avatar && failed() !== props.person.avatar} else={
+      <Text style={{ width: props.size, height: props.size, borderRadius: props.size / 2, textAlign: 'center',
+        lineHeight: props.size, fontSize: props.size * .42, backgroundColor: props.colors.primarySoft, color: props.colors.primary }}>
+        {Array.from(props.person.name || '?')[0]}
+      </Text>
+    }>
+      <Image src={props.person.avatar || ''} onFailed={event => failed.set(event.src)}
+        style={{ width: props.size, height: props.size, borderRadius: props.size / 2 }} />
+    </If>
   )
 }
 
-function Identity(props: Theme & { person: Person, large?: boolean }) {
+function Identity(props: Theme & { person: Person, large?: boolean, onPress?: () => void, active?: boolean }) {
   return (
-    <View style={{ minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+    <View role={props.onPress ? 'button' : undefined} accessibilityLabel={props.onPress ? '选择人物 ' + props.person.name : undefined}
+      onPress={props.onPress} style={{ minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, flex: props.large ? 1 : undefined,
+        padding: props.onPress ? 8 : 0, borderRadius: 8, backgroundColor: props.active ? props.colors.primarySoft : undefined }}>
       <Avatar colors={props.colors} person={props.person} size={props.large ? 48 : 36} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text style={{ fontWeight: '600', fontSize: props.large ? 18 : 14, color: props.colors.text }}>{props.person.name}</Text>
@@ -361,10 +364,7 @@ export function Memories(props: PageProps) {
           <Retry colors={colors()} error={fields.people()} retry={() => directory()} />
           <Scroll style={{ maxHeight: compact() ? 170 : Math.max(280, windowSize().height - 360) }}>
             <Each of={people().people} key={p => p.id}>
-              {p => <View role="button" accessibilityLabel={'选择人物 ' + p().name} onPress={() => choose(p())}
-                style={{ flexDirection: 'row', borderRadius: 8, padding: 8, backgroundColor: person()?.id === p().id ? colors().primarySoft : colors().surface }}>
-                <Identity colors={colors()} person={p()} />
-              </View>}
+              {p => <Identity colors={colors()} person={p()} active={person()?.id === p().id} onPress={() => choose(p())} />}
             </Each>
           </Scroll>
           <If when={people().more || people().page > 1}>
@@ -418,7 +418,7 @@ export function Memories(props: PageProps) {
                   <View role="button" accessibilityLabel={'查看画像 ' + p().name} onPress={() => choose(p())}
                     hoverStyle={{ backgroundColor: colors().primarySoft }}
                     style={{ ...surface(colors()), width: windowSize().width < 1100 ? '100%' : '49%' }}>
-                    <View style={{ flexDirection: 'row' }}><Identity colors={colors()} person={p()} /></View>
+                    <Identity colors={colors()} person={p()} />
                     <Label colors={colors()} text={p().preview || '暂无画像'} />
                     <If when={p().updated}><Label colors={colors()} muted text={'来源 ' + p().updated} /></If>
                   </View>

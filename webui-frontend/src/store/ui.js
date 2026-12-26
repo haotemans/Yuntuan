@@ -1,6 +1,5 @@
-import { effect } from '@preact/signals-core'
+import { batch, effect, signal } from '@preact/signals-core'
 import { THEME_PRESETS } from '../native/palette'
-import { reactive } from '../model'
 
 const system = matchMedia('(prefers-color-scheme: dark)')
 const VALID_PRESETS = new Set(THEME_PRESETS.map(theme => theme.id))
@@ -10,32 +9,38 @@ const savedPreset = () => {
   return v && VALID_PRESETS.has(v) ? v : 'cobalt-crimson'
 }
 
-const ui = reactive({
-  mood: 'calm',
-  dark: preference() === 'dark',
-  preset: savedPreset(),
-  collapsed: localStorage.getItem('yt_admin_navigation') !== 'expanded',
-  setMood(value) { if (value) ui.mood = value },
+const mood = signal('calm')
+const dark = signal(preference() === 'dark')
+const preset = signal(savedPreset())
+const collapsed = signal(localStorage.getItem('yt_admin_navigation') !== 'expanded')
+
+const ui = {
+  get mood() { return mood.value },
+  get dark() { return dark.value },
+  get preset() { return preset.value },
+  get collapsed() { return collapsed.value },
+  setMood(value) { if (value) mood.value = value },
   setTheme(dark) {
     if (dark === system.matches) localStorage.removeItem('yt_theme')
     else localStorage.setItem('yt_theme', dark ? 'dark' : 'light')
     syncTheme()
   },
-  setPreset(preset) {
-    const next = VALID_PRESETS.has(preset) ? preset : 'cobalt-crimson'
-    ui.preset = next
+  setPreset(value) {
+    const next = VALID_PRESETS.has(value) ? value : 'cobalt-crimson'
+    preset.value = next
     localStorage.setItem('yt_preset', next)
   },
-  toggleTheme() { ui.setTheme(!ui.dark) },
   collapse(value) {
-    ui.collapsed = value
+    collapsed.value = value
     localStorage.setItem('yt_admin_navigation', value ? 'collapsed' : 'expanded')
   },
-})
+}
 
 function syncTheme() {
-  ui.dark = preference() === 'dark'
-  ui.preset = savedPreset()
+  batch(() => {
+    dark.value = preference() === 'dark'
+    preset.value = savedPreset()
+  })
   let meta = document.querySelector('meta[name="color-scheme"]')
   if (!meta) {
     meta = document.createElement('meta')
