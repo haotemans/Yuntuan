@@ -1,4 +1,24 @@
-export function pluginStatus(plugin, pending = false) {
+export type Value = string | number | boolean | null
+export type ConfigField = {
+  key: string, label: string, kind: string, secret?: boolean, has_value?: boolean,
+  default?: Value, options?: { label: string, value: string }[]
+}
+export type Ability = { name: string, description?: string, commands?: string[] }
+export type Capability = Ability & {
+  kind: string, enabled: boolean, scopes?: string[], calls?: number,
+  tool_contract?: { input_schema?: unknown, policy?: { effect?: string, timeout_ms?: number } }
+}
+export type Plugin = {
+  name: string, display_name?: string, description?: string, enabled: boolean, loaded: boolean,
+  updating?: boolean, pending_restart?: boolean, pending_reload?: boolean, error?: string,
+  requires_onebot?: boolean, requires_group?: boolean, presentation?: { purpose?: string, examples?: string[] },
+  skills?: Ability[], tools?: Ability[], config_fields?: ConfigField[],
+  settings?: { config?: Record<string, Value>, allowed_chats?: string[] | null,
+    timeout_ms?: number, max_concurrency?: number, max_output_bytes?: number },
+  invocations?: { active?: number, succeeded?: number, failed?: number, last_duration_ms?: number, last_error?: string }
+}
+
+export function pluginStatus(plugin: Plugin, pending = false) {
   if (pending || plugin.updating) return { key: 'applying', label: '正在应用', tone: 'working' }
   if (plugin.pending_restart) return { key: 'restart', label: '需要重启服务', tone: 'error' }
   if (plugin.pending_reload || plugin.error) return { key: 'attention', label: '需要处理', tone: 'warning' }
@@ -8,13 +28,13 @@ export function pluginStatus(plugin, pending = false) {
   return { key: 'ready', label: '已启用', tone: 'success' }
 }
 
-export function pluginDuration(milliseconds) {
+export function pluginDuration(milliseconds?: number) {
   if (milliseconds == null) return '—'
   if (milliseconds < 1000) return `${milliseconds} ms`
   return `${(milliseconds / 1000).toFixed(1)} s`
 }
 
-export function scopePreview(plugin, capability, chatType, chatId, onebotState) {
+export function scopePreview(plugin: Plugin, capability: Capability | undefined, chatType: string, chatId: string, onebotState: string) {
   if (plugin.updating || plugin.pending_reload || plugin.pending_restart) return '等待插件配置生效'
   if (!plugin.enabled) return '插件未启用'
   if (!plugin.loaded || plugin.error) return '插件未加载'

@@ -153,7 +153,7 @@
         "crates/core/src/memory.rs",
         "crates/webui/src/memories.rs",
         "crates/webui/src/memories/activity.rs",
-        "webui-frontend/src/views/Memories.tsx",
+        "webui-frontend/src/native/Memories.tsx",
         "crates/core/src/vision.rs",
         "crates/core/src/memory/refresh.rs",
         "crates/core/src/memory/portrait_queue.rs",
@@ -257,7 +257,11 @@
         "crates/core/src/capabilities.rs",
         "crates/plugin-api/src/schema.rs",
         "crates/plugin-api/src/qzone.rs",
-        "webui-frontend/src/views/PluginSettings.jsx",
+        "webui-frontend/src/native/PluginSettings.tsx",
+        "webui-frontend/src/native/PluginActivity.tsx",
+        "webui-frontend/src/native/PluginCapabilities.tsx",
+        "webui-frontend/src/native/PluginConfig.tsx",
+        "webui-frontend/src/native/PluginExtras.tsx",
         "crates/plugin-api/src/account.rs",
         "crates/webui/src/connector_auth.rs"
       ],
@@ -351,7 +355,7 @@
         "crates/webui/src/static_files.rs",
         "crates/webui/src/ws.rs",
         "webui-frontend/App.tsx",
-        "webui-frontend/src/host.jsx",
+        "webui-frontend/src/host.js",
         "webui-frontend/src/native/Workspace.tsx",
         "webui-frontend/src/native/Navigation.tsx",
         "webui-frontend/src/native/Panel.tsx",
@@ -412,7 +416,7 @@
       "doc": "docs/features/webui/relations.md",
       "source": [
         "crates/webui/src/relations.rs",
-        "webui-frontend/src/views/Relations.jsx"
+        "webui-frontend/src/native/Relations.tsx"
       ],
       "tests": [
         "webui-frontend/tests/relations-flow.spec.js"

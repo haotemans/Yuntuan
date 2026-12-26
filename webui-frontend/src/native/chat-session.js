@@ -12,7 +12,8 @@ function stateLabel(message) {
   return ({ failed: '发送失败', uncertain: '结果待核实' })[message.state] || ''
 }
 const sessionTitle = session => session?.title?.trim() || '未命名会话'
-const fmtClock = ts => ts ? new Date(ts * 1000).toLocaleTimeString('zh-CN', { hour12: false }) : '—'
+const clock = new Intl.DateTimeFormat('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const fmtClock = ts => ts ? clock.format(ts * 1000) : '—'
 const speed = value => Number.isFinite(value) ? `${value.toFixed(1)} t/s` : '— t/s'
 const count = value => Number.isFinite(value) ? value.toLocaleString() : '—'
 const duration = value => Number.isFinite(value) ? `${(value / 1000).toFixed(2)}s` : '—'
@@ -28,13 +29,44 @@ function mediaSrc(url) {
 
 // Keep object identity for unchanged overlap rows. In particular a playing
 // video must not be rebuilt because a neighbouring message changed state.
+function sameJson(a, b) {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  for (const k in a) if (!Object.hasOwn(b, k) || !sameJson(a[k], b[k])) return false
+  for (const k in b) if (!Object.hasOwn(a, k)) return false
+  return true
+}
+
 function mergeMessages(previous, rows) {
+  if (!rows.length) return previous
+  // The usual response is a sorted suffix plus new messages. Compare
+  // directly and copy only on a receipt change or append. Use the indexed
+  // merge below for backfilled, unordered or duplicate IDs.
+  if (previous.length && rows[0]?.msg_id >= previous[0].msg_id) {
+    let i = previous.length
+    while (i && previous[i - 1].msg_id >= rows[0].msg_id) i--
+    let out = previous, last = -Infinity, sorted = true
+    for (const row of rows) {
+      if (!Number.isSafeInteger(row?.msg_id) || row.msg_id <= last) { sorted = false; break }
+      last = row.msg_id
+      while (i < previous.length && previous[i].msg_id < last) i++
+      const old = previous[i]
+      if (old && old.msg_id !== last) { sorted = false; break }
+      if (old) i++
+      if (sameJson(old, row)) continue
+      if (out === previous) out = previous.slice()
+      if (old) out[i - 1] = { ...old, ...row }
+      else out.push(row)
+    }
+    if (sorted) return out.length > KEEP_MESSAGES ? out.slice(-KEEP_MESSAGES) : out
+  }
   const byId = new Map(previous.map(row => [row.msg_id, row]))
   let changed = false
   for (const row of rows) {
     if (!Number.isSafeInteger(row?.msg_id)) continue
     const old = byId.get(row.msg_id)
-    if (old && JSON.stringify(old) === JSON.stringify(row)) continue
+    if (old && sameJson(old, row)) continue
     byId.set(row.msg_id, old ? { ...old, ...row } : row)
     changed = true
   }
@@ -113,7 +145,7 @@ export function createChatSession() {
       const keepDraft = !reset && (modelDirty.value || current.restoreSelection)
       current.restoreSelection = false
       batch(() => {
-        runtime.value = data
+        if (!sameJson(runtime.peek(), data)) runtime.value = data
         runtimeError.value = ''
         if (!keepDraft) {
           draftModel.value = selectionKey.value
@@ -193,7 +225,7 @@ export function createChatSession() {
       const timestamp = row => row.last_ts || row.updated_at || row.created_at || 0
       const rows = asArray(data?.sessions).filter(row => row?.chat_id).sort((a, b) => timestamp(b) - timestamp(a))
       batch(() => {
-        sessions.value = rows
+        if (!sameJson(sessions.peek(), rows)) sessions.value = rows
         sessionsError.value = ''
         if (!activeId.value && rows.length && !creating.value) selectSession(rows[0].chat_id)
       })
@@ -238,7 +270,7 @@ export function createChatSession() {
       // actual cursor, including older in-flight messages whose state may change.
       let cursor = lastId.value
       if (overlap && messages.value.length) {
-        const recent = messages.value.slice(-50)[0]
+        const recent = messages.value[Math.max(0, messages.value.length - 50)]
         const pending = messages.value.find(inFlight)
         cursor = Math.max(0, Math.min(recent.msg_id, pending?.msg_id ?? Infinity) - 1)
       }

@@ -1,7 +1,5 @@
 import { effect, signal } from '@preact/signals-core'
 import { isLoggedIn } from '../api'
-import { createChatSession } from './chat-session'
-import { mountStream } from './chat-stream'
 import './chat-controls.css'
 
 const current = signal(null)
@@ -164,13 +162,14 @@ export function registerChat(player) {
     const element = document.createElement('div')
     element.dataset.screen = 'Chat'
     element.className = 'chat-controls'
-    const session = createChatSession()
-    const stream = mountStream(element, session)
-    current.value = session
-    let stop, focusFrame
-    let drawerOpen = false
-    queueMicrotask(() => {
-      if (current.value !== session) return
+    let stop, focusFrame, session, stream
+    let drawerOpen = false, disposed = false
+    // The chat data model and media renderer are unused on management routes.
+    Promise.all([import('./chat-session'), import('./chat-stream')]).then(([model, view]) => {
+      if (disposed || !isLoggedIn()) return
+      session = model.createChatSession()
+      stream = view.mountStream(element, session)
+      current.value = session
       stop = observe(ctx, () => ({
         sessions: session.sessions.value.map(row => ({
           id: row.chat_id, title: session.sessionTitle(row), preview: row.preview || '',
@@ -187,6 +186,11 @@ export function registerChat(player) {
         panelOpen: session.panelOpen.value,
       }))
       session.start()
+    }).catch(() => {
+      if (!disposed) ctx.emit('state', {
+        sessions: [], activeId: '', loading: false, waiting: false, empty: false, creating: false,
+        error: '聊天控件加载失败，请刷新页面重试', listError: '', warning: '', reasoning: '', panelOpen: false,
+      })
     })
     return {
       element,
@@ -201,11 +205,12 @@ export function registerChat(player) {
         drawerOpen = !!value
       },
       destroy() {
+        disposed = true
         if (current.value === session) current.value = null
         cancelAnimationFrame(focusFrame)
         stop?.()
-        session.dispose()
-        stream.destroy()
+        session?.dispose()
+        stream?.destroy()
       },
     }
   })

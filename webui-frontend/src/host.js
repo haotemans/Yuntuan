@@ -9,69 +9,12 @@ import { registerData, dataCall } from './native/data-api'
 import { registerChat, chatCall } from './native/chat-host'
 import { registerDashboard, dashboardCall } from './native/dashboard-host'
 import { registerNavigation } from './native/navigation-host'
-import { resolveRoute } from './native/routes'
+import { registerMemories, memoriesCall } from './native/memories-api'
+import { registerRelations, relationsCall } from './native/relations-host'
+import { registerExtras, extrasCall } from './native/plugin-extras'
 import './styles.css'
 
-const pages = import.meta.glob('./views/*.{jsx,tsx}')
 const ui = useUiStore()
-
-// Page navigation, scrolling, controls and commands live in NSH. Each
-// browser editor measures its document flow inside the NSH scroll container.
-function panelEditor(ctx, name, load) {
-  const element = document.createElement('div')
-  const content = document.createElement('div')
-  content.dataset.screen = name
-  content.className = 'yt-content'
-  element.append(content)
-  const observer = new ResizeObserver(([entry]) => {
-    if (alive) ctx.setSize(0, Math.ceil(entry.contentRect.height))
-  })
-  observer.observe(content)
-  let alive = true
-  let Editor, mountEditor, dispose, route, dispatch
-  function mounted(handler) {
-    dispatch = handler
-    ctx.emit('mounted', { ready: true })
-    return () => {
-      if (dispatch !== handler) return
-      dispatch = undefined
-      if (alive) ctx.emit('mounted', { ready: false })
-    }
-  }
-  function snapshot(data) {
-    if (alive) ctx.emit('snapshot', data)
-  }
-  function draw() {
-    if (!alive || dispose || !Editor || !route || !isLoggedIn()) return
-    const screen = resolveRoute(route)
-    if (screen?.view === name) {
-      dispose = mountEditor(content, Editor, { section: screen.menu, onPanelMount: mounted, onPanelState: snapshot })
-    }
-  }
-  Promise.all([load(), import('./screen')]).then(([module, runtime]) => {
-    mountEditor = runtime.mountEditor
-    Editor = module.default
-    draw()
-  }).catch(error => {
-    if (!alive) return
-    console.error('无法加载面板控件', error)
-    content.setAttribute('role', 'alert')
-    content.textContent = '页面加载失败，请刷新重试。'
-  })
-  return {
-    element,
-    setProp(key, value) { if (key === 'route') { route = value; draw() } },
-    command(action, value) {
-      if (!alive || !isLoggedIn() || resolveRoute(currentRoute.value.url)?.view !== name) return
-      dispatch?.(action, value)
-    },
-    destroy() {
-      alive = false
-      observer.disconnect()
-      dispose?.()
-    },
-  }
-}
 
 function snapshot() {
   return {
@@ -146,8 +89,12 @@ async function readChannels(signal) {
 async function call(name, args) {
   if (name.startsWith('chat.')) return chatCall(name, args)
   if (name.startsWith('dashboard.')) return dashboardCall(name, args)
-  if (/^(?:platform|personality|management|data|config|ops|schedules)\./.test(name)) {
+  if (/^(?:plugin|extras|memories|relations|platform|personality|management|data|config|ops|schedules)\./.test(name)) {
     if (!isLoggedIn()) throw Error('请先登录')
+    if (name.startsWith('plugin.')) return (await import('./native/plugin-api')).pluginCall(name, args)
+    if (name.startsWith('extras.')) return extrasCall(name, args)
+    if (name.startsWith('memories.')) return memoriesCall(name, args)
+    if (name.startsWith('relations.')) return relationsCall(name, args)
     if (name.startsWith('schedules.')) return (await import('./native/schedule-api')).scheduleCall(name, args)
     if (name.startsWith('data.')) return dataCall(name, args)
     if (name.startsWith('config.')) return (await import('./native/config-api')).configCall(name, args)
@@ -197,10 +144,9 @@ export function createHost(player) {
   registerChat(player)
   registerDashboard(player)
   registerData(player)
-  for (const [path, load] of Object.entries(pages)) {
-    const name = path.split('/').pop().split('.')[0]
-    player.registerComponent('yuntuan.' + name + 'Editor', ctx => panelEditor(ctx, name, load))
-  }
+  registerMemories(player)
+  registerRelations(player)
+  registerExtras(player)
   const skip = document.createElement('a')
   skip.href = '#main-content'
   skip.className = 'yt-skip-link'

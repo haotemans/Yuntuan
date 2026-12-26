@@ -10,14 +10,7 @@ function readLocation() {
   }
   const url = location.pathname + location.search
   const screen = resolveRoute(url)
-  const params = {}
-  const parts = location.pathname.split('/')
-  screen?.path.split('/').forEach((part, i) => {
-    if (part.startsWith(':')) {
-      try { params[part.slice(1)] = decodeURIComponent(parts[i]) } catch { /* invalid escape */ }
-    }
-  })
-  return { url, name: screen?.name, params, query }
+  return { url, name: screen?.name }
 }
 
 export const currentRoute = signal(readLocation())
@@ -40,11 +33,3 @@ function navigate(to, replace = false) {
 
 const router = { currentRoute, push: to => navigate(to), replace: to => navigate(to, true) }
 export default router
-export const useRouter = () => router
-export function useRoute() {
-  return {
-    get name() { return currentRoute.value.name },
-    get params() { return currentRoute.value.params },
-    get query() { return currentRoute.value.query },
-  }
-}

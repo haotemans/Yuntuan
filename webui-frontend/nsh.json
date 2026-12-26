@@ -85,7 +85,26 @@
       "schedules.probe",
       "schedules.history",
       "schedules.create",
-      "schedules.update"
+      "schedules.update",
+      "extras.inventory",
+      "extras.operate",
+      "extras.status",
+      "extras.begin",
+      "extras.complete",
+      "memories.read",
+      "memories.refresh",
+      "memories.cancel",
+      "relations.person",
+      "plugin.read",
+      "plugin.config",
+      "plugin.toggle",
+      "plugin.capability",
+      "plugin.probe",
+      "plugin.platform",
+      "plugin.history",
+      "plugin.watches",
+      "plugin.watch",
+      "plugin.cancel"
     ]
   },
   "web": {

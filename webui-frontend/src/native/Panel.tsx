@@ -1,32 +1,8 @@
-import { computed, nativeComponent, Scroll, signal, Text, View, windowSize, type JSX, type NativeComponentRef } from 'nsh'
+import { computed, Scroll, Text, View, windowSize, type JSX } from 'nsh'
 import { Button } from 'nsh/base'
 import { palette, type PaletteTokens } from './palette'
 
 export type PageProps = { view: string, url: string, dark: boolean, preset?: string, collapsed: boolean }
-type Bridge = {
-  attach: (node: NativeComponentRef | undefined) => void
-  receive: (data: object) => void
-  mounted: (event: { ready: boolean }) => void
-  ready: () => boolean
-}
-
-// A ref addresses this editor alone, including when another route has an
-// editor with the same action names. Never queue mutations across navigation.
-export function usePanel<T extends object>(initial: T) {
-  const state = signal<T>(initial)
-  const ready = signal(false)
-  let editor: NativeComponentRef | undefined
-  const bridge: Bridge = {
-    attach: node => { editor = node },
-    receive: data => state.set({ ...initial, ...data }),
-    mounted: event => ready.set(event.ready),
-    ready,
-  }
-  function send(name: string, value?: string) {
-    if (ready()) editor?.command(name, value ?? null)
-  }
-  return { state, ready, send, bridge }
-}
 
 type Action = {
   label: string
@@ -38,7 +14,6 @@ type PanelProps = {
   page: PageProps
   title: string
   subtitle?: string
-  bridge?: Bridge
   back?: Action
   actions?: Action[]
   toggle?: Action & { checked: boolean }
@@ -78,7 +53,6 @@ function Segments(props: { panel: PanelProps, colors: PaletteTokens }) {
 
 export function Panel(props: PanelProps) {
   const colors = computed(() => palette(props.page.dark, props.page.preset))
-  const ready = () => props.bridge?.ready() ?? true
   const compact = computed(() => windowSize().width < 900)
   const padding = computed(() => compact() ? 16 : Math.max(20, Math.min(40, windowSize().width * .025)))
   return (
@@ -95,7 +69,7 @@ export function Panel(props: PanelProps) {
                   </Button>
                 )}
               </If>
-              <If when={props.tabsPosition === 'top' && ready() && props.tabs?.length}>
+              <If when={props.tabsPosition === 'top' && props.tabs?.length}>
                 <Segments panel={props} colors={colors()} />
               </If>
             </View>
@@ -120,7 +94,7 @@ export function Panel(props: PanelProps) {
                   {toggle => (
                     <View role="switch" accessibilityLabel={toggle().label}
                       accessibilityState={{ checked: toggle().checked, disabled: !!toggle().disabled }}
-                      onPress={() => { if (!toggle().disabled && ready()) toggle().onPress() }}
+                      onPress={() => { if (!toggle().disabled) toggle().onPress() }}
                       style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, gap: 8, opacity: toggle().disabled ? .5 : 1 }}>
                       <Text style={{ fontSize: 13, color: colors().secondary }}>{toggle().label}</Text>
                       <View style={{ borderRadius: 12, padding: 3, width: 38, alignItems: toggle().checked ? 'flex-end' : 'flex-start',
@@ -132,7 +106,7 @@ export function Panel(props: PanelProps) {
                 </If>
                 <Each of={props.actions || []} key="index">
                   {action => (
-                    <Button accessibilityLabel={action().label} disabled={!ready() || !!action().disabled}
+                    <Button accessibilityLabel={action().label} disabled={!!action().disabled}
                       onPress={() => action().onPress()} hoverStyle={{ opacity: .82 }}
                       style={{ paddingHorizontal: 13, height: 32, justifyContent: 'center', alignItems: 'center', borderRadius: 8,
                         opacity: action().disabled ? .5 : 1, backgroundColor: action().primary ? colors().primary : colors().surfaceSoft }}>
@@ -151,25 +125,12 @@ export function Panel(props: PanelProps) {
             {warning => <Text role="alert" style={{ padding: 12, borderRadius: 8, fontSize: 14,
               color: colors().text, backgroundColor: colors().surfaceSoft }}>{warning()}</Text>}
           </If>
-          <If when={props.tabsPosition !== 'top' && ready() && props.tabs?.length}>
+          <If when={props.tabsPosition !== 'top' && props.tabs?.length}>
             <Segments panel={props} colors={colors()} />
           </If>
           {props.children}
-          <If when={props.bridge}>
-            {bridge => <WebEditor page={props.page} bridge={bridge()} />}
-          </If>
         </View>
       </View>
     </Scroll>
-  )
-}
-
-function WebEditor(props: { page: PageProps, bridge: Bridge }) {
-  const Editor = nativeComponent<{ route: string }, { snapshot: object, mounted: { ready: boolean } }>(
-    'yuntuan.' + props.page.view + 'Editor', { props: ['route'], events: ['snapshot', 'mounted'] })
-  return (
-    <Editor ref={node => props.bridge.attach(node)} route={props.page.url}
-      onSnapshot={data => props.bridge.receive(data)} onMounted={event => props.bridge.mounted(event)}
-      style={{ width: '100%', minHeight: 1 }} />
   )
 }
