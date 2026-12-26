@@ -43,7 +43,7 @@ QQ 官方渠道的单视频回归覆盖跳过撤回与转发、合并说明和�
 
 ## 面板交互
 
-插件列表使用 NSH 分类、状态筛选与搜索。插件详情由 NSH 控制返回、启停和可用页签，配置表单、授权、历史与调试内容通过浏览器控件直接更新 DOM。页签通过查询参数同步，配置草稿和授权输入保留在浏览器控件中。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
+插件卡片、渠道状态、启停、分类、状态筛选与搜索均由 NSH 控制。插件详情由 NSH 控制返回、启停和可用页签，配置表单、授权、历史与调试内容通过浏览器控件直接更新 DOM。页签通过查询参数同步，配置草稿和授权输入保留在浏览器控件中。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
 
 ## 对应实现（本页负责的主源码）
 
@@ -56,7 +56,7 @@ QQ 官方渠道的单视频回归覆盖跳过撤回与转发、合并说明和�
 - [`crates/plugin-api/src/tools.rs`](../../../crates/plugin-api/src/tools.rs)
 - [`crates/plugin-api/src/platform.rs`](../../../crates/plugin-api/src/platform.rs)
 - [`crates/webui/src/plugins_api.rs`](../../../crates/webui/src/plugins_api.rs)
-- [`webui-frontend/src/views/Plugins.jsx`](../../../webui-frontend/src/views/Plugins.jsx)
+- [`webui-frontend/src/native/Plugins.tsx`](../../../webui-frontend/src/native/Plugins.tsx)
 - [`webui-frontend/src/views/PluginSettings.jsx`](../../../webui-frontend/src/views/PluginSettings.jsx)
 
 ## 验证入口

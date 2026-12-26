@@ -1,4 +1,4 @@
-// Shared vocabulary for NSH filters, queue counters and browser-rendered detail rows.
+// Shared vocabulary for NSH filters, queue counters and detail rows.
 export const taskKinds = [
   { value: 'all', title: '全部执行' },
   { value: 'agent', title: 'Agent 任务' },

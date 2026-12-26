@@ -5,6 +5,7 @@ import { api, isLoggedIn, TOKEN_KEY } from './api'
 import { ensureWs, disconnectWs, wsConnected } from './ws'
 import router, { currentRoute } from './router'
 import { useUiStore } from './store/ui'
+import { registerData, dataCall } from './native/data-api'
 import { registerChat, chatCall } from './native/chat-host'
 import { registerDashboard, dashboardCall } from './native/dashboard-host'
 import { registerNavigation } from './native/navigation-host'
@@ -161,6 +162,13 @@ async function readChannels(signal) {
 async function call(name, args) {
   if (name.startsWith('chat.')) return chatCall(name, args)
   if (name.startsWith('dashboard.')) return dashboardCall(name, args)
+  if (/^(?:platform|personality|management|data|config|ops)\./.test(name)) {
+    if (!isLoggedIn()) throw Error('请先登录')
+    if (name.startsWith('data.')) return dataCall(name, args)
+    if (name.startsWith('config.')) return (await import('./native/config-api')).configCall(name, args)
+    if (name.startsWith('ops.')) return (await import('./native/ops-api')).opsCall(name, args)
+    return (await import('./native/profile-api')).profileCall(name, args)
+  }
   switch (name) {
     case 'app.state': return snapshot()
     case 'app.navigate': return router.push(args.url)
@@ -203,6 +211,7 @@ export function createHost(player) {
   registerNavigation(player)
   registerChat(player)
   registerDashboard(player)
+  registerData(player)
   for (const [path, load] of Object.entries(pages)) {
     const name = path.split('/').pop().split('.')[0]
     player.registerComponent('yuntuan.' + name + 'Editor', ctx => panelEditor(ctx, name, load))

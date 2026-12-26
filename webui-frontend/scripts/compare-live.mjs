@@ -230,6 +230,16 @@ function footprint(pids) {
   return { pss: pss / 1024, rss: rss / 1024 }
 }
 
+async function measure(cdp, run) {
+  const start = await processes(cdp)
+  const times = await run()
+  const end = await processes(cdp)
+  const seconds = (end.time - start.time) / 1000
+  let cpu = 0
+  for (const [pid, time] of end.cpu) cpu += time - (start.cpu.get(pid) ?? 0)
+  return { times, seconds, cpu: cpu / seconds * 100 }
+}
+
 async function sample(root, route) {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined })
   const host = await serve(root, route)
@@ -253,17 +263,26 @@ async function sample(root, route) {
       for (const label of ['执行时刻（北京时间）', 'Bash 未启用，请先部署沙箱', '每 30 秒']) {
         await page.getByText(label, { exact: true }).waitFor({ timeout: 8000 })
       }
+      // Scroll the same pane through the same fractions without changing any settings.
+      workload = await measure(cdp, () => page.getByText('执行时刻（北京时间）', { exact: true }).evaluate(async label => {
+        let area = label.parentElement
+        while (area && !(area.scrollHeight > area.clientHeight && /auto|scroll/.test(getComputedStyle(area).overflowY))) {
+          area = area.parentElement
+        }
+        if (!area) throw Error('No scrollable parameter form')
+        const distance = area.scrollHeight - area.clientHeight
+        for (let i = 1; i <= 32; i++) {
+          area.scrollTop = distance * (1 - Math.abs(16 - i) / 16)
+          await new Promise(resolve => setTimeout(resolve, 80))
+          if (i === 16 && area.scrollTop < distance - 2) throw Error('Incomplete parameter form scroll')
+        }
+        return []
+      }))
     } else {
       await page.getByText(seed).first().waitFor({ timeout: 8000 })
       const run = (offset, count) => page.evaluate(options => window.runLive(options), { offset, count, interval })
       await run(0, warmup)
-      const start = await processes(cdp)
-      const times = await run(warmup, probes)
-      const end = await processes(cdp)
-      const seconds = (end.time - start.time) / 1000
-      let cpu = 0
-      for (const [pid, time] of end.cpu) cpu += time - (start.cpu.get(pid) ?? 0)
-      workload = { times, seconds, cpu: cpu / seconds * 100 }
+      workload = await measure(cdp, () => run(warmup, probes))
     }
     await sleep(settle)
     await renderer.send('HeapProfiler.collectGarbage')
@@ -319,7 +338,7 @@ for (const [route, variants] of Object.entries(results)) {
 }
 summary.push('',
   '- Alternating AB/BA, one discarded pair. Each live route/build: ' + pairs + ' fresh browsers × ' + probes + ' messages (' + pairs * probes + ' timings), after ' + warmup + ' warmups per page. Same deterministic 150–166 ms target spacing, one outstanding. Nearest-rank pooled latency, other columns P50 across loads.',
-  '- /params: ' + pairs + ' fresh browsers per build. Read-only configuration, agent status and policy loaded. Memory only, no WS probes, edits or saves.',
+  '- /params: ' + pairs + ' fresh browsers per build. Read-only configuration, agent status and policy loaded. CPU for 32 scroll steps at 80 ms intervals, top to bottom and back. No WS probes, edits or saves.',
   '- 1440×1440, reduced motion, 80 initial rows. Dashboard MessageReceived with 364-day heatmap. Chat BubbleSent includes client scheduling and incremental HTTP fetch (' + apiDelay + ' ms mock API delay).',
   '- Native WebSocket message listener → matching DOM text intersects viewport → next visible rAF. Includes browser instrumentation, excludes upstream delivery and physical presentation. No model or real service.',
   '- CPU = sum of Chromium CDP process CPU deltas / load wall time (one core = 100%, exited processes excluded). After ' + settle + ' ms settling and renderer GC: summed /proc PSS (— if inaccessible), RSS (shared pages counted per process), CDP page V8 used heap and DOM node count.', '')

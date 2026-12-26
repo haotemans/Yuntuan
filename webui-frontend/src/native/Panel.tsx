@@ -5,12 +5,15 @@ import { palette, type PaletteTokens } from './palette'
 export type PageProps = { view: string, url: string, dark: boolean, preset?: string, collapsed: boolean }
 type Confirmation = { id: number, message: string, accept: string, cancel: string }
 type Bridge = {
+  native?: boolean
   answer: (id: number, confirmed: boolean) => void
   attach: (node: NativeComponentRef | undefined) => void
   receive: (data: object) => void
   mounted: (event: { ready: boolean }) => void
   ready: () => boolean
 }
+
+export const nativeBridge = { native: true, ready: () => true } as const
 
 // A ref addresses this editor alone, including when another route has an
 // editor with the same action names. Never queue mutations across navigation.
@@ -41,7 +44,7 @@ type PanelProps = {
   page: PageProps
   title: string
   subtitle?: string
-  bridge: Bridge
+  bridge: Bridge | typeof nativeBridge
   back?: Action
   actions?: Action[]
   toggle?: Action & { checked: boolean }
@@ -83,15 +86,6 @@ export function Panel(props: PanelProps) {
   const colors = computed(() => palette(props.page.dark, props.page.preset))
   const compact = computed(() => windowSize().width < 900)
   const padding = computed(() => compact() ? 16 : Math.max(20, Math.min(40, windowSize().width * .025)))
-  const confirmation = signal<Confirmation | undefined>(undefined)
-  function answer(confirmed: boolean) {
-    const request = confirmation()
-    if (!request) return
-    confirmation.set(undefined)
-    props.bridge.answer(request.id, confirmed)
-  }
-  const Editor = nativeComponent<{ route: string }, { snapshot: object, confirm: Confirmation, mounted: { ready: boolean } }>(
-    'yuntuan.' + props.page.view + 'Editor', { props: ['route'], events: ['snapshot', 'mounted', 'confirm'] })
   return (
     <Scroll style={{ flex: 1, minWidth: 0, backgroundColor: colors().background }}>
       <View web={{ element: 'main' }} style={{ paddingHorizontal: padding(), paddingVertical: compact() ? 20 : padding(),
@@ -162,16 +156,36 @@ export function Panel(props: PanelProps) {
             {warning => <Text role="alert" style={{ padding: 12, borderRadius: 8, fontSize: 14,
               color: colors().text, backgroundColor: colors().surfaceSoft }}>{warning()}</Text>}
           </If>
-          {props.children}
           <If when={props.tabsPosition !== 'top' && props.bridge.ready() && props.tabs?.length}>
             <Segments panel={props} colors={colors()} />
           </If>
-          <Editor ref={node => props.bridge.attach(node)} route={props.page.url}
-            onConfirm={event => confirmation.set(event)}
-            onSnapshot={data => props.bridge.receive(data)} onMounted={event => props.bridge.mounted(event)}
-            style={{ width: '100%', minHeight: 1 }} />
+          {props.children}
+          <If when={!props.bridge.native}>
+            <WebEditor page={props.page} bridge={props.bridge as Bridge} />
+          </If>
         </View>
       </View>
+    </Scroll>
+  )
+}
+
+function WebEditor(props: { page: PageProps, bridge: Bridge }) {
+  const colors = computed(() => palette(props.page.dark, props.page.preset))
+  const confirmation = signal<Confirmation | undefined>(undefined)
+  function answer(confirmed: boolean) {
+    const request = confirmation()
+    if (!request) return
+    confirmation.set(undefined)
+    props.bridge.answer(request.id, confirmed)
+  }
+  const Editor = nativeComponent<{ route: string }, { snapshot: object, confirm: Confirmation, mounted: { ready: boolean } }>(
+    'yuntuan.' + props.page.view + 'Editor', { props: ['route'], events: ['snapshot', 'mounted', 'confirm'] })
+  return (
+    <View style={{ width: '100%' }}>
+      <Editor ref={node => props.bridge.attach(node)} route={props.page.url}
+        onConfirm={event => confirmation.set(event)}
+        onSnapshot={data => props.bridge.receive(data)} onMounted={event => props.bridge.mounted(event)}
+        style={{ width: '100%', minHeight: 1 }} />
       <Dialog open={!!confirmation()} accessibilityLabel="操作确认"
         onOpenChange={event => { if (!event.open) answer(false) }}
         backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.34)' }}
@@ -189,6 +203,6 @@ export function Panel(props: PanelProps) {
           </Button>
         </View>
       </Dialog>
-    </Scroll>
+    </View>
   )
 }

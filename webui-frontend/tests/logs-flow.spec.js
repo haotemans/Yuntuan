@@ -121,12 +121,24 @@ test('backup action updates the archive metrics and refresh recovers from a list
   await setup(page)
   const archives = []
   let fail = false
-  await page.route('**/api/config', route => route.fulfill({ json: { config: { backup: { enabled: false } } } }))
+  const writes = [], restores = []
+  const config = { marker: 'keep', backup: { enabled: false, custom: true } }
+  await page.route('**/api/config', route => {
+    if (route.request().method() === 'POST') {
+      writes.push(route.request().postDataJSON().config)
+      return route.fulfill({ json: { applied: ['backup'] } })
+    }
+    return route.fulfill({ json: { config } })
+  })
+  await page.route('**/api/backup/restore', route => {
+    restores.push(route.request().postDataJSON())
+    return route.fulfill({ json: { message: '已标记待恢复' } })
+  })
   await page.route('**/api/backup/list', route => fail
     ? route.fulfill({ status: 503, json: {} })
     : route.fulfill({ json: { backups: archives } }))
   await page.route('**/api/backup/run', route => {
-    const archive = { name: 'archive.tar.gz', size_bytes: 2048, created_at: Math.floor(Date.now() / 1000) }
+    const archive = { name: 'yt-test.tar.gz', size_bytes: 2048, created_at: Math.floor(Date.now() / 1000) }
     archives.push(archive)
     return route.fulfill({ json: { file: archive.name, size_bytes: archive.size_bytes, pushed: false } })
   })
@@ -137,14 +149,30 @@ test('backup action updates the archive metrics and refresh recovers from a list
   await page.getByRole('button', { name: '立即备份' }).click()
   await expect(metrics.getByRole('group', { name: '本地归档数量' })).toContainText('1')
   await expect(metrics.getByRole('group', { name: '归档总体积' })).toContainText('2.0 KB')
-  await expect(page.getByText('archive.tar.gz', { exact: true })).toBeVisible()
+  await expect(page.getByText('yt-test.tar.gz', { exact: true })).toBeVisible()
   fail = true
   const refresh = page.getByRole('button', { name: '刷新', exact: true })
   await refresh.click()
   await expect(page.getByRole('alert')).toContainText('归档列表读取失败')
-  await expect(page.getByText('archive.tar.gz', { exact: true })).toBeVisible()
+  await expect(page.getByText('yt-test.tar.gz', { exact: true })).toBeVisible()
   fail = false
   await refresh.click()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(archives).toHaveLength(1)
+  const days = page.getByRole('textbox', { name: '保留天数' })
+  const save = page.getByRole('button', { name: '保存备份策略' })
+  await days.fill('91')
+  await expect(save).toBeDisabled()
+  await days.fill('30')
+  await save.click()
+  await expect(page.getByText('已保存（backup）')).toBeVisible()
+  expect(writes).toEqual([{ ...config, backup: expect.objectContaining({ keep_days: 30, custom: true }) }])
+  const restore = page.getByRole('button', { name: '恢复', exact: true })
+  await restore.click()
+  await page.getByRole('button', { name: '取消' }).click()
+  expect(restores).toHaveLength(0)
+  await restore.click()
+  await page.getByRole('button', { name: '确认', exact: true }).click()
+  await expect(page.getByText('已标记待恢复')).toBeVisible()
+  expect(restores).toEqual([{ file: 'yt-test.tar.gz' }])
 })

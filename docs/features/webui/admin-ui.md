@@ -10,9 +10,9 @@
 
 面板使用 [Native Shell 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0) 的 Web 目标。[应用入口](../../../webui-frontend/App.tsx) 根据会话和 [路由表](../../../webui-frontend/src/native/routes.ts) 选择页面，工作区控制导航、抽屉和页面生命周期。21 个页面组件均由 NSH 定义，记忆库和关系图谱的渠道入口共用一个组件。数据页、配置页和运维页使用统一的原生页头、操作、滚动与反馈区域。决策追踪的队列指标和筛选、任务筛选、插件分类和搜索等在 NSH 中处理。详见[聊天页](../adapter-webchat/web-chat.md)及下列分组入口。
 
-其中 16 个数据、配置和运维页面保留 Web 自定义编辑控件。[浏览器宿主](../../../webui-frontend/src/host.jsx) 按需加载各页的表单、表格、图谱和媒体控件。[编辑控件运行时](../../../webui-frontend/src/screen.js) 将 JSX 直接绑定到 DOM，按类型和键复用节点。只有空组件需要定位用的注释节点。表单分组共享上下文信号，卸载时释放订阅与尺寸监听。面板已移除 Preact 渲染器，浏览器状态使用独立的 `@preact/signals-core`。这部分仍依赖浏览器 API，移植到其他平台需单独适配。
+全部六个配置页、决策追踪、任务回放、插件列表和备份使用独立 NSH 页面与信号，直接维护列表、草稿和交互状态。日期选择、复制和文件下载由浏览器适配。记忆库、关系图谱、表情库、运行日志、定时任务和插件详情仍挂载 Web 编辑器。[浏览器宿主](../../../webui-frontend/src/host.jsx) 按需加载各页的表单、表格、图谱和媒体控件。[编辑控件运行时](../../../webui-frontend/src/screen.js) 将 JSX 直接绑定到 DOM，按类型和键复用节点。只有空组件需要定位用的注释节点。表单分组共享上下文信号，卸载时释放订阅与尺寸监听。面板已移除 Preact 渲染器，浏览器状态使用独立的 `@preact/signals-core`。这部分仍依赖浏览器 API，移植到其他平台需单独适配。
 
-[控件接口](../../../webui-frontend/src/panel-host.js) 仅发送各页选定的展示状态，操作通过当前控件引用分派。使用 [NPopconfirm](../../../webui-frontend/src/controls/floating.jsx) 的操作由 [Panel](../../../webui-frontend/src/native/Panel.tsx) 复用一个 NSH 确认对话框。跨组件传递请求编号、文案和按钮文字，原操作留在浏览器。宿主只接受当前请求的答复，触发按钮已卸载或禁用时忽略答复。取消和关闭不会执行该操作。管理和表情库回归用例检查取消后对话框关闭，再次打开时只有一个有效的确认操作。
+[控件接口](../../../webui-frontend/src/panel-host.js) 仅发送各页选定的展示状态，操作通过当前控件引用分派。旧编辑器中使用 [NPopconfirm](../../../webui-frontend/src/controls/floating.jsx) 的操作由 [Panel](../../../webui-frontend/src/native/Panel.tsx) 复用一个 NSH 确认对话框。跨组件传递请求编号、文案和按钮文字，原操作留在浏览器。宿主只接受当前请求的答复，触发按钮已卸载或禁用时忽略答复。取消和关闭不会执行该操作。管理和表情库回归用例检查取消后对话框关闭，再次打开时只有一个有效的确认操作。
 
 宿主保管会话令牌，通过同源 HTTP 和 WebSocket 访问原接口。退出或凭据失效后关闭连接，历史记录与查询参数由宿主同步给 NSH。构建时预加载浏览器宿主，导航优先复用 NSH 生成的 180 像素图标，按需加载的业务页保持独立。CI 生成一次静态站点，浏览器回归和 Linux 发布构建使用相同产物。Axum 为 WebAssembly 返回 application/wasm，HTML 需重新验证，带内容哈希的面板资源、NSH 引擎、宿主和图标允许长期缓存。未带指纹的入口及清单仍须重新验证。
 
@@ -80,11 +80,13 @@ Web聊天页使用独立的单侧栏布局，隐藏管理导航与全局顶栏�
 - [`webui-frontend/src/native/Panel.tsx`](../../../webui-frontend/src/native/Panel.tsx)
 - [`webui-frontend/src/native/DataPages.tsx`](../../../webui-frontend/src/native/DataPages.tsx)
 - [`webui-frontend/src/native/OpsPages.tsx`](../../../webui-frontend/src/native/OpsPages.tsx)
-- [`webui-frontend/src/native/ConfigPages.tsx`](../../../webui-frontend/src/native/ConfigPages.tsx)
+- [webui-frontend/src/native/ProfileFields.tsx](../../../webui-frontend/src/native/ProfileFields.tsx)
+- [webui-frontend/src/native/DataControls.tsx](../../../webui-frontend/src/native/DataControls.tsx)
+- [webui-frontend/src/native/OpsControls.tsx](../../../webui-frontend/src/native/OpsControls.tsx)
 - [`webui-frontend/src/native/Dashboard.tsx`](../../../webui-frontend/src/native/Dashboard.tsx)
 - [`webui-frontend/src/native/Login.tsx`](../../../webui-frontend/src/native/Login.tsx)
 - [`webui-frontend/src/native/PlatformHub.tsx`](../../../webui-frontend/src/native/PlatformHub.tsx)
-- [`webui-frontend/src/views/Trace.jsx`](../../../webui-frontend/src/views/Trace.jsx)
+- [`webui-frontend/src/native/Trace.tsx`](../../../webui-frontend/src/native/Trace.tsx)
 
 ## 验证入口
 

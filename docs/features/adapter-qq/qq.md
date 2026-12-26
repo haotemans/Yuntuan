@@ -50,7 +50,7 @@ OneBot 在登录握手后接收 NapCat 的 `notice/notify/poke`。事件账号�
 
 ## 面板交互
 
-平台接入由 NSH 触发首读、刷新与状态轮询，展示配置与连接告警。平台凭据、连接表单和操作确认保留在浏览器控件内。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。
+平台接入使用 NSH 输入框、开关与独立的渠道草稿。页面定期刷新连接状态，保存一个渠道时保留另一个渠道的草稿。宿主读取最新配置后仅修改目标渠道，已有凭据只返回是否设置。
 
 ## 对应实现（本页负责的主源码）
 
@@ -66,7 +66,7 @@ OneBot 在登录握手后接收 NapCat 的 `notice/notify/poke`。事件账号�
 - [`crates/adapter-qq/src/platform.rs`](../../../crates/adapter-qq/src/platform.rs)
 - [`crates/adapter-qq/src/server.rs`](../../../crates/adapter-qq/src/server.rs)
 - [`crates/core/src/platform.rs`](../../../crates/core/src/platform.rs)
-- [`webui-frontend/src/views/Platform.jsx`](../../../webui-frontend/src/views/Platform.jsx)
+- [`webui-frontend/src/native/Platform.tsx`](../../../webui-frontend/src/native/Platform.tsx)
 
 ## 验证入口
 

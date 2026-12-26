@@ -19,13 +19,13 @@
 
 ## 面板交互
 
-NSH 展示归档统计、刷新与立即备份操作，并反映执行状态。归档列表、下载及备份策略表单使用浏览器控件。选择恢复后，NSH 对话框显示目标归档名，确认后才向服务端提交待恢复标记。浏览器回归使用模拟接口验证备份触发、刷新失败保留上次数据和重试。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
+NSH 管理归档统计、列表、备份策略、立即备份、失败重试及恢复确认。宿主负责下载文件，只有确认目标归档名后才提交待恢复标记。
 
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/backup.rs`](../../../crates/core/src/backup.rs)
 - [`crates/webui/src/backup_api.rs`](../../../crates/webui/src/backup_api.rs)
-- [`webui-frontend/src/views/Backup.jsx`](../../../webui-frontend/src/views/Backup.jsx)
+- [`webui-frontend/src/native/Backup.tsx`](../../../webui-frontend/src/native/Backup.tsx)
 
 ## 验证入口
 

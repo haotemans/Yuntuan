@@ -37,7 +37,7 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 
 ## 面板交互
 
-任务回放页通过 NSH 显示记录数并选择执行类型、状态或刷新。筛选传入浏览器记录控件，由控件直接更新任务详情和操作入口。点击可用的取消任务按钮会提交取消请求。见 [NSH 页面实现](../../../webui-frontend/src/native/DataPages.tsx)。
+任务回放列表、筛选、详情、分页和取消操作由 NSH 管理。浏览器宿主提供日期选择、复制和可选择的结构化文本。
 
 ## 对应实现（本页负责的主源码）
 
@@ -45,7 +45,7 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 - [`crates/core/src/tools.rs`](../../../crates/core/src/tools.rs)
 - [`crates/core/src/tools/sandbox.rs`](../../../crates/core/src/tools/sandbox.rs)
 - [`crates/webui/src/tasks_api.rs`](../../../crates/webui/src/tasks_api.rs)
-- [`webui-frontend/src/views/Tasks.jsx`](../../../webui-frontend/src/views/Tasks.jsx)
+- [`webui-frontend/src/native/Tasks.tsx`](../../../webui-frontend/src/native/Tasks.tsx)
 
 ## 验证入口
 
