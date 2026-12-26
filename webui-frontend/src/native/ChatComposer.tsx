@@ -228,7 +228,8 @@ export default function ChatComposer(props: Theme & { dark: boolean, width: numb
               popupStyle={{ width: Math.min(340, windowSize().width - 32), borderRadius: 16, backgroundColor: props.colors.surface,
                 borderColor: props.colors.border, borderWidth: 1 }}
               trigger={
-                <View role="button" accessibilityLabel="选择聊天模型" style={{ flexDirection: 'row', alignItems: 'center',
+                <View role="button" accessibilityLabel={state().model ? '选择聊天模型，当前模型 ' + state().model : '选择聊天模型'}
+                  style={{ flexDirection: 'row', alignItems: 'center',
                   flexShrink: 1, minWidth: 0, maxWidth: '100%', paddingHorizontal: 10, height: 30, gap: 6, borderWidth: 1,
                   borderRadius: 15, borderColor: props.colors.border, backgroundColor: props.colors.surfaceSoft }}>
                   <Text style={{ fontSize: 11, color: props.colors.muted }}>当前模型</Text>

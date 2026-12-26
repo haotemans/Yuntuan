@@ -12,7 +12,7 @@
 
 其中 16 个数据、配置和运维页面保留 Web 自定义编辑控件。[浏览器宿主](../../../webui-frontend/src/host.jsx) 按需加载各页的表单、表格、图谱和媒体控件。[编辑控件运行时](../../../webui-frontend/src/screen.js) 将 JSX 直接绑定到 DOM，按类型和键复用节点，卸载时释放订阅与尺寸监听。面板已移除 Preact 渲染器，浏览器状态使用独立的 `@preact/signals-core`。这部分仍依赖浏览器 API，移植到其他平台需单独适配。
 
-[控件接口](../../../webui-frontend/src/panel-host.js) 仅发送各页选定的展示状态，操作通过当前控件引用分派。使用 [NPopconfirm](../../../webui-frontend/src/controls/floating.jsx) 的操作由 [Panel](../../../webui-frontend/src/native/Panel.tsx) 打开 NSH 确认对话框。跨组件传递请求编号、文案和按钮文字，原操作留在浏览器。宿主只接受当前请求的答复，触发按钮已卸载或禁用时忽略答复。取消和关闭不会执行该操作。
+[控件接口](../../../webui-frontend/src/panel-host.js) 仅发送各页选定的展示状态，操作通过当前控件引用分派。使用 [NPopconfirm](../../../webui-frontend/src/controls/floating.jsx) 的操作由 [Panel](../../../webui-frontend/src/native/Panel.tsx) 复用一个 NSH 确认对话框。跨组件传递请求编号、文案和按钮文字，原操作留在浏览器。宿主只接受当前请求的答复，触发按钮已卸载或禁用时忽略答复。取消和关闭不会执行该操作。管理和表情库回归用例检查取消后对话框关闭，再次打开时只有一个有效的确认操作。
 
 宿主保管会话令牌，通过同源 HTTP 和 WebSocket 访问原接口。退出或凭据失效后关闭连接，历史记录与查询参数由宿主同步给 NSH。构建时预加载浏览器宿主，导航优先复用 NSH 生成的 180 像素图标，按需加载的业务页保持独立。CI 生成一次静态站点，浏览器回归和 Linux 发布构建使用相同产物。Axum 为 WebAssembly 返回 application/wasm，HTML 需重新验证，带内容哈希的面板资源、NSH 引擎、宿主和图标允许长期缓存。未带指纹的入口及清单仍须重新验证。
 

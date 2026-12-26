@@ -172,27 +172,23 @@ export function Panel(props: PanelProps) {
             style={{ width: '100%', minHeight: 1 }} />
         </View>
       </View>
-      <If when={confirmation()}>
-        {request => (
-          <Dialog open={!!confirmation()} accessibilityLabel="操作确认"
-            onOpenChange={event => { if (!event.open) answer(false) }}
-            backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.34)' }}
-            style={{ width: Math.min(380, windowSize().width - 24), gap: 16, padding: 18,
-              borderRadius: 14, backgroundColor: colors().surface }}>
-            <Text style={{ fontSize: 15, color: colors().text }}>{request().message}</Text>
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
-              <Button accessibilityLabel={request().cancel} onPress={() => answer(false)}
-                style={{ paddingHorizontal: 14, paddingVertical: 9 }}>
-                <Text style={{ fontSize: 14, color: colors().secondary }}>{request().cancel}</Text>
-              </Button>
-              <Button accessibilityLabel={request().accept} onPress={() => answer(true)}
-                style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 8, backgroundColor: colors().primary }}>
-                <Text style={{ fontSize: 14, color: '#ffffff' }}>{request().accept}</Text>
-              </Button>
-            </View>
-          </Dialog>
-        )}
-      </If>
+      <Dialog open={!!confirmation()} accessibilityLabel="操作确认"
+        onOpenChange={event => { if (!event.open) answer(false) }}
+        backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.34)' }}
+        style={{ width: Math.min(380, windowSize().width - 24), gap: 16, padding: 18,
+          borderRadius: 14, backgroundColor: colors().surface }}>
+        <Text style={{ fontSize: 15, color: colors().text }}>{confirmation()?.message || ''}</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+          <Button accessibilityLabel={confirmation()?.cancel || ''} onPress={() => answer(false)}
+            style={{ paddingHorizontal: 14, paddingVertical: 9 }}>
+            <Text style={{ fontSize: 14, color: colors().secondary }}>{confirmation()?.cancel || ''}</Text>
+          </Button>
+          <Button accessibilityLabel={confirmation()?.accept || ''} onPress={() => answer(true)}
+            style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 8, backgroundColor: colors().primary }}>
+            <Text style={{ fontSize: 14, color: '#ffffff' }}>{confirmation()?.accept || ''}</Text>
+          </Button>
+        </View>
+      </Dialog>
     </Scroll>
   )
 }
