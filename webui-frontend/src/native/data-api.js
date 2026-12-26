@@ -88,6 +88,7 @@ function calendar(ctx) {
   return {
     element,
     setProp(key, value) {
+      if (key === 'type' && value === 'time') element.type = 'time'
       if (key === 'label' && value) element.setAttribute('aria-label', value)
       if (key === 'value' && element.value !== value) element.value = value
     },

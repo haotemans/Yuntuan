@@ -80,7 +80,12 @@
       "ops.logs.copy",
       "data.memes",
       "data.cancelMemes",
-      "data.changeMeme"
+      "data.changeMeme",
+      "schedules.list",
+      "schedules.probe",
+      "schedules.history",
+      "schedules.create",
+      "schedules.update"
     ]
   },
   "web": {

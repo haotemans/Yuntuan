@@ -601,7 +601,7 @@
         "crates/core/src/scheduler/agents.rs",
         "crates/webui/src/agent_api.rs",
         "crates/webui/src/schedule_api.rs",
-        "webui-frontend/src/views/Schedules.jsx"
+        "webui-frontend/src/native/Schedules.tsx"
       ],
       "tests": [
         "crates/core/tests/sqlx_storage.rs",

@@ -4,7 +4,6 @@ import './controls.css'
 
 export { NButton, NForm, NFormItem, NInput, NInputNumber, NTimePicker, NSwitch, NCheckbox, NRadioGroup, NRadioButton } from './fields'
 export { NSelect } from './select'
-export { NPopconfirm } from './floating'
 export { NModal, NDrawer, NDrawerContent } from './dialogs'
 export { NTimeline, NTimelineItem, NPagination, NDataTable, NCollapse, NCollapseItem, NCollapseTransition, NTabs, NTab, NTabPane } from './collections'
 

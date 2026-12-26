@@ -41,14 +41,14 @@
 
 ## 面板交互
 
-定时任务由 NSH 管理刷新及云团任务和固定工具之间的切换。编辑、执行与记录列表使用对应的浏览器控件。删除云团任务计划或固定工具计划时，NSH 对话框要求确认，取消后保留原计划。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
+NSH 分别保存云团任务和固定工具草稿，管理工具范围、时限、执行记录、时间编辑、启停和删除确认。时刻使用浏览器系统控件，页面每十秒读取最新计划，隐藏时跳过轮询。
 
 ## 对应实现
 
 - [`crates/core/src/scheduler.rs`](../../../crates/core/src/scheduler.rs)
 - [`crates/webui/src/schedule_api.rs`](../../../crates/webui/src/schedule_api.rs)
 - [`crates/core/src/db/scheduler_v20.sql`](../../../crates/core/src/db/scheduler_v20.sql)
-- [`webui-frontend/src/views/Schedules.jsx`](../../../webui-frontend/src/views/Schedules.jsx)
+- [`webui-frontend/src/native/Schedules.tsx`](../../../webui-frontend/src/native/Schedules.tsx)
 
 相关测试：
 - [`crates/core/tests/sqlx_storage.rs`](../../../crates/core/tests/sqlx_storage.rs)
@@ -83,7 +83,7 @@
 - GET /api/runtime/agent：模型绑定、Bash 注册及定时权限、候选工具。已配置/已注册不证明实时调用成功。
 - POST /api/runtime/bash/check：串行 Docker daemon/镜像预检，不执行命令、不安装依赖、不改配置；详情写入脱敏运行日志。
 
-实现：[Agent 调度](../../../crates/core/src/scheduler/agents.rs)、[管理接口](../../../crates/webui/src/agent_api.rs)、[界面](../../../webui-frontend/src/components/AgentSchedules.jsx)、[V23](../../../crates/core/src/db/scheduled_agents_v23.sql)。验证：[事务与权限回归](../../../crates/core/src/scheduler/agents.rs)、[mock 模型 Runner 链路](../../../crates/core/tests/agent_loop.rs)、[浏览器回归](../../../webui-frontend/tests/agent-schedules.spec.js)。
+实现：[Agent 调度](../../../crates/core/src/scheduler/agents.rs)、[管理接口](../../../crates/webui/src/agent_api.rs)、[界面](../../../webui-frontend/src/native/Schedules.tsx)、[V23](../../../crates/core/src/db/scheduled_agents_v23.sql)。验证：[事务与权限回归](../../../crates/core/src/scheduler/agents.rs)、[mock 模型 Runner 链路](../../../crates/core/tests/agent_loop.rs)、[浏览器回归](../../../webui-frontend/tests/agent-schedules.spec.js)。
 
 
 页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。

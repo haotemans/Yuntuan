@@ -244,7 +244,7 @@ async function sample(root, route) {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined })
   const host = await serve(root, route)
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1440 }, timezoneId: 'UTC', reducedMotion: 'reduce' })
+    const page = await browser.newPage({ viewport: route === 'params' ? { width: 960, height: 640 } : { width: 1440, height: 1440 }, timezoneId: 'UTC', reducedMotion: 'reduce' })
     const cdp = await browser.newBrowserCDPSession()
     const renderer = await page.context().newCDPSession(page)
     const errors = []
@@ -263,21 +263,21 @@ async function sample(root, route) {
       for (const label of ['执行时刻（北京时间）', 'Bash 未启用，请先部署沙箱', '每 30 秒']) {
         await page.getByText(label, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 8000 })
       }
-      // Scroll the same pane through the same fractions without changing any settings.
-      workload = await measure(cdp, () => page.getByText('执行时刻（北京时间）', { exact: true }).filter({ visible: true }).first().evaluate(async label => {
-        let area = label.parentElement
-        while (area && !(area.scrollHeight > area.clientHeight && /auto|scroll/.test(getComputedStyle(area).overflowY))) {
-          area = area.parentElement
+      // Replay equal wheel input at a viewport where both forms overflow.
+      // Check real content movement, independent of the player's scroll implementation.
+      const anchor = page.getByText('执行时刻（北京时间）', { exact: true }).filter({ visible: true }).first()
+      await page.mouse.move(550, 430)
+      workload = await measure(cdp, async () => {
+        const y = () => anchor.evaluate(el => el.getBoundingClientRect().top)
+        const start = await y()
+        for (let i = 0; i < 32; i++) {
+          await page.mouse.wheel(0, i < 16 ? 140 : -140)
+          await sleep(80)
+          if (i === 15 && start - await y() < 100) throw Error('Parameter form did not scroll')
         }
-        if (!area) throw Error('No scrollable parameter form')
-        const distance = area.scrollHeight - area.clientHeight
-        for (let i = 1; i <= 32; i++) {
-          area.scrollTop = distance * (1 - Math.abs(16 - i) / 16)
-          await new Promise(resolve => setTimeout(resolve, 80))
-          if (i === 16 && area.scrollTop < distance - 2) throw Error('Incomplete parameter form scroll')
-        }
+        if (Math.abs(start - await y()) > 4) throw Error('Parameter form did not return to the top')
         return []
-      }))
+      })
     } else {
       await page.getByText(seed).first().waitFor({ timeout: 8000 })
       const run = (offset, count) => page.evaluate(options => window.runLive(options), { offset, count, interval })
@@ -338,8 +338,8 @@ for (const [route, variants] of Object.entries(results)) {
 }
 summary.push('',
   '- Alternating AB/BA, one discarded pair. Each live route/build: ' + pairs + ' fresh browsers × ' + probes + ' messages (' + pairs * probes + ' timings), after ' + warmup + ' warmups per page. Same deterministic 150–166 ms target spacing, one outstanding. Nearest-rank pooled latency, other columns P50 across loads.',
-  '- /params: ' + pairs + ' fresh browsers per build. Read-only configuration, agent status and policy loaded. CPU for 32 scroll steps at 80 ms intervals, top to bottom and back. No WS probes, edits or saves.',
-  '- 1440×1440, reduced motion, 80 initial rows. Dashboard MessageReceived with 364-day heatmap. Chat BubbleSent includes client scheduling and incremental HTTP fetch (' + apiDelay + ' ms mock API delay).',
+  '- /params: ' + pairs + ' fresh browsers per build. Read-only configuration, agent status and policy loaded. 960×640. CPU for 16 wheel steps of 140 px down and 16 up, with 80 ms settling per step. No WS probes, edits or saves.',
+  '- Live routes: 1440×1440, reduced motion, 80 initial rows. Dashboard MessageReceived with 364-day heatmap. Chat BubbleSent includes client scheduling and incremental HTTP fetch (' + apiDelay + ' ms mock API delay).',
   '- Native WebSocket message listener → matching DOM text intersects viewport → next visible rAF. Includes browser instrumentation, excludes upstream delivery and physical presentation. No model or real service.',
   '- CPU = sum of Chromium CDP process CPU deltas / load wall time (one core = 100%, exited processes excluded). After ' + settle + ' ms settling and renderer GC: summed /proc PSS (— if inaccessible), RSS (shared pages counted per process), CDP page V8 used heap and DOM node count.', '')
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n')

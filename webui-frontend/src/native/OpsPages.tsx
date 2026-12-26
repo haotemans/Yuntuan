@@ -10,18 +10,7 @@ function pollEvery(ms: number, tick: () => void) {
 
 export { Logs } from './Logs'
 
-export function Schedules(props: PageProps) {
-  const { state, send, bridge } = usePanel({ mode: 'agent', loading: true, error: '' })
-  pollEvery(10000, () => { if (!state().loading) send('poll') })
-  return (
-    <Panel page={props} bridge={bridge} title="定时任务" subtitle="北京时间" alert={state().error}
-      actions={[{ label: '刷新', disabled: state().loading, onPress: () => send('refresh') }]}
-      tabLabel="任务类别" tabs={[
-        { label: '云团任务', selected: state().mode === 'agent', onPress: () => send('mode', 'agent') },
-        { label: '固定工具', selected: state().mode === 'tool', onPress: () => send('mode', 'tool') },
-      ]} />
-  )
-}
+export { Schedules } from './Schedules'
 
 const pluginTabs = [
   { id: 'overview', label: '概览' }, { id: 'config', label: '连接配置' }, { id: 'skills', label: 'Skills / Tools' },
