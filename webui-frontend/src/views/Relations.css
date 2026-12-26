@@ -1,5 +1,5 @@
 @scope ([data-screen="Relations"]) {
-  .topbar { margin-bottom: 12px; }
+  .graph-search { display: flex; justify-content: flex-end; }
   .relations-card .n-card__content {
     padding: 0 !important;
   }

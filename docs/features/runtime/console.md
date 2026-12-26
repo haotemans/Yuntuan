@@ -32,6 +32,10 @@
 
 云团的[自检](../core/diagnostics.md)可查询有消息编号和会话归属的 WARN / ERROR。宿主核对当前提问者在当前会话的原消息归属后才投影记录。全局日志和进程界面提供管理员诊断入口。
 
+## 面板交互
+
+运行控制台由 NSH 管理日志与进程视图、进程指标、手动刷新和轮询生命周期。日志检索、历史翻页与详情仍在浏览器处理。见 [NSH 页面实现](../../../webui-frontend/src/native/OpsPages.tsx)。
+
 ## 对应实现与验证
 
 - [`crates/core/src/runtime_logs.rs`](../../../crates/core/src/runtime_logs.rs) 提供有界缓存、脱敏、写盘、轮转及持久化回归。

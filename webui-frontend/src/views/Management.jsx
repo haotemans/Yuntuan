@@ -1,8 +1,9 @@
+import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import { RouterLink } from '../router'
 import { Fragment } from 'preact'
 import { NAlert, NButton, NCard, NCheckbox, NDivider, NForm, NFormItem, NInput, NPopconfirm, NSelect, NTag, NText } from '../controls'
-import { computed, onMounted, onUnmounted, reactive, ref, screen, watch } from '../screen'
+import { computed, onUnmounted, reactive, ref, screen, watch } from '../screen'
 import './Management.css'
 
 export default screen(function Management(props) {
@@ -26,15 +27,15 @@ export default screen(function Management(props) {
   const time=ts=>new Date(ts*1000).toLocaleString('zh-CN',{hour12:false})
   const actionLabel=v=>({permissions:'修改授权',configure:'修改配置',enable:'启用',disable:'停用',reload:'重载',restart:'重启云团'})[v] || v
   const statusLabel=v=>({accepted:'已受理',applying:'正在应用',applied:'已生效',denied:'权限拒绝',failed:'未生效',attention:'需检查',superseded:'已有后续修改'})[v] || v
-  let stopped=false,timer,controller,initialized=false
+  let stopped=false,controller,initialized=false
   watch(grants,()=>{if(initialized)dirty.value=true},{deep:true,flush:'sync'})
-  async function load(initial=false){
+  async function load(){
     if(loading.value || stopped || restarting.value)return
     loading.value=true;controller=new AbortController()
     try{
       const {data}=await api.get('/management',{signal:controller.signal});if(stopped)return
       policy.value=data.policy || {};plugins.value=data.plugins || [];history.value=data.history || []
-      if(!initialized || initial===true){official.value=(policy.value.configured_official_owners || []).join('\n');grants.value=JSON.parse(JSON.stringify(policy.value.grants || []));owner.value=policy.value.configured_owner_qq || policy.value.owner_qq || '';dirty.value=false;initialized=true}
+      if(!initialized){official.value=(policy.value.configured_official_owners || []).join('\n');grants.value=JSON.parse(JSON.stringify(policy.value.grants || []));owner.value=policy.value.configured_owner_qq || policy.value.owner_qq || '';dirty.value=false;initialized=true}
     }catch(e){if(!stopped)error.value=e.response?.data?.error || '无法读取机器人管理状态'}finally{loading.value=false}
   }
   function addGrant(){grants.value.push({qq:'',plugins:[],configure:false,toggle:false,reload:false});dirty.value=true}
@@ -42,20 +43,17 @@ export default screen(function Management(props) {
   async function saveOwner(){savingOwner.value=true;error.value='';try{const {data}=await api.post('/management/owner',{qq:owner.value});notice.value=(data.requires_restart || []).length ? '主人 ID 已保存，重启云团后生效' : '主人 ID 已保存';await load()}catch(e){error.value=e.response?.data?.error || '保存主人失败'}finally{savingOwner.value=false}}
   async function apply(plugin,operation){if(busy.has(plugin.name))return;busy.add(plugin.name);error.value='';try{const {data}=await api.post('/management/plugins',{plugin:plugin.name,operation,revision:plugin.revision});notice.value=data.message;await load()}catch(e){error.value=e.response?.data?.error || '插件操作失败';await load()}finally{busy.delete(plugin.name)}}
   async function restart(){restarting.value=true;error.value='';try{const {data}=await api.post('/config/restart');notice.value=data.msg || '重启请求已受理，完成后请重新登录';localStorage.removeItem('yt_token')}catch(e){error.value=e.response?.data?.error || '重启请求失败';restarting.value=false}}
-  onMounted(()=>{void load(true);timer=setInterval(()=>{if(!document.hidden)void load()},5000)})
-  onUnmounted(()=>{stopped=true;clearInterval(timer);controller?.abort()})
+  onUnmounted(()=>{stopped=true;controller?.abort()})
+
+  bindPanel(props, () => ({
+    busy: loading.value || restarting.value, error: error.value, notice: notice.value,
+  }), {
+    refresh: () => load(),
+    poll: () => { if (!document.hidden) return load() },
+  })
 
   return () => (
-    <main class="yt-page management-page">
-      <header class="yt-page-head">
-        <div>
-          <h1 class="yt-page-title" tabIndex={-1}>{"机器人管理"}</h1>
-          <p class="yt-page-sub">{"身份授权、插件维护与应用重启"}</p>
-        </div>
-        <NButton size="small" secondary loading={loading.value} onClick={load}>{"刷新"}</NButton>
-      </header>
-      {(error.value) ? <NAlert type="error" bordered={false}>{error.value}</NAlert> : null}
-      {(notice.value) ? <NAlert type="info" bordered={false}>{notice.value}</NAlert> : null}
+    <div class="yt-page management-page">
       <div class="management-grid">
         <NCard title="主人身份" size="small">
           <p class="management-note">{"主人拥有聊天管理和应用重启权限。群主、群管理员和记忆库身份关联不授予机器人管理权限；聊天管理仅在 QQ 私聊开放。"}</p>
@@ -268,6 +266,6 @@ export default screen(function Management(props) {
           {(!history.value.length) ? <p class="management-note">{"暂无管理操作记录"}</p> : null}
         </div>
       </NCard>
-    </main>
+    </div>
   )
 })

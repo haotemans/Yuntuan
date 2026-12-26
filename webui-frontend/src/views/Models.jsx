@@ -1,11 +1,11 @@
+import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import EmptyState from '../components/EmptyState'
 import ProviderCard from '../components/ProviderCard'
 import YtIcon from '../components/YtIcon'
 import axios from 'axios'
-import { Fragment } from 'preact'
-import { NAlert, NButton, NCard, NGi, NGrid, NInput, NSelect, NSkeleton, NSpace, NSpin, NTag } from '../controls'
-import { classes, computed, onMounted, onUnmounted, ref, screen, watch } from '../screen'
+import { NAlert, NButton, NCard, NGi, NGrid, NInput, NSelect, NTag } from '../controls'
+import { classes, computed, onUnmounted, ref, screen, watch } from '../screen'
 import './Models.css'
 
 export default screen(function Models(props) {
@@ -106,8 +106,9 @@ export default screen(function Models(props) {
   }
 
   async function load() {
-    if (loading.value) return
+    if (loading.value || saving.value) return
     loading.value = true
+    msg.value = ''
     try {
       const { data } = await api.get('/config', { signal: lifecycle.signal })
       if (disposed) return
@@ -120,8 +121,6 @@ export default screen(function Models(props) {
       loading.value = false
     }
   }
-
-  onMounted(load)
 
   async function testRole(r) {
     if (saving.value || tests.value[r].state === 'loading') return
@@ -252,33 +251,13 @@ export default screen(function Models(props) {
     }
   }
 
+  bindPanel(props, () => ({
+    count: providerList.value.length, loaded: loaded.value, loading: loading.value, saving: saving.value,
+    dirty: dirty.value, message: msg.value, ok: ok.value,
+  }), { refresh: load, save })
+
   return () => (
     <div class="yt-page">
-      <div class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>{"模型服务"}</h1>
-          <span class="yt-page-sub mono">
-            {loaded.value ? `${providerList.value.length} 个服务商` : (loading.value ? '加载中…' : '配置未加载')}
-          </span>
-        </div>
-        <NSpace size={10}>
-          {(dirty.value) ? <span class="save-msg">{"有未保存更改"}</span> : null}
-          {(msg.value) ? <span class={classes(['save-msg', ok.value ? 'ok' : 'fail'])}>{msg.value}</span> : null}
-          <NButton size="small" secondary loading={loading.value} disabled={saving.value || loading.value} onClick={load}>{"刷新"}</NButton>
-          <NButton size="small" type="primary" loading={saving.value} disabled={!loaded.value || loading.value} onClick={save}>{"保存配置"}</NButton>
-        </NSpace>
-      </div>
-      {(!loaded.value) ? <Fragment>
-        {(loading.value) ? <div class="models-loading" role="status">
-          <NSpin size="small" />
-          <span>{"正在加载模型配置…"}</span>
-        </div> : (msg.value) ? <NAlert type="error" bordered={false} role="alert">
-          {msg.value}
-          {" "}
-          <NButton size="small" secondary onClick={load}>{"重新加载"}</NButton>
-        </NAlert> : null}
-        {(loading.value) ? <NSkeleton height="320px" sharp={false} /> : null}
-      </Fragment> : null}
       {(loaded.value) ? <NCard
         title="角色模型路由"
         size="small"

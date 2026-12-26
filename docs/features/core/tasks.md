@@ -35,6 +35,10 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 - 重启后已开始但中断的可能有副作用任务不盲目重跑；无法宣称恰好一次执行。
 - 参考[Agent 沙箱](../../reference/agent-sandbox.md)。
 
+## 面板交互
+
+任务回放页通过 NSH 显示记录数并选择执行类型、状态或刷新。筛选传入记录控件，任务详情和取消确认仍由该控件处理。见 [NSH 页面实现](../../../webui-frontend/src/native/DataPages.tsx)。
+
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/agent.rs`](../../../crates/core/src/agent.rs)

@@ -1,8 +1,9 @@
+import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import YtIcon from '../components/YtIcon'
 import EmptyState from '../components/EmptyState'
 import { Fragment } from 'preact'
-import { NAlert, NButton, NInput, NSelect, NTab, NTabs } from '../controls'
+import { NAlert, NButton, NInput, NSelect } from '../controls'
 import { classes, computed, onMounted, onUnmounted, ref, screen } from '../screen'
 import './Logs.css'
 
@@ -16,7 +17,7 @@ export default screen(function Logs(props) {
   const error = ref(''), statusError = ref(''), targets = ref([])
   const levelOptions = ['ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE'].map(value => ({ label: value, value }))
   const targetOptions = computed(() => targets.value.map(value => ({ label: value, value })))
-  let cursor = 0, generation = 0, timer, controller, stopped = false, statusPending = false
+  let cursor = 0, generation = 0, controller, stopped = false, statusPending = false
   let activeParams = new URLSearchParams()
   function parameters() {
     const params = new URLSearchParams({ limit: '100' })
@@ -86,74 +87,28 @@ export default screen(function Logs(props) {
   function stateLabel(value) { return ({ starting: '启动中', running: '运行中', backoff: '等待重启', stopped: '已停止', failed: '启动失败' })[value] || value }
   function componentLabel(value) { return ({ tracer: '事件记录', pipeline: '对话管线', task_runner: '任务执行器', scheduled_tools: '定时调度', steal_listener: '表情采集', meme_review: '图库审核' })[value] || value }
   function reasonLabel(value) { return ({ cancelled: '组件已取消', restart_limit: '重启次数达到上限，请检查错误日志', component_exited: '组件退出，正在退避重启' })[value] || '状态需要核实' }
-  onMounted(() => { refresh(); let ticks = 0; timer = setInterval(() => { if (!paused.value && !date.value && tab.value === 'logs') fetchLogs('live'); if (++ticks % 5 === 0) fetchStatus() }, 2000) })
-  onUnmounted(() => { stopped = true; clearInterval(timer); controller?.abort() })
+  bindPanel(props, () => ({
+    tab: tab.value, paused: paused.value, history: !!date.value, loading: loading.value,
+    warning: statusError.value, pid: String(status.value?.process?.pid ?? '—'),
+    uptime: duration(status.value?.uptime_secs), cpu: percent(status.value?.process?.cpu_percent),
+    memory: bytes(status.value?.process?.memory_bytes),
+  }), {
+    refresh, status: fetchStatus,
+    live: () => {
+      if (!document.hidden && !paused.value && !date.value && tab.value === 'logs') return fetchLogs('live')
+    },
+    tab: value => { tab.value = value === 'process' ? 'process' : 'logs' },
+  })
+  onMounted(refresh)
+  onUnmounted(() => { stopped = true; controller?.abort() })
 
   return () => (
     <div class="yt-page runtime-page">
-      <header class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>{"运行控制台"}</h1>
-          <span class="yt-page-sub">{"日志与运行状态"}</span>
-        </div>
-        <NButton secondary size="small" loading={loading.value} onClick={refresh}>{"刷新"}</NButton>
-      </header>
       {error.value && (
         <NAlert type="error" bordered={false} closable onClose={() => { error.value = '' }}>
           <span>{error.value}</span>
         </NAlert>
       )}
-      {(statusError.value) ? <NAlert type="warning" bordered={false}>{statusError.value}</NAlert> : null}
-      <section class="runtime-metrics" aria-label="主进程状态">
-        <article>
-          <span class="metric-icon"><YtIcon name="terminal" /></span>
-          <div>
-            <span>{"主进程"}</span>
-            <strong class="mono">
-              {status.value?.process?.pid ?? '—'}
-              <small>{"PID"}</small>
-            </strong>
-          </div>
-        </article>
-        <article>
-          <span class="metric-icon"><YtIcon name="trace" /></span>
-          <div>
-            <span>{"运行时长"}</span>
-            <strong class="mono">{duration(status.value?.uptime_secs)}</strong>
-          </div>
-        </article>
-        <article>
-          <span class="metric-icon"><YtIcon name="models" /></span>
-          <div>
-            <span>{"CPU 占用"}</span>
-            <strong class="mono">{percent(status.value?.process?.cpu_percent)}</strong>
-          </div>
-        </article>
-        <article>
-          <span class="metric-icon"><YtIcon name="mcp" /></span>
-          <div>
-            <span>{"内存占用"}</span>
-            <strong class="mono">{bytes(status.value?.process?.memory_bytes)}</strong>
-          </div>
-        </article>
-      </section>
-      <div class="runtime-tabs">
-        <NTabs
-          onUpdateValue={$event => { tab.value = $event }}
-          value={tab.value}
-          type="line"
-          size="small"
-          role="tablist"
-          aria-label="控制台视图"
-        >
-          <NTab name="logs">运行日志</NTab>
-          <NTab name="process">进程与组件</NTab>
-        </NTabs>
-        <span class="capture-state">
-          <i class={classes({ live: tab.value === 'process' || (!paused.value && !date.value) })} />
-          {tab.value === 'process' ? '每 10 秒更新' : date.value ? '历史记录' : paused.value ? '已暂停更新' : '每 2 秒更新'}
-        </span>
-      </div>
       {(tab.value === 'logs') ? <Fragment>
         <form class="yt-toolbar log-filters" onSubmit={$event => { $event.preventDefault(); (reset)($event) }}>
           <NSelect

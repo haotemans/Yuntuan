@@ -1,6 +1,9 @@
 import { computed, effect, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog } from 'nsh/base'
 import PlatformHub, { type Overview } from './PlatformHub'
+import { Memories, Relations, Meme, Trace, Tasks } from './DataPages'
+import { Models, Params, Personality, Platform, Management, Mcp } from './ConfigPages'
+import { Logs, Schedules, Backup, Plugins, PluginSettings } from './OpsPages'
 import Chat from './Chat'
 import Dashboard from './Dashboard'
 import Kb from './Kb'
@@ -37,8 +40,23 @@ function Page(props: { route: Route, url: string, dark: boolean, preset?: string
   if (props.route.view === 'Chat') return <Chat dark={props.dark} preset={props.preset} />
   if (props.route.view === 'PlatformHub') return <PlatformHub initial={props.channels} dark={props.dark} preset={props.preset} />
   if (props.route.view === 'Kb') return <Kb dark={props.dark} preset={props.preset} />
-  const Screen = nativeComponent<{ route: string }>('yuntuan.' + props.route.view, { props: ['route'] })
-  return <Screen route={props.url} style={{ flex: 1, minHeight: 0, minWidth: 0 }} />
+  if (props.route.view === 'Memories') return <Memories view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Relations') return <Relations view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Meme') return <Meme view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Trace') return <Trace view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Tasks') return <Tasks view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Models') return <Models view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Params') return <Params view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Personality') return <Personality view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Platform') return <Platform view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Management') return <Management view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Mcp') return <Mcp view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Logs') return <Logs view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Schedules') return <Schedules view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Backup') return <Backup view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'Plugins') return <Plugins view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  if (props.route.view === 'PluginSettings') return <PluginSettings view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
+  return <Text role="alert">页面不存在</Text>
 }
 
 export default function Workspace(props: { state: AppState, route: Route }) {

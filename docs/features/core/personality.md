@@ -16,6 +16,10 @@
 - 人格由管理者维护；聊天中的任意文本不会直接成为全局人格配置。
 - 版本化与回复风格契约参见[ADR-0002](../../adr/0002-static-personality-prompt.md)和[回复示例工作记录](../../changes/personality-reply-examples.md)。
 
+## 面板交互
+
+人设页由 NSH 发起首次加载和手动刷新，在标题区显示版本数。提示词草稿、保存和历史版本操作由浏览器编辑控件处理。见 [NSH 页面实现](../../../webui-frontend/src/native/ConfigPages.tsx)。
+
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/personality.rs`](../../../crates/core/src/personality.rs)

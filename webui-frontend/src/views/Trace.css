@@ -1,10 +1,4 @@
 @scope ([data-screen="Trace"]) {
-  .decision-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-  .decision-metric { border: 1px solid var(--yt-card-border); border-radius: 10px; background: var(--yt-surface); padding: 10px 14px; text-align: left; color: var(--yt-ink-3); font: inherit; font-size: 12px; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-  .decision-metric strong { color: var(--yt-ink-1); font-size: 20px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .decision-metric[data-alert="true"] strong { color: var(--yt-danger); }
-  .decision-metric:hover, .decision-metric[aria-pressed="true"] { border-color: var(--yt-primary); background: var(--yt-primary-soft); }
-  .decision-metric:focus-visible { outline: 2px solid var(--yt-primary); outline-offset: 2px; }
   .tl-item:focus-visible { outline: none; }
   .tl-item:focus-visible .tl-card { outline: 2px solid var(--yt-primary); outline-offset: 2px; }
   .decision-policy, .queue-head, .queue-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
@@ -20,7 +14,6 @@
   .queue-warning { margin-top: 10px; padding: 8px 12px; background: var(--yt-danger-soft); color: var(--yt-danger); font-size: 12px; border-radius: 8px; }
   .decision-source { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; font-size: 12px; color: var(--yt-ink-3); }
   .decision-source strong { font-size: 15px; color: var(--yt-ink-1); }
-  @media (max-width: 620px) { .decision-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } .decision-metric { padding: 8px; } }
 
   .trace-workspace {
     display: grid;

@@ -1,7 +1,8 @@
+import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import EmptyState from '../components/EmptyState'
 import AgentSchedules from '../components/AgentSchedules'
-import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NPagination, NPopconfirm, NSelect, NSkeleton, NTab, NTabs, NTag, useMessage } from '../controls'
+import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NPagination, NPopconfirm, NSelect, NSkeleton, NTag, useMessage } from '../controls'
 import { computed, onMounted, onUnmounted, reactive, ref, screen, watch } from '../screen'
 import './Schedules.css'
 
@@ -39,7 +40,6 @@ export default screen(function Schedules(props) {
   const formatTime = timestamp => timestamp ? new Date(timestamp * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '—'
   const resultLabel = status => ({ accessible: '执行成功', check_failed: '执行失败', checking: '等待恢复' })[status] || '等待执行'
   let request
-  let timer
   let disposed = false
 
   async function load() {
@@ -103,28 +103,20 @@ export default screen(function Schedules(props) {
     if (!editing.value || !validTime(editing.value.time)) return
     if (await mutate(task, url => api.post(`${url}/time`, { daily_time: editing.value.time }))) editing.value = null
   }
-  onMounted(() => {
-    void load()
-    timer = setInterval(() => {
-      if (!document.hidden && !loading.value && !creating.value && !busy.size) void load()
-    }, 10000)
+  bindPanel(props, () => ({
+    mode: mode.value, loading: loading.value, error: loadError.value,
+  }), {
+    refresh: load,
+    poll: () => {
+      if (!document.hidden && !loading.value && !creating.value && !busy.size) return load()
+    },
+    mode: value => { mode.value = value === 'tool' ? 'tool' : 'agent' },
   })
-  onUnmounted(() => { disposed = true; clearInterval(timer); request?.abort() })
+  onMounted(load)
+  onUnmounted(() => { disposed = true; request?.abort() })
 
   return () => (
-    <main class="yt-page schedules-page">
-      <header class="yt-page-head">
-        <div class="yt-page-head-left">
-          <h1 class="yt-page-title" tabIndex={-1}>{"定时任务"}</h1>
-          <span class="yt-page-sub">{"北京时间"}</span>
-        </div>
-        <NButton size="small" secondary loading={loading.value} onClick={load}>{"刷新"}</NButton>
-      </header>
-      {(loadError.value) ? <NAlert type="error" bordered={false}>{loadError.value}</NAlert> : null}
-      <NTabs onUpdateValue={$event => { mode.value = $event }} value={mode.value} type="line" class="schedule-tabs">
-        <NTab name="agent">{"云团任务"}</NTab>
-        <NTab name="tool">{"固定工具"}</NTab>
-      </NTabs>
+    <div class="yt-page schedules-page">
       {(mode.value === 'agent') ? <AgentSchedules /> : <div class="schedules-grid">
         <NCard title="新建任务" size="small" class="schedule-editor">
           <NForm
@@ -276,6 +268,6 @@ export default screen(function Schedules(props) {
            /> : null}
         </NCard>
       </div>}
-    </main>
+    </div>
   )
 })

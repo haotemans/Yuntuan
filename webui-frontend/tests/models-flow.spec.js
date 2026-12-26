@@ -216,3 +216,73 @@ test('tool protocol readback mismatch stops testing', async ({ page }) => {
   await expect(agent.getByText('保存后回读的模型配置不一致，请重试')).toBeVisible()
   expect(calls).toEqual(['save', 'read'])
 })
+
+test('runtime settings wait for a successful read before saving', async ({ page }) => {
+  let reads = 0, writes = 0
+  await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
+  await page.routeWebSocket('**/ws**', () => {})
+  await page.route('**/api/**', route => {
+    const request = route.request()
+    if (new URL(request.url()).pathname !== '/api/config') return route.fulfill({ json: {} })
+    if (request.method() === 'POST') {
+      writes++
+      return route.fulfill({ json: { requires_restart: ['sandbox'] } })
+    }
+    if (++reads === 1) return route.fulfill({ status: 503, json: { error: '暂时无法读取运行参数' } })
+    return route.fulfill({ json: { config: {} } })
+  })
+  await page.goto('/params')
+  await expect(page.getByRole('heading', { name: '运行参数', level: 1 })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('暂时无法读取运行参数')
+  await page.getByRole('button', { name: '重新加载' }).click()
+  await page.getByRole('button', { name: '保存运行参数' }).click()
+  await expect(page.getByRole('alert')).toContainText('sandbox')
+  expect(reads).toBe(2)
+  expect(writes).toBe(1)
+})
+
+test('MCP service cards retain masked keys across toggles and explicit edits', async ({ page }) => {
+  const writes = []
+  await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
+  await page.routeWebSocket('**/ws**', () => {})
+  await page.route('**/api/**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/mcp/list') {
+      return route.fulfill({ json: { servers: [{
+        name: 'cloud', command: 'node', args: ['adapter.js'], enabled: true, running: true,
+        env_keys: ['KEEP', 'REPLACE', 'DROP'], tools: [{ name: 'ping' }],
+      }] } })
+    }
+    if (path === '/api/mcp/save') writes.push(request.postDataJSON())
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/mcp')
+  await expect(page.getByRole('heading', { name: 'MCP 服务', level: 1 })).toBeVisible()
+  const toggle = page.getByRole('switch', { name: '启用 cloud' })
+  const save = page.getByRole('button', { name: '保存配置', exact: true })
+  await expect(toggle).toBeChecked()
+  await expect(save).toBeDisabled()
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await save.click()
+  await expect(page.getByText('已保存（重启服务后生效）')).toBeVisible()
+  expect(writes[0]).toEqual({
+    servers: [{ name: 'cloud', command: 'node', args: ['adapter.js'], env: {}, enabled: false }],
+    preserve_env_keys: { cloud: ['KEEP', 'REPLACE', 'DROP'] },
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '配置 cloud' }).click()
+  const dialog = page.getByRole('dialog', { name: '配置 cloud' })
+  await expect(dialog.getByPlaceholder('如 filesystem 或 fetch')).toBeDisabled()
+  await dialog.getByPlaceholder('每行一条 KEY=VALUE').fill('KEEP=\nREPLACE=test-only')
+  await dialog.getByRole('button', { name: '确认修改' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('test-only')).toHaveCount(0)
+  await save.click()
+  await expect(save).toBeDisabled()
+  await expect.poll(() => writes.length).toBe(2)
+  expect(writes[1].servers[0].env).toEqual({ REPLACE: 'test-only' })
+  expect(writes[1].preserve_env_keys).toEqual({ cloud: ['KEEP'] })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

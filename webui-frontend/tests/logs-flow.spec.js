@@ -31,6 +31,10 @@ test('runtime console displays errors, filters logs and inspects real component 
   const requests = await setup(page)
   await page.setViewportSize({ width: 1512, height: 980 })
   await page.goto('/logs')
+  const metrics = page.getByRole('region', { name: '主进程状态' })
+  await expect(metrics.getByRole('group', { name: 'CPU 占用' })).toContainText('2.4%')
+  await expect(metrics.getByRole('group', { name: '内存占用' })).toContainText('192.0 MB')
+  await expect(page.getByRole('tab', { name: '运行日志' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('heading', { name: '模型请求失败，服务返回 HTTP 429' })).toBeVisible()
   await expect(page.getByLabel('日志详情')).toContainText('rate limit exceeded')
   await expect(page.getByLabel('日志详情')).toContainText('crates/core/src/llm.rs:754')
@@ -111,4 +115,36 @@ test('initial read failure recovers with history pagination', async ({ page }) =
   await expect(page.locator('.log-row')).toHaveCount(2)
   await expect(page.getByRole('button', { name: '加载更早记录' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '模型请求失败，服务返回 HTTP 429' })).toBeVisible()
+})
+
+test('backup action updates the archive metrics and refresh recovers from a list failure', async ({ page }) => {
+  await setup(page)
+  const archives = []
+  let fail = false
+  await page.route('**/api/config', route => route.fulfill({ json: { config: { backup: { enabled: false } } } }))
+  await page.route('**/api/backup/list', route => fail
+    ? route.fulfill({ status: 503, json: {} })
+    : route.fulfill({ json: { backups: archives } }))
+  await page.route('**/api/backup/run', route => {
+    const archive = { name: 'archive.tar.gz', size_bytes: 2048, created_at: Math.floor(Date.now() / 1000) }
+    archives.push(archive)
+    return route.fulfill({ json: { file: archive.name, size_bytes: archive.size_bytes, pushed: false } })
+  })
+  await page.goto('/backup')
+  const metrics = page.getByRole('region', { name: '备份概况' })
+  await expect(page.getByRole('heading', { name: '数据备份' })).toBeVisible()
+  await expect(page.getByText('暂无历史备份文件')).toBeVisible()
+  await page.getByRole('button', { name: '立即备份' }).click()
+  await expect(metrics.getByRole('group', { name: '本地归档数量' })).toContainText('1')
+  await expect(metrics.getByRole('group', { name: '归档总体积' })).toContainText('2.0 KB')
+  await expect(page.getByText('archive.tar.gz', { exact: true })).toBeVisible()
+  fail = true
+  const refresh = page.getByRole('button', { name: '刷新', exact: true })
+  await refresh.click()
+  await expect(page.getByRole('alert')).toContainText('归档列表读取失败')
+  await expect(page.getByText('archive.tar.gz', { exact: true })).toBeVisible()
+  fail = false
+  await refresh.click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(archives).toHaveLength(1)
 })

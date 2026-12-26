@@ -1,5 +1,6 @@
 import { cleanup, computed, host, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Button } from 'nsh/base'
+import { fmtAgo } from './elapsed'
 import { palette, type PaletteTokens } from './palette'
 
 type Theme = { colors: PaletteTokens }
@@ -13,7 +14,8 @@ type Metrics = {
 }
 type Feed = {
   session: number, sequence: number, changed?: boolean, hours?: Hour[]
-  rows: { id: string, kind: string, label: string, text: string, ago: string }[]
+  now: number, prepend: boolean
+  rows: { kind: string, label: string, text: string, ts?: number }[]
 }
 type Cell = {
   weekday: number, hour: number, date: string, tokens: number, calls: number, input_tokens: number
@@ -191,6 +193,7 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
     { label: '运行中任务', color: colors().secondary, value: data()?.active_tasks, points: samples()[3] },
   ])
   const rows = signal<Feed['rows']>([])
+  const clock = signal(0)
   const hours = signal<Hour[]>([])
   const firstMetrics = signal(true), firstEvents = signal(true)
   const metricsError = signal(''), eventsError = signal('')
@@ -248,7 +251,9 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
     if (feed.changed) queueRefresh()
     if (feed.sequence <= sequence) return
     sequence = feed.sequence
-    rows.set(feed.rows)
+    clock.set(feed.now)
+    if (!feed.prepend) rows.set(feed.rows)
+    else if (feed.rows.length) rows.set(feed.rows.concat(rows().slice(0, 8 - feed.rows.length)))
     if (!authoritative && feed.hours) hours.set(feed.hours)
   }
 
@@ -465,16 +470,16 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
               <If when={firstEvents() && !rows().length}>
                 <View style={{ height: 180, backgroundColor: colors().surfaceSoft, borderRadius: 8 }} />
               </If>
-              <Each of={rows()} key={item => item.id}>
+              {/* The eight fixed preview slots have no row-local state. */}
+              <Each of={rows()} key="index">
                 {item => (
                   <View role="group" accessibilityLabel={'事件 · ' + item().label}
                     style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 4 }}>
                     <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: dot(item().kind) }} />
                     <Text style={{ color: colors().text, fontSize: 13 }}>{item().label}</Text>
-                    <View role="group" accessibilityLabel="事件摘要" style={{ flex: 1, minWidth: 0 }}>
-                      <Text accessibilityHint={item().text} style={{ color: colors().secondary, fontSize: 13, numberOfLines: 1 }}>{item().text}</Text>
-                    </View>
-                    <Text style={{ color: colors().muted, fontSize: 12 }}>{item().ago}</Text>
+                    <Text role="group" accessibilityLabel="事件摘要" accessibilityHint={item().text}
+                      style={{ flex: 1, minWidth: 0, color: colors().secondary, fontSize: 13, numberOfLines: 1 }}>{item().text}</Text>
+                    <Text style={{ color: colors().muted, fontSize: 12 }}>{fmtAgo(item().ts, clock())}</Text>
                   </View>
                 )}
               </Each>

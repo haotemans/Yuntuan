@@ -138,7 +138,7 @@ test('memories overview shows separate platform cards and enters scoped view', a
   expect(state.requests.some(r => r.path === '/api/memories/people')).toBe(false)
   await page.getByRole('button', { name: '进入 QQ 官方机器人记忆库' }).click()
   await expect(page).toHaveURL('/memories/qq_official')
-  await expect(page.locator('.yt-page-title')).toContainText('QQ 官方机器人')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('记忆库 · QQ 官方机器人')
   await expect.poll(() => state.requests.some(r => r.path === '/api/memories/people' && r.platform === 'qq_official')).toBe(true)
   await page.getByRole('button', { name: '返回平台列表' }).click()
   await expect(page).toHaveURL('/memories')

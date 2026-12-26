@@ -1,3 +1,4 @@
+import { bindPanel } from '../panel-host'
 import { useRoute, useRouter } from '../router'
 import { api } from '../api'
 import { pluginDuration, pluginStatus } from '../plugin-ui'
@@ -8,7 +9,7 @@ import RuntimeExtensions from '../components/RuntimeExtensions'
 import PluginHistory from '../components/PluginHistory'
 import PluginPreflight from '../components/PluginPreflight'
 import { Fragment } from 'preact'
-import { NAlert, NButton, NCheckbox, NCollapse, NCollapseItem, NForm, NFormItem, NInput, NInputNumber, NModal, NSelect, NSkeleton, NSwitch, NTabPane, NTabs, NTag, useMessage } from '../controls'
+import { NAlert, NButton, NCheckbox, NCollapse, NCollapseItem, NForm, NFormItem, NInput, NInputNumber, NModal, NSelect, NSkeleton, NSwitch, useMessage } from '../controls'
 import { computed, onMounted, onUnmounted, ref, screen, watch } from '../screen'
 import './PluginSettings.css'
 
@@ -78,7 +79,6 @@ export default screen(function PluginSettings(props) {
   })
   const detail = computed(() => plugins.value.find(p => p.name === route.params.name))
   const detailStatus = computed(() => pluginStatus(detail.value || {}, busy.value))
-  const stateTag = computed(() => ({ success:'success', error:'error', warning:'warning', working:'info' })[detailStatus.value.tone] || 'default')
   const watchLabels = { pending:'待首次检查', checking:'检查中', accessible:'链接可访问', check_failed:'检查失败（需核实）' }
   const watchStatus = status => watchLabels[status] || '状态未知'
   const fmtTime = stamp => stamp ? new Date(stamp * 1000).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false}) : '尚未安排'
@@ -211,7 +211,6 @@ export default screen(function PluginSettings(props) {
     baseline.value=signature()
   }
   let disposed=false
-  let timer
   let fetching=false
   let loadRevision = 0
   async function load(force = false) {
@@ -277,46 +276,44 @@ export default screen(function PluginSettings(props) {
     } catch(e) {actionError.value=e.response?.data?.error || '更改启停状态失败'}
     finally {busy.value=false}
   }
-  async function poll() {
-    if (!disposed && !document.hidden && !busy.value && !capabilityBusy.value) await load()
-    if (!disposed) timer=setTimeout(poll,2500)
-  }
-  onMounted(() => {void poll()})
-  onUnmounted(() => {disposed=true;clearTimeout(timer)})
+  // Send only public presentation fields. Configuration, secrets and unsaved
+  // authorization data remain in this browser control across tab changes.
+  bindPanel(props, () => {
+    const plugin = detail.value
+    return {
+      name: plugin?.name || '', title: plugin?.display_name || plugin?.name || '',
+      purpose: plugin?.presentation?.purpose || plugin?.description || '',
+      enabled: !!plugin?.enabled, tab: activeTab.value,
+      disabled: !plugin || busy.value || authBusy.value || formDirty.value || !!plugin.updating || !!plugin.pending_restart,
+      notice: plugin ? detailStatus.value.label : '', tone: detailStatus.value.tone,
+    }
+  }, {
+    poll: () => { if (!document.hidden && !busy.value && !capabilityBusy.value) return load() },
+    tab: value => {
+      if (value !== activeTab.value && (['overview', 'config', 'skills', 'runtime'].includes(value)
+        || (value === 'links' && route.params.name === 'quark-drive'))) activeTab.value = value
+    },
+    toggle: name => {
+      if (name && name === detail.value?.name) return toggle(!detail.value.enabled)
+    },
+  })
+  onMounted(load)
+  onUnmounted(() => { disposed = true })
 
   return () => (
     <div class="yt-page plugin-settings">
-      <div class="topbar">
-        <NButton text onClick={$event => { router.push('/plugins') }} aria-label="返回插件列表">{"〈 返回插件"}</NButton>
-      </div>
       {(loadError.value) ? <NAlert type="error" bordered={false}>
         {loadError.value}
         {" "}
         <NButton text onClick={load}>{"重试"}</NButton>
       </NAlert> : null}
       {(loading.value) ? <NSkeleton height="360px" /> : (detail.value) ? <Fragment>
-        <header class="yt-page-head plugin-heading">
-          <div>
-            <h1 class="yt-page-title" tabIndex={-1}>{detail.value.display_name || detail.value.name}</h1>
-            <p>{detail.value.presentation?.purpose || detail.value.description}</p>
-          </div>
-          <div class="heading-right">
-            <NTag size="small" type={stateTag.value} bordered={false}>{detailStatus.value.label}</NTag>
-            <NSwitch
-              value={detail.value.enabled}
-              loading={busy.value || detail.value.updating}
-              disabled={busy.value || authBusy.value || formDirty.value || detail.value.updating || detail.value.pending_restart}
-              aria-label="启用插件"
-              onUpdateValue={toggle}
-             />
-          </div>
-        </header>
         {(detail.value.error) ? <NAlert type="warning" bordered={false}>{detail.value.error}</NAlert> : null}
         {(detail.value.pending_reload && !detail.value.error) ? <NAlert type="warning" bordered={false}>{"配置尚未应用，请检查连接配置后重试。"}</NAlert> : null}
         {(detail.value.pending_restart) ? <NAlert type="error" bordered={false}>{"插件无法安全停止，需要重启云团服务。"}</NAlert> : null}
         {(actionError.value) ? <NAlert type="error" bordered={false} closable onClose={$event => { actionError.value = '' }}>{actionError.value}</NAlert> : null}
-        <NTabs onUpdateValue={$event => { activeTab.value = $event }} value={activeTab.value} type="line" animated>
-          <NTabPane name="overview" tab="概览">
+        <Fragment key={activeTab.value}>
+          {activeTab.value === 'overview' ? <div role="tabpanel" aria-label="概览">
             <div class="section-grid">
               <section class="panel">
                 <h2>{"命令入口"}</h2>
@@ -341,8 +338,8 @@ export default screen(function PluginSettings(props) {
                 </div>
               </section>
             </div>
-          </NTabPane>
-          <NTabPane name="config" tab="连接配置">
+          </div> : null}
+          {activeTab.value === 'config' ? <div role="tabpanel" aria-label="连接配置">
             {(detail.value.name === 'self-manager') ? <RuntimeExtensions disabled={!detail.value.loaded || busy.value || detail.value.updating || detail.value.pending_restart} /> : null}
             {(detail.value.name === 'douyin') ? <DouyinAuth
               disabled={formDirty.value || busy.value || detail.value.updating || detail.value.pending_restart}
@@ -453,8 +450,8 @@ export default screen(function PluginSettings(props) {
                 >{"保存并应用"}</NButton>
               </div>
             </section>
-          </NTabPane>
-          <NTabPane name="skills" tab="Skills / Tools">
+          </div> : null}
+          {activeTab.value === 'skills' ? <div role="tabpanel" aria-label="Skills / Tools">
             <PluginPreflight key={detail.value.name} plugin={detail.value} capabilities={capabilities.value} />
             <section class="panel">
               <h2>{"已注册能力"}</h2>
@@ -521,8 +518,8 @@ export default screen(function PluginSettings(props) {
               </div>))}
               {(!detail.value.skills?.length && !detail.value.tools?.length) ? <p>{"启用插件并完成配置后，将在这里看到工具和 Skill。"}</p> : null}
             </section>
-          </NTabPane>
-          {(detail.value.name === 'quark-drive') ? <NTabPane name="links" tab="分享守护">
+          </div> : null}
+          {activeTab.value === 'links' ? <div role="tabpanel" aria-label="分享守护">
             <section class="panel">
               <h2>{"分享链接每日检查"}</h2>
               <p>
@@ -579,8 +576,8 @@ export default screen(function PluginSettings(props) {
               </div>))}
               <p class="watch-caution">{"需要官方 CLI 已登录；定时检查复用云团已有 Tool 权限和插件调用统计。检查失败只记录异常，不会自动重新分享。"}</p>
             </section>
-          </NTabPane> : null}
-          <NTabPane name="runtime" tab="运行记录">
+          </div> : null}
+          {activeTab.value === 'runtime' ? <div role="tabpanel" aria-label="运行记录">
             <section class="panel">
               <h2>{"调用状态"}</h2>
               <p>{"本次服务启动后的调用统计。"}</p>
@@ -605,8 +602,8 @@ export default screen(function PluginSettings(props) {
               {(detail.value.invocations?.last_error) ? <NAlert type="warning" bordered={false}>{detail.value.invocations.last_error}</NAlert> : null}
             </section>
             <PluginHistory key={detail.value.name} name={detail.value.name} />
-          </NTabPane>
-        </NTabs>
+          </div> : null}
+        </Fragment>
         <NModal
           show={!!scopeEditor.value}
           preset="card"

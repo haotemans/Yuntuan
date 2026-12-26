@@ -15,43 +15,57 @@ import './styles.css'
 const pages = import.meta.glob('./views/*.{jsx,tsx}')
 const ui = useUiStore()
 
-// NSH owns the screen lifetime. A slow import must never resurrect a page
-// after its view was removed, or attach an old page's WebSocket subscribers.
-function browserScreen(name, load) {
+// Page navigation, scrolling, controls and commands live in NSH. Each
+// browser editor measures its document flow inside the NSH scroll container.
+function panelEditor(ctx, name, load) {
   const element = document.createElement('div')
   const content = document.createElement('div')
   content.dataset.screen = name
-  content.id = 'main-content'
-  content.tabIndex = -1
+  content.className = 'yt-content'
   element.append(content)
-  const compact = matchMedia('(max-width: 899px)')
-  const resize = () => {
-    content.className = 'yt-content' + (compact.matches ? ' is-compact' : '')
-  }
-  resize()
-  compact.addEventListener('change', resize)
+  const observer = new ResizeObserver(([entry]) => {
+    if (alive) ctx.setSize(0, Math.ceil(entry.contentRect.height))
+  })
+  observer.observe(content)
   let alive = true
-  let Page, route
+  let Editor, route, dispatch
+  function mounted(handler) {
+    dispatch = handler
+    ctx.emit('mounted', { ready: true })
+    return () => {
+      if (dispatch !== handler) return
+      dispatch = undefined
+      if (alive) ctx.emit('mounted', { ready: false })
+    }
+  }
+  function snapshot(data) {
+    if (alive) ctx.emit('snapshot', data)
+  }
   function draw() {
-    if (!alive || !Page || !route || !isLoggedIn()) return
+    if (!alive || !Editor || !route || !isLoggedIn()) return
     const screen = resolveRoute(route)
-    if (screen?.view === name) render(<Page section={screen.menu} />, content)
+    if (screen?.view === name) {
+      render(<Editor section={screen.menu} onPanelMount={mounted} onPanelState={snapshot} />, content)
+    }
   }
   load().then(module => {
-    Page = module.default
+    Editor = module.default
     draw()
   }).catch(error => {
     if (!alive) return
-    console.error('无法加载面板页面', error)
+    console.error('无法加载面板控件', error)
     content.setAttribute('role', 'alert')
     content.textContent = '页面加载失败，请刷新重试。'
   })
   return {
     element,
     setProp(key, value) { if (key === 'route') { route = value; draw() } },
+    command(action, value) {
+      if (alive && isLoggedIn() && resolveRoute(currentRoute.value.url)?.view === name) dispatch?.(action, value)
+    },
     destroy() {
       alive = false
-      compact.removeEventListener('change', resize)
+      observer.disconnect()
       render(null, content)
     },
   }
@@ -174,7 +188,7 @@ export function createHost(player) {
   registerDashboard(player)
   for (const [path, load] of Object.entries(pages)) {
     const name = path.split('/').pop().split('.')[0]
-    player.registerComponent('yuntuan.' + name, () => browserScreen(name, load))
+    player.registerComponent('yuntuan.' + name + 'Editor', ctx => panelEditor(ctx, name, load))
   }
   const skip = document.createElement('a')
   skip.href = '#main-content'

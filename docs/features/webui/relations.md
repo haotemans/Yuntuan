@@ -28,6 +28,10 @@
 - 上游写入逻辑在[记忆与归纳](../core/memory.md)中维护，避免同一归纳算法在两个文档复制描述。
 - 图谱交互变更见[关系图谱工作记录](../../changes/relations-rendering.md)。
 
+## 面板交互
+
+NSH 控制渠道导航、当前平台、统计和视图重置。人物检索保留在标题下方的图谱控件里，人员名单与图谱数据留在浏览器，切换平台后按新渠道加载。见 [NSH 页面实现](../../../webui-frontend/src/native/DataPages.tsx)。
+
 ## 对应实现（本页负责的主源码）
 
 - [`crates/webui/src/relations.rs`](../../../crates/webui/src/relations.rs)

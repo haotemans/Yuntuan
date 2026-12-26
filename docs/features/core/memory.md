@@ -70,6 +70,10 @@ V11将原始消息、带出处事实、会话日记、画像当前投影和版�
 - 归纳结果影响后续快照，不 retroactively 修改当前回答；摘要不等于长期人格事实。
 - 术语与语义约束参见[Bot 上下文](../../reference/bot-context.md)和[CONTEXT](../../../CONTEXT.md)。
 
+## 面板交互
+
+渠道详情由 NSH 管理渠道标题、统计、刷新和记忆库与关系图谱之间的切换。切换平台会重建该渠道的数据控件，隔离检索条件、人物抽屉和未结束的请求。见 [NSH 页面实现](../../../webui-frontend/src/native/DataPages.tsx)。
+
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/consolidation.rs`](../../../crates/core/src/consolidation.rs)

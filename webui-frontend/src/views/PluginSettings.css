@@ -1,10 +1,6 @@
 @scope ([data-screen="PluginSettings"]) {
   .connection-result {white-space:pre-wrap;overflow-wrap:anywhere}
   .plugin-settings {max-width:1180px;margin:0 auto;padding-bottom:58px}
-  .topbar {display:flex;align-items:center}
-  .plugin-heading h1 {margin:0 0 6px}
-  .plugin-heading p {color:var(--yt-ink-3);font-size:13px;margin:0}
-  .heading-right {display:flex;align-items:center;gap:14px}
   .section-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
   .panel {background:var(--yt-surface);border:1px solid var(--yt-card-border);border-radius:12px;box-shadow:var(--yt-card-shadow);padding:18px;min-width:0;margin:12px 0}
   .panel h2 {font-size:16px;color:var(--yt-ink-1);margin:0 0 12px}
@@ -43,6 +39,6 @@
   .watch-actions {display:flex;align-items:center;gap:10px;flex-shrink:0}
   .watch-empty {padding:22px 0}
   @media(max-width:760px) { .watch-form {grid-template-columns:1fr} .watch-item {flex-direction:column} .watch-actions {flex-wrap:wrap} }
-  @media(max-width:760px) {.plugin-heading{align-items:start;flex-direction:column}.section-grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.panel{padding:18px}}
+  @media(max-width:760px) {.section-grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.panel{padding:18px}}
   @media(max-width:480px) {.capability{align-items:flex-start;flex-direction:column;gap:12px}}
 }
