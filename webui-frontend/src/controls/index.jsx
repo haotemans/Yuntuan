@@ -1,10 +1,10 @@
-import { useState } from 'preact/hooks'
+import { ref, screen } from '../screen'
 import { classes, styleOf, tone } from './shared'
 import './controls.css'
 
 export { NButton, NForm, NFormItem, NInput, NInputNumber, NTimePicker, NSwitch, NCheckbox, NRadioGroup, NRadioButton } from './fields'
 export { NSelect } from './select'
-export { NPopover, NPopconfirm } from './floating'
+export { NPopconfirm } from './floating'
 export { NImage, NModal, NDrawer, NDrawerContent } from './dialogs'
 export { NTimeline, NTimelineItem, NPagination, NDataTable, NCollapse, NCollapseItem, NCollapseTransition, NTabs, NTab, NTabPane } from './collections'
 
@@ -58,18 +58,20 @@ export function NTag(props) {
   )
 }
 
-export function NAlert(props) {
-  const { type, bordered, role, children, closable, onClose } = props
-  const [closed, setClosed] = useState(false)
-  if (closed) return null
-  return (
-    <div class={classes('n-alert', props, tone(type))} role={role ?? (type === 'warning' || type === 'error' ? 'alert' : undefined)} aria-live={props['aria-live']}
-      style={{ border: bordered === false ? 'none' : undefined, ...styleOf(props.style) }}>
-      {children}
-      {closable && <button type="button" class="n-close" aria-label="关闭" onClick={() => onClose ? onClose() : setClosed(true)}>×</button>}
-    </div>
-  )
-}
+export const NAlert = screen(function NAlert(props) {
+  const closed = ref(false)
+  return () => {
+    const { type, bordered, role, children, closable, onClose } = props
+    if (closed.value) return null
+    return (
+      <div class={classes('n-alert', props, tone(type))} role={role ?? (type === 'warning' || type === 'error' ? 'alert' : undefined)} aria-live={props['aria-live']}
+        style={{ border: bordered === false ? 'none' : undefined, ...styleOf(props.style) }}>
+        {children}
+        {closable && <button type="button" class="n-close" aria-label="关闭" onClick={() => { if (onClose) onClose(); else closed.value = true }}>×</button>}
+      </div>
+    )
+  }
+})
 
 export function NSpin(props) {
   const { show = true, children } = props

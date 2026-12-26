@@ -1,272 +1,58 @@
-.yt-nav-host {
-  color: var(--yt-ink-1);
-  font: 14px/1.55 var(--yt-font);
-  pointer-events: auto;
+[aria-label="主导航"] a:focus-visible,
+[aria-label="工作区顶栏"] :is(button,[role="button"]):focus-visible,
+.yt-nav-popover button:focus-visible {
+  outline: 2px solid var(--yt-primary);
+  outline-offset: 2px;
 }
-
-.yt-rail {
-  display: flex;
-  height: 100%;
-  background: var(--yt-sidebar-bg);
-  border-right: 1px solid var(--yt-card-border);
-}
-
-.yt-rail.is-dual {
-  flex-direction: row;
-}
-
-.yt-rail.is-drawer {
-  flex-direction: column;
-  background: var(--yt-surface);
-  border: 0;
-}
-
-/* 左侧 5 域窄图标轨 */
-.yt-icon-rail {
-  width: 64px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 12px 6px 14px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  background: var(--yt-sidebar-bg);
-  border-right: 1px solid var(--yt-card-border);
-}
-
-.yt-rail.is-collapsed .yt-icon-rail {
-  border-right: 0;
-}
-
-.yt-icon-rail-top {
-  margin-bottom: 14px;
-}
-
-.yt-icon-rail-list {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-
-.yt-domain-btn {
-  position: relative;
-  width: 52px;
-  min-height: 48px;
-  padding: 6px 4px;
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  color: var(--yt-ink-2);
-  text-decoration: none;
-  transition: background 0.14s ease, color 0.14s ease;
-}
-
-.yt-domain-btn:hover {
-  background: var(--yt-hover-bg);
-  color: var(--yt-ink-1);
-}
-
-.yt-domain-btn.is-active {
-  background: var(--yt-active-bg);
-  color: var(--yt-primary);
-  font-weight: 600;
-}
-
-.yt-domain-btn.is-active::before {
+[aria-label="主导航"] a { text-decoration: none; }
+[aria-label="主导航"] a[aria-current]:not([aria-current="false"])::before {
   content: '';
   position: absolute;
-  left: -6px;
-  top: 10px;
-  bottom: 10px;
+  left: 0;
+  top: 25%;
+  bottom: 25%;
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--yt-tri-gradient);
 }
-
-.yt-domain-label {
-  font-size: 11px;
-  line-height: 14px;
-  white-space: nowrap;
-}
-
-/* 可折叠情境次级侧栏 */
-.yt-sub-rail {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--yt-surface);
-}
-
-.yt-sub-rail-head {
-  height: 56px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--yt-card-border);
-}
-
-.yt-sub-rail-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--yt-ink-1);
-  letter-spacing: -0.01em;
-}
-
-.yt-rail-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 10px 8px 18px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--yt-ink-3) transparent;
-}
-
-.yt-rail-group + .yt-rail-group {
-  margin-top: 14px;
-}
-
-.yt-rail-group-title {
-  margin: 0;
-  padding: 6px 10px 5px;
-  text-align: left;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--yt-ink-3);
-}
-
-.yt-rail-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.yt-rail-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 36px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  color: var(--yt-ink-2);
-  text-decoration: none;
-  font-size: 13px;
-  line-height: 20px;
-  transition: background 0.14s ease, color 0.14s ease;
-}
-
-.yt-rail-item:hover,
-.yt-header button:hover,
-.yt-logout:hover {
-  background: var(--yt-hover-bg);
-  color: var(--yt-ink-1);
-}
-
-.yt-rail-item:focus-visible,
-.yt-domain-btn:focus-visible,
-.yt-nav-host button:focus-visible {
-  outline: 2px solid var(--yt-primary);
-  outline-offset: 2px;
-}
-
-.yt-rail-item[aria-current="page"] {
-  background: var(--yt-active-bg);
-  color: var(--yt-primary);
-  font-weight: 600;
-}
-
-.yt-rail-item[aria-current="page"]::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: 0;
-  inset-block: 9px;
-  border-inline-start: 2.5px solid var(--yt-primary);
-}
-
-.yt-rail-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.yt-rail-item svg {
-  flex: none;
-}
-
-/* 顶栏与面包屑 */
-.yt-location {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.yt-location-domain {
-  color: var(--yt-ink-3);
-}
-
-.yt-location-sep {
-  color: var(--yt-card-border-hover);
-}
-
-.yt-location-page {
-  color: var(--yt-ink-1);
-  font-weight: 600;
-}
-
-.yt-header :is(.yt-icon-btn, .yt-theme-btn),
-.yt-logout {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px;
-  color: var(--yt-ink-2);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-}
-
-.yt-header svg {
+[aria-label="功能域"] a[aria-current]:not([aria-current="false"])::before { left: -6px; }
+.yt-nav-icon { pointer-events: none; }
+.yt-nav-icon svg, .yt-cmdk-panel svg {
+  display: block;
+  width: 100%;
+  height: 100%;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-
-/* Ctrl+K 命令面板 */
-.yt-cmdk-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--yt-card-border);
-  background: var(--yt-soft-bg);
-  color: var(--yt-ink-2);
-  font-size: 12.5px;
-  cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease;
+.yt-cmdk-panel svg { width: 16px; height: 16px; flex: none; }
+.yt-brand-logo { width: 28px; height: 28px; border-radius: 8px; display: block; object-fit: cover; }
+.yt-nav-icon .yt-preset-dot { display: block; }
+.yt-nav-hint, .yt-nav-popover {
+  position: fixed;
+  z-index: 1200;
+  font: 13px/1.55 var(--yt-font);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, .13);
 }
-
-.yt-cmdk-trigger:hover {
-  border-color: var(--yt-primary);
+.yt-nav-hint {
+  pointer-events: none;
+  color: var(--yt-surface);
+  background: var(--yt-ink-1);
+  padding: 6px 10px;
+}
+.yt-nav-popover {
+  max-height: calc(100dvh - 12px);
+  overflow-y: auto;
   color: var(--yt-ink-1);
+  background: var(--yt-surface);
+  padding: 6px;
+  border: 1px solid var(--yt-card-border);
 }
-
+.yt-logout { color: var(--yt-danger); padding: 8px 14px; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.yt-logout:hover { background: var(--yt-hover-bg); }
 .yt-cmdk-kbd {
   font-family: var(--yt-font);
   font-size: 11px;
@@ -478,45 +264,19 @@
   text-overflow: ellipsis;
 }
 
-.yt-header { container-type: inline-size; }
-.yt-header-left, .yt-location, .yt-mood-pill { min-width: 0; }
-.yt-location, .yt-cmdk-trigger, .yt-status-pill, .yt-preset-current { white-space: nowrap; }
-.yt-location-page, .yt-mood-val { overflow: hidden; text-overflow: ellipsis; }
-.yt-mood-val { max-width: 8em; white-space: nowrap; }
-.yt-header .yt-preset-trigger { gap: 7px; border: 1px solid var(--yt-card-border); }
-.yt-preset-current { font-size: 12px; }
 .yt-cmdk-panel button:focus-visible, .yt-preset-option:focus-visible {
   outline: 2px solid var(--yt-primary);
   outline-offset: -2px;
 }
 .yt-cmdk-panel .yt-cmdk-kbd { cursor: pointer; padding: 5px 8px; }
-@container (max-width: 960px) {
-  .yt-preset-current { display: none; }
-}
-@container (max-width: 780px) {
-  .yt-header-right .yt-mood-pill, .yt-header-right .yt-cmdk-kbd { display: none; }
-  .yt-header-right, .yt-header-left { gap: 6px; }
-  .yt-location:has(.yt-location-domain ~ .yt-location-domain) > :nth-child(-n+2) { display: none; }
-}
-@container (max-width: 560px) {
-  .yt-header-right .yt-status-pill { display: none; }
-}
-@container (max-width: 315px) {
-  .yt-header .yt-brand-name { display: none; }
-  .yt-header-left, .yt-header-right { gap: 2px; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .yt-rail-item,
-  .yt-domain-btn,
-  .yt-cmdk-trigger,
-  .yt-preset-option {
-    transition: none;
-  }
+  .yt-preset-option { transition: none; }
 }
-
+@media (forced-colors: active) {
+  [aria-label="主导航"] a[aria-current]:not([aria-current="false"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 @media (pointer: coarse) {
-  .yt-header :is(.yt-icon-btn, .yt-theme-btn, .yt-cmdk-trigger) {
+  [aria-label="工作区顶栏"] :is(button,[role="button"]), [aria-label="主导航"] a {
     min-height: 44px;
     min-width: 44px;
   }

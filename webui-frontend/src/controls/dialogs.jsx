@@ -1,35 +1,33 @@
-import { createContext } from 'preact'
-import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { createContext, useContext, onMounted, onUnmounted, ref, screen } from '../screen'
 import { classes, styleOf } from './shared'
 
 const CloseDialog = createContext(null)
 
-function Dialog({ show, className, style, title, onUpdateShow, closeOnEsc = true, maskClosable = true, children }) {
-  const dialog = useRef(null)
-  const close = () => onUpdateShow(false)
-  useLayoutEffect(() => {
-    if (!show) return
-    const element = dialog.current
-    element.showModal()
-    return () => element.close()
-  }, [show])
-  if (!show) return null
-  const onCancel = event => {
+// Browser forms and media need the native modal top layer and focus trap.
+const ModalSurface = screen(function ModalSurface(props) {
+  let element
+  const close = () => props.onUpdateShow(false)
+  onMounted(() => element.showModal())
+  onUnmounted(() => element.close())
+  function cancel(event) {
     event.preventDefault()
-    if (closeOnEsc) close()
+    if (props.closeOnEsc !== false) close()
   }
-  const outside = event => {
-    if (event.target !== dialog.current || !maskClosable) return
-    const rect = dialog.current.getBoundingClientRect()
+  function outside(event) {
+    if (event.target !== element || props.maskClosable === false) return
+    const rect = element.getBoundingClientRect()
     if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close()
   }
-  // A native modal is already in the browser's top layer. Keep it inside the
-  // owning screen so scoped styles and variables still apply to its contents.
-  return (
-    <dialog ref={dialog} aria-label={title} class={className} style={style} onCancel={onCancel} onClick={outside}>
-      <CloseDialog.Provider value={close}>{children}</CloseDialog.Provider>
+  return () => (
+    <dialog ref={node => { element = node }} aria-label={props.title} class={props.className}
+      style={props.style} onCancel={cancel} onClick={outside}>
+      <CloseDialog.Provider value={close}>{props.children}</CloseDialog.Provider>
     </dialog>
   )
+})
+
+function Dialog(props) {
+  return props.show ? <ModalSurface {...props} /> : null
 }
 
 function CloseButton() {
@@ -70,17 +68,18 @@ export function NDrawerContent(props) {
   )
 }
 
-export function NImage({ src, alt, imgProps, onError }) {
-  const [preview, setPreview] = useState(false)
-  return (
+export const NImage = screen(function NImage(props) {
+  const preview = ref(false)
+  const setPreview = open => { preview.value = open }
+  return () => (
     <>
       <button type="button" class="n-image" onClick={() => setPreview(true)}>
-        <img src={src} alt={alt} {...imgProps} onError={onError} />
+        <img src={props.src} alt={props.alt} {...props.imgProps} onError={props.onError} />
       </button>
-      <Dialog show={preview} title={alt} onUpdateShow={setPreview} className="n-preview">
+      <Dialog show={preview.value} title={props.alt} onUpdateShow={setPreview} className="n-preview">
         <CloseButton />
-        <img src={src} alt={alt} />
+        <img src={props.src} alt={props.alt} />
       </Dialog>
     </>
   )
-}
+})

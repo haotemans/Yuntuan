@@ -1,7 +1,6 @@
 import { api } from '../api'
-import { Fragment } from 'preact'
+import { Fragment, onBeforeUnmount, onMounted, ref, screen, watch } from '../screen'
 import { NButton, NImage } from '../controls'
-import { onBeforeUnmount, onMounted, ref, screen, watch } from '../screen'
 import './MemeImage.css'
 
 export default screen(function MemeImage(props) {

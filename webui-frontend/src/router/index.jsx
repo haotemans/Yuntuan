@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals'
+import { signal } from '@preact/signals-core'
 import { resolveRoute, routes } from '../native/routes'
 
 function readLocation() {
@@ -23,7 +23,7 @@ function readLocation() {
 export const currentRoute = signal(readLocation())
 window.addEventListener('popstate', () => { currentRoute.value = readLocation() })
 
-function href(to) {
+export function href(to) {
   if (typeof to === 'string') return to
   const route = to.name && routes.find(item => item.name === to.name)
   const path = route ? route.path.replace(/:(\w+)/g, (_, key) => encodeURIComponent(to.params[key])) : to.path || location.pathname
@@ -47,12 +47,4 @@ export function useRoute() {
     get params() { return currentRoute.value.params },
     get query() { return currentRoute.value.query },
   }
-}
-
-export function RouterLink({ to, ...props }) {
-  return <a {...props} href={href(to)} onClick={event => {
-    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    navigate(to)
-  }} />
 }

@@ -36,7 +36,7 @@ test('daily Agent plan has bounded tools, queued state, dated failures and task 
   await page.getByLabel('任务要求',{exact:true}).fill('用 Python 计算 1 到 100 的和并核对结果')
   await expect(page.getByRole('button',{name:'创建云团任务'})).toBeDisabled()
   await page.getByLabel('允许使用的工具').click()
-  await page.getByText('Bash 沙箱',{exact:true}).last().click()
+  await page.getByRole('option', { name: 'Bash 沙箱', exact: true }).click()
   await page.getByLabel('云团每日执行时间').fill('09:15')
   await page.getByRole('button',{name:'创建云团任务'}).click()
   expect(writes[0]).toMatchObject({title:'每日计算',daily_time:'09:15',allowed_tools:['sandbox_exec'],max_calls:10,timeout_secs:900})

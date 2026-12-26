@@ -1,10 +1,13 @@
-import { effect } from '@preact/signals'
+import { effect, signal } from '@preact/signals-core'
 import { isLoggedIn } from '../api'
 import { createChatSession } from './chat-session'
+import { mountStream } from './chat-stream'
+import './chat-controls.css'
 
-let active
+const current = signal(null)
 
 export function chatCall(name, args) {
+  const active = current.value
   if (!active || !isLoggedIn()) return
   if (name === 'chat.create') return active.createSession()
   if (name === 'chat.panel') {
@@ -16,75 +19,193 @@ export function chatCall(name, args) {
     if (active.sessions.value.some(row => row.chat_id === args.id)) active.selectSession(args.id)
     return
   }
+  // Commands from an old editor cannot send a draft or apply a selection
+  // to a newly selected session.
+  if (args.id !== active.activeId.value) return
+  if (name === 'chat.send') return active.send()
+  if (name === 'chat.refresh') return active.loadRuntime(args.id)
+  if (name === 'chat.model') {
+    if ('open' in args) active.modelMenuOpen.value = !!args.open
+    if (!active.runtime.value || active.modelSaving.value) return
+    if ('model' in args && (args.model == null || active.modelOptions.value.some(m => m.value === args.model))) {
+      active.draftModel.value = args.model
+    }
+    if ('window' in args && typeof args.window === 'string') {
+      const text = args.window.trim()
+      active.draftWindow.value = !text ? null : /^\d+$/.test(text) ? Number(text) : text
+    }
+    if (args.apply) return active.applyModel()
+    return
+  }
   throw Error('不支持的聊天操作')
 }
 
+function observe(ctx, snapshot) {
+  let previous
+  return effect(() => {
+    const state = snapshot()
+    const key = JSON.stringify(state)
+    if (key !== previous) {
+      previous = key
+      ctx.emit('state', state)
+    }
+  })
+}
+
+function details(s) {
+  const call = s.latestCall.value
+  return {
+    models: ['router', 'chat', 'agent'].map(role => (role === 'chat' ? s.activeModel.value : s.binding(role)?.model) || '未配置'),
+    usage: s.count(call?.prompt_tokens) + ' / ' + s.count(call?.completion_tokens),
+    duration: s.duration(call?.elapsed_ms) + ' / ' + s.duration(call?.queue_ms),
+    window: s.count(call?.prompt_tokens) + ' / ' + s.count(call?.context_window),
+    known: !!call?.context_window,
+    budget: s.count(s.runtime.value?.context_budget_chars),
+    platform: s.status.value?.platform || '—',
+    status: s.status.value?.state || '—',
+    ready: !s.modelNotReady.value,
+    count: String(s.activeSession.value?.message_count ?? s.messages.value.length),
+    error: s.runtimeError.value,
+    decisions: s.decisions.value.map(row => ({
+      action: row.action || '未知动作', reason: row.reason || '无理由',
+      elapsed: row.elapsed_ms != null ? row.elapsed_ms + 'ms' : '',
+    })),
+    failures: s.failures.value.map(row => (row.stage || '未知阶段') + ' · ' + (row.code || '未知错误')),
+  }
+}
+
+function composerState(s) {
+  const size = s.input.value.length
+  return {
+    id: s.activeId.value,
+    canSend: s.canSend.value, remaining: size > 3000 ? size + ' / ' + s.MAX_TEXT : '',
+    error: s.sendError.value, model: s.activeModel.value, dirty: s.modelDirty.value,
+    speed: s.speed(s.latestCall.value?.tokens_per_second), percent: s.contextPercent.value,
+    reasoning: s.reasoning.value?.[0] || '',
+    info: s.panelOpen.value ? details(s) : null,
+    menu: s.modelMenuOpen.value ? {
+      items: s.modelOptions.value.map(({ label, value }) => ({ title: label, value })),
+      model: s.draftModel.value, window: String(s.draftWindow.value ?? ''),
+      locked: !s.runtime.value || s.modelSaving.value, saving: s.modelSaving.value,
+      disabled: !s.activeId.value || !s.runtime.value || !s.modelDirty.value || s.modelSaving.value || s.sending.value || s.thinking.value,
+      error: s.modelError.value,
+    } : null,
+  }
+}
+
+// Keep IME composition, selection, line wrapping and raw draft text inside
+// the browser. NSH receives the send state and measured height only.
+function draft(ctx) {
+  const element = document.createElement('div')
+  const input = document.createElement('textarea')
+  input.className = 'chat-input'
+  input.rows = 1
+  input.placeholder = '给云团发消息'
+  input.setAttribute('aria-label', '消息输入框')
+  input.disabled = true
+  element.append(input)
+  function measure() {
+    input.style.height = 'auto'
+    const height = Math.max(28, Math.min(input.scrollHeight, 200))
+    input.style.height = height + 'px'
+    ctx.setSize(0, height)
+  }
+  let width = -1
+  const observer = new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width !== width) {
+      width = entry.contentRect.width
+      measure()
+    }
+  })
+  observer.observe(element)
+  let disposed = false, release
+  queueMicrotask(() => {
+    if (disposed) return
+    release = effect(() => {
+      const session = current.value
+      if (!session) return
+      input.maxLength = session.MAX_TEXT
+      input.oninput = () => { session.input.value = input.value }
+      input.onkeydown = event => {
+        if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+        event.preventDefault()
+        void session.send()
+      }
+      let sent
+      const stop = effect(() => {
+        const id = session.activeId.value
+        input.disabled = !id || session.sending.value
+        if (input.value !== session.input.value) input.value = session.input.value
+        measure()
+        if (sent && sent === id && !input.disabled) input.focus({ preventScroll: true })
+        sent = session.sending.value && id
+      })
+      const detach = observe(ctx, () => composerState(session))
+      return () => {
+        stop()
+        detach()
+        input.onkeydown = input.oninput = null
+      }
+    })
+  })
+  return {
+    element,
+    destroy() {
+      disposed = true
+      observer.disconnect()
+      release?.()
+    },
+  }
+}
+
 export function registerChat(player) {
+  player.registerComponent('yuntuan.ChatDraft', draft)
   player.registerComponent('yuntuan.ChatControls', ctx => {
     const element = document.createElement('div')
     element.dataset.screen = 'Chat'
     element.className = 'chat-controls'
     const session = createChatSession()
-    // Keep the composer, overlays and their dependencies off the dashboard path.
-    // Session reads can proceed while the browser fetches the controls.
-    let unmount
-    import('./chat-controls').then(({ mountChatControls }) => {
-      if (active === session) unmount = mountChatControls(element, session)
-    }).catch(() => {
-      if (active !== session) return
-      element.setAttribute('role', 'alert')
-      element.textContent = '聊天控件加载失败，请刷新重试。'
-    })
-    active = session
+    const stream = mountStream(element, session)
+    current.value = session
     let stop, focusFrame
     let drawerOpen = false
-    // Wait for NSH to install the event handler. Only sidebar metadata and
-    // header state cross the bridge. Media URLs, drafts and history stay local.
     queueMicrotask(() => {
-      if (active !== session) return
-      let previous
-      stop = effect(() => {
-        const state = {
-          sessions: session.sessions.value.map(row => ({
-            id: row.chat_id, title: session.sessionTitle(row), preview: row.preview || '',
-          })),
-          activeId: session.activeId.value,
-          loading: session.sessionsLoading.value,
-          listError: session.sessionsError.value,
-          creating: session.creating.value,
-          error: session.messagesError.value,
-          warning: session.modelNotReady.value ? '模型尚未就绪，机器人暂时无法回复。' + (session.status.value?.detail || '') : '',
-          reasoning: session.reasoning.value?.[0] || '',
-          panelOpen: session.panelOpen.value,
-        }
-        const key = JSON.stringify(state)
-        if (key === previous) return
-        previous = key
-        ctx.emit('state', state)
-      })
+      if (current.value !== session) return
+      stop = observe(ctx, () => ({
+        sessions: session.sessions.value.map(row => ({
+          id: row.chat_id, title: session.sessionTitle(row), preview: row.preview || '',
+        })),
+        activeId: session.activeId.value,
+        loading: session.sessionsLoading.value,
+        empty: !session.messagesLoading.value && !session.messages.value.length,
+        waiting: session.messagesLoading.value,
+        listError: session.sessionsError.value,
+        creating: session.creating.value,
+        error: session.messagesError.value,
+        warning: session.modelNotReady.value ? '模型尚未就绪，机器人暂时无法回复。' + (session.status.value?.detail || '') : '',
+        reasoning: session.reasoning.value?.[0] || '',
+        panelOpen: session.panelOpen.value,
+      }))
       session.start()
     })
     return {
       element,
       setProp(name, value) {
-        if (name === 'drawerOpen') {
-          cancelAnimationFrame(focusFrame)
-          // Restore keyboard focus once NSH has removed the modal and its focus trap.
-          if (drawerOpen && !value) {
-            focusFrame = requestAnimationFrame(() => {
-              element.closest('main, [role="main"]')?.querySelector('[aria-label="切换会话列表"]')?.focus({ preventScroll: true })
-            })
-          }
-          drawerOpen = !!value
+        if (name !== 'drawerOpen') return
+        cancelAnimationFrame(focusFrame)
+        if (drawerOpen && !value) {
+          focusFrame = requestAnimationFrame(() => {
+            element.closest('main, [role="main"]')?.querySelector('[aria-label="切换会话列表"]')?.focus({ preventScroll: true })
+          })
         }
-        if (name === 'viewportWidth' && value > 0) session.viewportWidth.value = value
+        drawerOpen = !!value
       },
       destroy() {
-        if (active === session) active = undefined
+        if (current.value === session) current.value = null
         cancelAnimationFrame(focusFrame)
         stop?.()
         session.dispose()
-        unmount?.()
+        stream.destroy()
       },
     }
   })

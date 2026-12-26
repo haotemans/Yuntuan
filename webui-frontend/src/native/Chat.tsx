@@ -1,5 +1,6 @@
 import { computed, effect, host, Image, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog, Input, Link } from 'nsh/base'
+import ChatComposer from './ChatComposer'
 import mascot from '../assets/mascot.png'
 import { palette, type PaletteTokens } from './palette'
 
@@ -8,6 +9,8 @@ type ChatState = {
   sessions: Session[]
   activeId: string
   loading: boolean
+  empty: boolean
+  waiting: boolean
   creating: boolean
   listError: string
   error: string
@@ -16,8 +19,8 @@ type ChatState = {
   panelOpen: boolean
 }
 
-const ChatControls = nativeComponent<{ viewportWidth: number, drawerOpen: boolean }, { state: ChatState }>('yuntuan.ChatControls', {
-  props: ['viewportWidth', 'drawerOpen'], events: ['state'],
+const ChatControls = nativeComponent<{ drawerOpen: boolean }, { state: ChatState }>('yuntuan.ChatControls', {
+  props: ['drawerOpen'], events: ['state'],
 })
 
 const paths = {
@@ -147,10 +150,11 @@ export default function Chat(props: { dark: boolean, preset?: string }) {
   const colors = computed(() => palette(props.dark, props.preset))
   const compact = computed(() => windowSize().width < 900)
   const hidden = signal(false)
+  const width = computed(() => windowSize().width - (compact() || hidden() ? 0 : 260))
   const drawer = signal(false)
   const search = signal('')
   const state = signal<ChatState>({
-    sessions: [], activeId: '', loading: true, creating: false, listError: '', error: '', warning: '', reasoning: '', panelOpen: false,
+    sessions: [], activeId: '', loading: true, empty: false, waiting: true, creating: false, listError: '', error: '', warning: '', reasoning: '', panelOpen: false,
   })
   effect(() => { if (!compact()) drawer.set(false) })
 
@@ -201,8 +205,37 @@ export default function Chat(props: { dark: boolean, preset?: string }) {
             </Text>
           </View>
         </If>
-        <ChatControls drawerOpen={drawer()} viewportWidth={windowSize().width} onState={next => state.set(next)}
-          style={{ flex: 1, minWidth: 0, minHeight: 0 }} />
+        <View style={{ flex: 1, minHeight: 0, minWidth: 0, justifyContent: 'center',
+          paddingBottom: state().empty ? Math.min(140, Math.max(0, (windowSize().height - 500) * .25)) : 0 }}>
+          <ChatControls drawerOpen={drawer()} onState={next => state.set(next)}
+            style={{ flex: state().empty || state().waiting ? 0 : 1, minWidth: 0, minHeight: 0 }} />
+          <If when={state().waiting}>
+            <View style={{ flex: 1, minHeight: 0, width: '100%', maxWidth: 816, alignSelf: 'center', gap: 15, padding: 24 }}>
+              <Each of={[0, 1, 2]}>
+                {() => <View style={{ height: 44, borderRadius: 12, backgroundColor: colors().surfaceSoft }} />}
+              </Each>
+            </View>
+          </If>
+          <If when={state().empty}>
+            <Scroll style={{ flexShrink: 1, minHeight: 0 }}>
+              <View style={{ alignItems: 'center', paddingHorizontal: 16, paddingBottom: 28, paddingTop: 20, gap: 14 }}>
+                <Image src={mascot} style={{ width: 52, height: 52, borderRadius: 18 }} />
+                <Text role="header" accessibilityLevel={2} style={{ color: colors().text, fontSize: compact() ? 25 : 30,
+                  fontWeight: '600', textAlign: 'center' }}>今天想聊些什么？</Text>
+                <Text style={{ color: colors().muted, fontSize: 13 }}>
+                  {state().activeId ? '从一个想法开始，和云团一起聊聊。' : '新建一个会话，开始和云团对话。'}
+                </Text>
+                <If when={!state().activeId}>
+                  <Button disabled={state().creating} onPress={() => host.post('chat.create', {})}
+                    style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 8, backgroundColor: colors().surfaceSoft }}>
+                    <Text style={{ fontSize: 14, color: colors().primary }}>新建会话</Text>
+                  </Button>
+                </If>
+              </View>
+            </Scroll>
+          </If>
+          <ChatComposer colors={colors()} dark={props.dark} width={width()} />
+        </View>
       </View>
       <If when={compact()}>
         <Dialog open={drawer()} accessibilityLabel="会话列表" onOpenChange={({ open }) => drawer.set(open)}

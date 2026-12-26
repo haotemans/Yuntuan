@@ -8,9 +8,8 @@ import DouyinAuth from '../components/DouyinAuth'
 import RuntimeExtensions from '../components/RuntimeExtensions'
 import PluginHistory from '../components/PluginHistory'
 import PluginPreflight from '../components/PluginPreflight'
-import { Fragment } from 'preact'
+import { Fragment, computed, onMounted, onUnmounted, ref, screen, watch } from '../screen'
 import { NAlert, NButton, NCheckbox, NCollapse, NCollapseItem, NForm, NFormItem, NInput, NInputNumber, NModal, NSelect, NSkeleton, NSwitch, useMessage } from '../controls'
-import { computed, onMounted, onUnmounted, ref, screen, watch } from '../screen'
 import './PluginSettings.css'
 
 export default screen(function PluginSettings(props) {

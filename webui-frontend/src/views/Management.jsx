@@ -1,9 +1,8 @@
 import { bindPanel } from '../panel-host'
 import { api } from '../api'
-import { RouterLink } from '../router'
-import { Fragment } from 'preact'
+import { RouterLink } from '../components/RouterLink'
+import { Fragment, computed, onUnmounted, reactive, ref, screen, watch } from '../screen'
 import { NAlert, NButton, NCard, NCheckbox, NDivider, NForm, NFormItem, NInput, NPopconfirm, NSelect, NTag, NText } from '../controls'
-import { computed, onUnmounted, reactive, ref, screen, watch } from '../screen'
 import './Management.css'
 
 export default screen(function Management(props) {

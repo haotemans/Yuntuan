@@ -2,9 +2,8 @@ import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import EmptyState from '../components/EmptyState'
 import MemeImage from '../components/MemeImage'
-import { Fragment } from 'preact'
+import { Fragment, classes, computed, onBeforeUnmount, onMounted, ref, screen, watch } from '../screen'
 import { NAlert, NButton, NCard, NCheckbox, NInput, NPagination, NPopconfirm, NSelect, NSpin, NTag } from '../controls'
-import { classes, computed, onBeforeUnmount, onMounted, ref, screen, watch } from '../screen'
 import './Meme.css'
 
 export default screen(function Meme(props) {

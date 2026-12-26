@@ -1,97 +1,65 @@
-import { createPortal } from 'preact/compat'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { NButton } from './fields'
-import { styleOf } from './shared'
+import { onMounted, onUnmounted, screen, toChildArray } from '../screen'
 
-// Float outside scroll containers, but stay in the top layer of an open native dialog.
-export function Floating({ anchor, placement, width, style, className, onDismiss, children }) {
-  const panel = useRef(null)
-  const dismiss = useRef(onDismiss)
-  dismiss.current = onDismiss
-  useLayoutEffect(() => {
-    const target = anchor.current
-    const box = panel.current
-    if (!target) return
-    function position() {
-      const rect = target.getBoundingClientRect()
-      const w = box.offsetWidth, h = box.offsetHeight
-      const gap = 8
-      let left = rect.left, top = rect.bottom + gap
-      if (placement === 'right') {
-        left = rect.right + gap
-        top = rect.top + (rect.height - h) / 2
-      } else if (placement === 'bottom') {
-        left += (rect.width - w) / 2
-      } else if (placement === 'top-start' || (top + h > innerHeight - gap && rect.top > innerHeight - rect.bottom)) {
-        top = rect.top - h - gap
-      }
-      box.style.left = Math.max(gap, Math.min(left, innerWidth - w - gap)) + 'px'
-      box.style.top = Math.max(gap, Math.min(top, innerHeight - h - gap)) + 'px'
-    }
-    const observer = new ResizeObserver(position)
+// A searchable picker may be inside a native modal. The HTML popover top
+// layer keeps its scroll/focus context without moving its DOM to the body.
+export const Floating = screen(function Floating(props) {
+  let box
+  const target = props.anchor
+  function position() {
+    if (!box?.isConnected || !target?.isConnected) return
+    const rect = target.getBoundingClientRect()
+    const gap = 8
+    const below = rect.bottom + gap
+    const above = below + box.offsetHeight > innerHeight - gap && rect.top > innerHeight - rect.bottom
+    const top = above ? rect.top - box.offsetHeight - gap : below
+    box.style.left = Math.max(gap, Math.min(rect.left, innerWidth - box.offsetWidth - gap)) + 'px'
+    box.style.top = Math.max(gap, Math.min(top, innerHeight - box.offsetHeight - gap)) + 'px'
+  }
+  function outside(event) {
+    if (!box?.contains(event.target) && !target.contains(event.target)) props.onDismiss()
+  }
+  function escape(event) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    event.preventDefault()
+    props.onDismiss()
+    target.focus()
+  }
+  const events = new AbortController()
+  const observer = new ResizeObserver(position)
+  onMounted(() => {
+    box.showPopover()
     observer.observe(box)
     observer.observe(target)
     position()
-    function outside(event) {
-      if (box.contains(event.target) || target.contains(event.target)) return
-      if (event.target.closest('.n-base-select-menu') && !box.matches('.n-base-select-menu')) return
-      dismiss.current?.()
-    }
-    function escape(event) {
-      if (!dismiss.current || event.key !== 'Escape' || event.defaultPrevented) return
-      if (!box.matches('.n-base-select-menu') && document.querySelector('.n-base-select-menu')) return
-      event.preventDefault()
-      dismiss.current()
-      target.focus()
-    }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', escape)
-    window.addEventListener('scroll', position, true)
-    window.addEventListener('resize', position)
-    return () => {
-      observer.disconnect()
-      document.removeEventListener('pointerdown', outside, true)
-      document.removeEventListener('keydown', escape)
-      window.removeEventListener('scroll', position, true)
-      window.removeEventListener('resize', position)
-    }
-  }, [anchor, placement])
-
-  return createPortal(
-    <div ref={panel} class={'n-floating ' + className} data-screen={anchor.current?.closest('[data-screen]')?.dataset.screen}
-      style={{ width, ...styleOf(style) }}>{children}</div>,
-    anchor.current?.closest('dialog') || document.body,
+    const { signal } = events
+    document.addEventListener('pointerdown', outside, { capture: true, signal })
+    document.addEventListener('keydown', escape, { signal })
+    window.addEventListener('scroll', position, { capture: true, signal })
+    window.addEventListener('resize', position, { signal })
+  })
+  onUnmounted(() => {
+    events.abort()
+    observer.disconnect()
+  })
+  return () => (
+    <div popover="manual" ref={node => { box = node }} class={'n-floating ' + props.className}
+      style={{ width: props.width, margin: 0, inset: 'auto' }}>{props.children}</div>
   )
-}
+})
 
-export function NPopover({ slots, children, placement, show, onUpdateShow, style, width }) {
-  const host = useRef(null)
-  const anchor = useRef(null)
-  useLayoutEffect(() => { anchor.current = host.current.firstElementChild })
-  return (
-    <>
-      <span ref={host} style={{ display: 'contents' }} onClick={() => onUpdateShow(!show)}>
-        {slots.trigger()}
-      </span>
-      {show && <Floating anchor={anchor} className="n-popover"
-        width={width} style={style} placement={placement} onDismiss={() => onUpdateShow(false)}>
-        {children}
-      </Floating>}
-    </>
-  )
-}
-
+// NSH owns the confirmation surface. Never send the callback or an editor
+// model across the bridge, and disregard answers after the trigger is gone.
 export function NPopconfirm(props) {
-  const { slots, children, positiveText, negativeText, disabled, onPositiveClick } = props
-  const [open, setOpen] = useState(false)
-  const content = slots || children
-  return (
-    <NPopover show={open && !disabled} slots={content} onUpdateShow={next => setOpen(next && !disabled)}>
-      <div class="n-confirm-body">{content.default ? content.default() : children}</div>
-      <div class="n-confirm-actions">
-        <NButton size="small" onClick={() => setOpen(false)}>{negativeText ?? '取消'}</NButton>
-        <NButton size="small" type="primary" onClick={() => { setOpen(false); onPositiveClick() }}>{positiveText ?? '确认'}</NButton>
-      </div>
-    </NPopover>
-  )
+  const content = props.slots || props.children
+  function request(event) {
+    const anchor = event.currentTarget.firstElementChild
+    if (!anchor || anchor.disabled || props.disabled) return
+    const message = content.default ? content.default() : toChildArray(props.children).join('')
+    anchor.dispatchEvent(new CustomEvent('yt-confirm', {
+      bubbles: true,
+      detail: { message: message.trim(), accept: props.positiveText || '确认', cancel: props.negativeText || '取消',
+        confirm: () => props.onPositiveClick() },
+    }))
+  }
+  return <span style={{ display: 'contents' }} onClick={request}>{content.trigger()}</span>
 }

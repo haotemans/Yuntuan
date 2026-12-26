@@ -2,15 +2,14 @@ import { bindPanel } from '../panel-host'
 import { api } from '../api'
 import YtIcon from '../components/YtIcon'
 import EmptyState from '../components/EmptyState'
-import { Fragment } from 'preact'
+import { Fragment, classes, computed, onMounted, onUnmounted, ref, screen } from '../screen'
 import { NAlert, NButton, NInput, NSelect } from '../controls'
-import { classes, computed, onMounted, onUnmounted, ref, screen } from '../screen'
 import './Logs.css'
 
 export default screen(function Logs(props) {
-  /** @type {import('@preact/signals').Signal<any[]>} */
+  /** @type {import('@preact/signals-core').Signal<any[]>} */
   const logs = ref([])
-  /** @type {import('@preact/signals').Signal<any>} */
+  /** @type {import('@preact/signals-core').Signal<any>} */
   const selected = ref(null), status = ref(null), storage = ref(null)
   const tab = ref('logs'), level = ref(null), target = ref(null), search = ref(''), date = ref('')
   const paused = ref(false), loading = ref(false), hasMore = ref(false), gap = ref(false), copied = ref(false)
