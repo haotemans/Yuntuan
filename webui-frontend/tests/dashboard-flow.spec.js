@@ -261,6 +261,18 @@ async function eventFixture(page, waitForSnapshot = null) {
   return { state, first }
 }
 
+test('dashboard deltas keep the newest eight messages across bursts', async ({ page }) => {
+  const { state } = await eventFixture(page)
+  await page.goto('/dashboard')
+  const feed = page.getByRole('group', { name: '事件摘要' })
+  await expect(feed).toHaveText(['1'])
+  for (let id = 12; id <= 24; id++) state.socket.send(JSON.stringify(received(id, '记录' + id)))
+  await expect(feed).toHaveText(Array.from({ length: 8 }, (_, i) => '记录' + (24 - i)))
+  state.socket.send(JSON.stringify(received(24, '重复记录')))
+  state.socket.send(JSON.stringify(received(25, '记录25')))
+  await expect(feed).toHaveText(Array.from({ length: 8 }, (_, i) => '记录' + (25 - i)))
+})
+
 test('HTTP and live copies appear once while separate identical messages remain visible', async ({ page }) => {
   const { state, first } = await eventFixture(page)
   await page.goto('/dashboard')
