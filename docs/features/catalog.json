@@ -476,7 +476,10 @@
         "plugins/nai-image/src/lib.rs",
         "plugins/nai-image/src/prompt.rs"
       ],
-      "tests": [],
+      "tests": [
+        "plugins/nai-image/src/lib.rs",
+        "webui-frontend/tests/plugins-flow.spec.js"
+      ],
       "module": "extensions/plugins"
     },
     {

@@ -1080,7 +1080,9 @@ async fn provider_save_preserves_masked_key_and_selected_role_model() {
                     "mock": {
                         "base_url": "http://127.0.0.1:9/v1",
                         "api_key_env": "",
-                        "models": ["m", "m2"]
+                        "models": ["m", "m2"],
+                        "image_models": ["nai-diffusion-4-5-full"],
+                        "image_protocol": "openai"
                     }
                 },
                 "roles": {
@@ -1102,7 +1104,11 @@ async fn provider_save_preserves_masked_key_and_selected_role_model() {
         config["providers"]["provider"]["mock"]["api_key_present"],
         true
     );
-    assert_eq!(config["providers"]["provider"]["mock"]["models"][1], "m2");
+    let provider = &config["providers"]["provider"]["mock"];
+    assert_eq!(provider["models"][1], "m2");
+    assert_eq!(provider["image_models"][0], "nai-diffusion-4-5-full");
+    assert_eq!(provider["image_protocol"], "openai");
+    assert!(!config.to_string().contains("sk-test-provider-key"));
     assert_eq!(config["providers"]["roles"]["decision"]["model"], "m2");
 }
 

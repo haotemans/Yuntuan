@@ -12,6 +12,7 @@ export type Plugin = {
   name: string, display_name?: string, description?: string, enabled: boolean, loaded: boolean,
   updating?: boolean, pending_restart?: boolean, pending_reload?: boolean, error?: string,
   requires_onebot?: boolean, requires_group?: boolean, presentation?: { purpose?: string, examples?: string[] },
+  image_models?: { reference: string, provider: string, model: string, protocol: string, ready: boolean }[],
   skills?: Ability[], tools?: Ability[], config_fields?: ConfigField[],
   settings?: { config?: Record<string, Value>, allowed_chats?: string[] | null,
     timeout_ms?: number, max_concurrency?: number, max_output_bytes?: number },

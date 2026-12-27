@@ -334,3 +334,21 @@ test('six themes keep the model board and header within a narrow viewport', asyn
     }
   }
 })
+
+test('image protocol and image models round trip separately from chat models', async ({ page }) => {
+  const { stored } = await openModels(page)
+  const chat = [...stored().provider.newapi.models]
+  await page.getByRole('button', { name: '配置与模型', exact: true }).click()
+  const drawer = page.getByRole('dialog', { name: '配置与模型 · newapi' })
+  await drawer.getByRole('button', { name: '生图模型 · 0' }).click()
+  await drawer.getByRole('combobox', { name: '生图接口' }).click()
+  await page.getByRole('option', { name: /OpenAI Images/ }).click()
+  await drawer.getByRole('button', { name: '添加 NAI 4.5' }).click()
+  await drawer.getByRole('button', { name: '添加 NAI 5' }).click()
+  await drawer.getByRole('button', { name: '关闭' }).click()
+  await page.getByRole('button', { name: '保存配置', exact: true }).click()
+  await expect.poll(() => stored().provider.newapi.image_models).toEqual(['nai-diffusion-4-5-full', 'nai-diffusion-5-curated'])
+  expect(stored().provider.newapi.image_protocol).toBe('openai')
+  expect(stored().provider.newapi.models).toEqual(chat)
+  await expect(page.getByText('生图 · nai-diffusion-5-curated', { exact: true })).toBeVisible()
+})

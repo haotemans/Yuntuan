@@ -316,6 +316,15 @@ struct Services {
 }
 #[async_trait]
 impl HostServices for Services {
+    fn image_model(&self, fallback: bool) -> Result<ImageModel> {
+        anyhow::ensure!(self.id == "nai-image", "插件未被授权使用生图服务");
+        let slot = if fallback { "fallback_ref" } else { "model_ref" };
+        let reference = self.policy.config[slot].as_str().filter(|s| !s.is_empty())
+            .context("未绑定生图模型")?;
+        let gateway = self.llm.read().unwrap().clone().context("模型服务不可用")?;
+        gateway.image_model(reference)
+    }
+
     fn data_directory(&self) -> Option<PathBuf> {
         self.db_path.parent().map(|p| p.to_path_buf())
     }
@@ -717,6 +726,7 @@ impl PluginManager {
                     config.entry(field.key).or_insert(field.default);
                 }
             }
+            plugin.normalize_config(&mut settings.config);
             if meta.api_version != API_VERSION {
                 error = Some("插件接口版本不兼容".into());
             }
@@ -833,6 +843,15 @@ impl PluginManager {
         }
         Ok(Arc::new(manager))
     }
+    /// Public references only. The configuration page never needs plugin credentials.
+    pub fn nai_bindings(&self) -> Vec<String> {
+        let Some(entry) = self.entries.get("nai-image") else { return vec![] };
+        let desired = entry.desired.read().unwrap();
+        ["model_ref", "fallback_ref"].into_iter()
+            .filter_map(|slot| desired.config[slot].as_str().filter(|s| !s.is_empty()).map(str::to_owned))
+            .collect()
+    }
+
     pub fn list(&self) -> Vec<Value> {
         self.entries.values().map(|e| {
             let desired = e.desired.read().unwrap();
@@ -874,6 +893,9 @@ impl PluginManager {
                     }
                     value
                 }).collect::<Vec<_>>(),
+                "image_models": if e.meta.id == "nai-image" {
+                    self.llm.read().unwrap().as_ref().map(|gateway| gateway.image_catalog())
+                } else { None },
                 "settings":settings,
             })
         }).collect()
@@ -938,6 +960,7 @@ impl PluginManager {
                     .or_insert_with(|| old.config.get(field.key).cloned().unwrap_or(field.default));
             }
         }
+        entry.plugin.normalize_config(&mut settings.config);
         let mut secrets = secret_values(entry.plugin.as_ref(), &old);
         secrets.extend(secret_values(entry.plugin.as_ref(), &settings));
         secrets.sort_by_key(|value| std::cmp::Reverse(value.len()));
@@ -1012,8 +1035,19 @@ impl PluginManager {
                 }
             }
         }
+        entry.plugin.normalize_config(&mut settings.config);
         settings.validate()?;
         entry.plugin.validate_config(&settings.config)?;
+        if entry.meta.id == "nai-image" {
+            let gateway = self.llm.read().unwrap().clone();
+            for slot in ["model_ref", "fallback_ref"] {
+                if settings.config[slot] != old.config[slot] {
+                    if let Some(reference) = settings.config[slot].as_str().filter(|s| !s.is_empty()) {
+                        gateway.as_ref().context("模型服务不可用")?.image_model(reference)?;
+                    }
+                }
+            }
+        }
         let bytes = serde_json::to_vec_pretty(&settings)?;
         if bytes.len() > 65_536 {
             bail!("插件配置超过 64 KiB");

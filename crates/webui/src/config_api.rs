@@ -43,7 +43,9 @@ pub async fn get_config(
             }
         }
     }
-    Ok(Json(json!({ "config": config, "providers": providers })))
+    let nai_bindings = state.extras.plugin_manager.as_ref()
+        .map(|manager| manager.nai_bindings()).unwrap_or_default();
+    Ok(Json(json!({ "config": config, "providers": providers, "nai_bindings": nai_bindings })))
 }
 
 pub(crate) fn read_toml_as_json(path: &Path) -> Option<Value> {

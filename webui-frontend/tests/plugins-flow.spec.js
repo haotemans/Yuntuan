@@ -596,3 +596,30 @@ test('NSH plugin drafts survive tab changes and undo restores saved fields witho
   await expect(page.getByRole('button', { name: '保存并应用' })).toBeDisabled()
   expect(state.writes).toEqual([])
 })
+
+test('NAI inherits primary and backup from the image catalog without sending a second credential', async ({ page }) => {
+  const state = await openPlugins(page)
+  const nai = state.plugins[0]
+  nai.config_fields.unshift(
+    { key: 'model_ref', label: '主生图模型', kind: 'string', default: '' },
+    { key: 'fallback_ref', label: '备用生图模型', kind: 'string', default: '' },
+  )
+  nai.image_models = [
+    { reference: 'art::nai-diffusion-4-5-full', provider: 'art', model: 'nai-diffusion-4-5-full', protocol: 'openai', ready: true },
+    { reference: 'backup::nai-diffusion-5-curated', provider: 'backup', model: 'nai-diffusion-5-curated', protocol: 'nai', ready: true },
+  ]
+  await openConfig(page)
+  await page.getByRole('combobox', { name: '主生图模型' }).click()
+  await page.getByRole('option', { name: 'art · nai-diffusion-4-5-full' }).click()
+  await expect(page.getByText('art · OpenAI Images · 已继承密钥')).toBeVisible()
+  await expect(page.getByRole('button', { name: '连接与凭据' })).toHaveCount(0)
+  await page.getByRole('combobox', { name: '备用生图模型' }).click()
+  await page.getByRole('option', { name: 'backup · nai-diffusion-5-curated' }).click()
+  await page.getByRole('button', { name: '保存并应用' }).click()
+  await expect.poll(() => state.writes.length).toBe(1)
+  expect(state.writes[0].settings.config).toEqual({
+    model_ref: 'art::nai-diffusion-4-5-full', fallback_ref: 'backup::nai-diffusion-5-curated', enabled_option: true,
+  })
+  await expect(page.getByText('配置已应用', { exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: '备用生图模型' })).toContainText('backup')
+})
