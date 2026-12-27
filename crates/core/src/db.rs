@@ -467,6 +467,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         INSERT OR IGNORE INTO platform_quote_keys(msg_id,message_key)
             SELECT msg_id,message_key FROM platform_messages WHERE platform='qq_official';
     "#),
+    ("V0.31 云团自身经验", include_str!("db/self_experience_v31.sql")),
 ];
 
 pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {
@@ -688,7 +689,8 @@ mod tests {
         v3_database(&mut conn).await;
         migrate(&mut conn).await.unwrap();
         conn.execute_batch(
-            "DROP INDEX idx_msg_reply_anchor; ALTER TABLE messages DROP COLUMN reply_anchor_id;
+            "DROP TRIGGER self_experience_source_changed;
+            DROP INDEX idx_msg_reply_anchor; ALTER TABLE messages DROP COLUMN reply_anchor_id;
             PRAGMA user_version=6; CREATE TABLE idx_msg_reply_anchor(dummy INTEGER);",
         )
         .await

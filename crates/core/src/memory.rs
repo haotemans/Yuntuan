@@ -7,6 +7,7 @@ use sqlx::Row;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+pub mod experience;
 pub mod material_cache;
 pub mod nightly;
 mod portrait_queue;

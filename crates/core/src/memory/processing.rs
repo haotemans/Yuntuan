@@ -93,14 +93,20 @@ async fn claim_inner(
     let mut tx = conn.begin_immediate().await?;
     if let Some(limit) = daily_limit {
         let midnight = (at + 28800).div_euclid(86400) * 86400 - 28800;
-        let used: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM memory_batches WHERE stage=?1 AND started_at>=?2",
+        // Reviews use the same paid budget as conversation summaries. Reserve
+        // their sublimit in this transaction too, including failed attempts.
+        let (used, reviews): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*), COALESCE(SUM(stage='experience'),0) FROM memory_batches
+             WHERE started_at>=?2 AND (stage=?1 OR
+                (?1 IN ('conversation','experience') AND stage IN ('conversation','experience')))",
         )
         .bind(scope.stage)
         .bind(midnight)
         .fetch_one(&mut *tx)
         .await?;
-        if used >= limit as i64 {
+        if used >= limit as i64
+            || (scope.stage == "experience" && reviews >= super::experience::DAILY_LIMIT)
+        {
             return Ok(None);
         }
     }

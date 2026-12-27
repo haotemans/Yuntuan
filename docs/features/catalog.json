@@ -151,6 +151,8 @@
         "crates/core/src/consolidation.rs",
         "crates/core/src/context_builder.rs",
         "crates/core/src/memory.rs",
+        "crates/core/src/memory/experience.rs",
+        "crates/core/src/memory/experience/review.rs",
         "crates/webui/src/memories.rs",
         "crates/webui/src/memories/activity.rs",
         "webui-frontend/src/native/Memories.tsx",
@@ -174,6 +176,7 @@
         "webui-frontend/tests/memories-flow.spec.js",
         "crates/core/tests/profile_refresh.rs",
         "crates/core/tests/memory_storage.rs",
+        "crates/core/tests/self_experience.rs",
         "crates/core/tests/context_runtime.rs",
         "crates/core/tests/visual_followup.rs",
         "crates/core/tests/visual_registered.rs",
@@ -202,6 +205,7 @@
       ],
       "tests": [
         "webui-frontend/tests/personality-flow.spec.js",
+        "crates/webui/tests/pages_api.rs",
         "crates/core/tests/bot_context.rs"
       ],
       "module": "core"

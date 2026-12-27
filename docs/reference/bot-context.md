@@ -24,6 +24,7 @@ Bot 的 user 输入是结构化 JSON，消息正文中的换行/引号会被转�
 | `reply_target`、`anchor` | 原始目标 person_id/msg_id；锚点正文最多 4,000 字，超长 `text_truncated=true` |
 | `quoted_messages` | 同 chat/type 中解析的引用链，最多三层；每条正文最多 2,000 字 |
 | `person_profile.facts` | 只取回复对象的简档，五类字段，每字段最多 200 字、引文 4–240 字 |
+| `self_experience` | Chat 可选资料，最多 6 条。[本会话复盘与跨渠道通用做法](../features/core/memory.md#云团自己的经验)按反馈消息上界读取，不写入系统人格或路由授权。 |
 | `topic_memories` | 当前对象/当前会话的相关记忆，默认最多 3 条，上限 10；正文最多 800 字，明确标记截断 |
 | `recent_messages` | 当前 chat/type、消息上界以内的最近 K 条，默认 20，上限 100；每条最多 2,000 字 |
 | `participants` | 锚点/引用/近期对话涉及的人，按 person_id 区分，附当时名片和关系分 |
