@@ -5,6 +5,7 @@ import { subscribeWs } from '../ws'
 const MAX_TEXT = 4000
 const KEEP_MESSAGES = 300
 const PAGE_SIZE = 200
+const isWebChat = id => typeof id === 'string' && id.startsWith('web-chat_private_')
 const inFlight = row => row.sender === 'user' && ['pending', 'deciding', 'executing'].includes(row.state)
 function stateLabel(message) {
   if (message.sender !== 'user') return ''
@@ -223,7 +224,7 @@ export function createChatSession() {
       const { data } = await api.get('/chat/sessions', { signal: request.signal })
       if (request.signal.aborted) return
       const timestamp = row => row.last_ts || row.updated_at || row.created_at || 0
-      const rows = asArray(data?.sessions).filter(row => row?.chat_id).sort((a, b) => timestamp(b) - timestamp(a))
+      const rows = asArray(data?.sessions).filter(row => isWebChat(row?.chat_id)).sort((a, b) => timestamp(b) - timestamp(a))
       batch(() => {
         if (!sameJson(sessions.peek(), rows)) sessions.value = rows
         sessionsError.value = ''
@@ -243,7 +244,7 @@ export function createChatSession() {
 
   async function loadDecisions(selection) {
     try {
-      const { data } = await api.get('/events', { params: { limit: 50 }, signal: selection.signal })
+      const { data } = await api.get('/events', { params: { chat_id: selection.id, limit: 50 }, signal: selection.signal })
       if (selection.signal.aborted) return
       const history = asArray(data?.events).filter(row => (row.payload || row).chat_id === selection.id)
       // A live event may have arrived while the history request was pending.
@@ -308,7 +309,7 @@ export function createChatSession() {
   }
 
   function selectSession(id) {
-    if (!id || lifetime.signal.aborted) return
+    if (!isWebChat(id) || lifetime.signal.aborted) return
     if (activeId.value === id) {
       if (messagesError.value) void readMessages(current, true)
       return
@@ -355,7 +356,8 @@ export function createChatSession() {
     creating.value = true
     try {
       const { data } = await api.post('/chat/sessions', {}, { signal: lifetime.signal })
-      if (lifetime.signal.aborted || !data?.chat_id) return
+      if (lifetime.signal.aborted) return
+      if (!isWebChat(data?.chat_id)) throw new Error('创建网页会话失败')
       listRequest?.abort()
       batch(() => {
         sessions.value = [data, ...sessions.value.filter(row => row.chat_id !== data.chat_id)]
@@ -399,7 +401,7 @@ export function createChatSession() {
   function onEvent(event) {
     const payload = event?.payload || event
     const id = payload?.chat_id
-    if (!id || lifetime.signal.aborted) return
+    if (!isWebChat(id) || lifetime.signal.aborted) return
     if (id === activeId.value) {
       if (event.kind === 'DecisionMade') decisions.value = [payload, ...decisions.value].slice(0, 8)
       if (event.kind === 'RuntimeFailure') failures.value = [payload, ...failures.value].slice(0, 5)
@@ -407,7 +409,7 @@ export function createChatSession() {
       // read per window and one runtime/list refresh, even across chat ids.
       activeEvents++
       if (activeEvents === 1) void readMessages(current, true)
-    } else if (!String(id).startsWith('web-chat_private_') && !sessions.value.some(row => row.chat_id === id)) return
+    }
     if (refreshTimer) return
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined

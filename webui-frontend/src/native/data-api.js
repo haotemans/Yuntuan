@@ -138,17 +138,13 @@ function eventRow(item) {
   }
 }
 
-function watch(session, room) {
+function watch(session) {
   current?.dispose()
   const emit = message => {
     if (isLoggedIn() && current?.session === session) player.hostEvent('data.live', { session, ...message })
   }
   const lifetime = new AbortController()
   const off = subscribeWs(event => {
-    if (room) {
-      const p = event?.payload ?? event
-      if (!['MessageReceived', 'DecisionMade'].includes(event?.kind) || p.chat_id !== room.id || p.chat_type !== room.type) return
-    }
     if (event?.kind) emit({ row: eventRow({ kind: event.kind, ts: event.ts, payload: event.payload ?? event }) })
   })
   current = {
@@ -206,7 +202,7 @@ export async function dataCall(name, args) {
         if (!['pause', 'resume', 'cancel'].includes(args.action)) throw Error()
         await api.post(taskPath(args.id) + '/control', { action: args.action })
         return true
-      case 'data.watch': watch(args.session, args.room); return true
+      case 'data.watch': watch(args.session); return true
       case 'data.unwatch':
         if (current?.session === args.session) { current.dispose(); current = null }
         return true
