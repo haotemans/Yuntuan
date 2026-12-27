@@ -80,7 +80,6 @@
         "crates/adapter-webchat/src/lib.rs",
         "crates/webui/src/chat_api.rs",
         "webui-frontend/src/native/Chat.tsx",
-        "webui-frontend/src/native/ChannelWatch.tsx",
         "webui-frontend/src/native/ChatComposer.tsx"
       ],
       "tests": [

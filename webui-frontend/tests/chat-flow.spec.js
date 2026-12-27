@@ -391,29 +391,37 @@ test('chat shares workspace themes and a single keyboard reachable page heading'
   await expect(page.getByRole('main', { name: '聊天工作台' })).toHaveCSS('background-color','rgb(255, 255, 255)')
 })
 
-test('external observation isolates private and group events and preserves the WebChat draft', async ({ page }) => {
-  const state = await setup(page)
-  await page.route('**/api/memories/conversations?*', route => {
-    const platform = new URL(route.request().url()).searchParams.get('platform')
-    return route.fulfill({ json: { conversations: platform === 'onebot' ? [{ id: '42', chat_type: 'group', label: '群聊 42' }] : [] } })
+test('desktop and mobile sidebars only list web sessions and never load channel directories', async ({ page }) => {
+  const state = await setup(page, { sessions: [
+    session({ chat_id: 'qq-official_group_42', title: '渠道群聊' }),
+    session({ chat_id: '42', title: '渠道私聊' }),
+    session(),
+  ] })
+  const directories = [], history = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/memories/conversations') directories.push(url.href)
+    if (url.pathname === '/api/events') history.push(url.searchParams.get('chat_id'))
   })
-  await page.route('**/api/events?*', route => route.fulfill({ json: { events: [
-    { kind: 'MessageReceived', id: 2, ts: NOW, payload: { msg_id: 22, chat_type: 'private', chat_id: '42', text: '私聊不可见' } },
-    { kind: 'MessageReceived', id: 1, ts: NOW, payload: { msg_id: 21, chat_type: 'group', chat_id: '42', text: '群内发言' } },
-  ] } }))
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/chat')
+  const list = page.getByRole('region', { name: '历史会话' })
+  await expect(list.getByRole('button', { name: '第一个会话' })).toBeVisible()
+  await expect(list.getByRole('button')).toHaveCount(1)
+  await expect(page.getByRole('group', { name: '会话渠道' })).toHaveCount(0)
   await page.getByLabel('消息输入框').fill('保留草稿')
-  await page.getByRole('button', { name: 'OneBot 11', exact: true }).click()
-  await page.getByRole('button', { name: 'OneBot 11 群聊 42' }).click()
-  const watch = page.getByRole('dialog', { name: '群聊 42' })
-  await expect(watch).toContainText('群内发言')
-  await expect(watch).not.toContainText('私聊不可见')
-  await expect(watch.getByRole('textbox')).toHaveCount(0)
-  state.socket.send(JSON.stringify({ kind: 'DecisionMade', chat_type: 'group', chat_id: '42', sender_name: '小李',
-    action: 'reply', elapsed_ms: 184, anchor_msg_id: 21 }))
-  await expect(watch).toContainText('回应 · 184 ms')
-  await expect(watch).toContainText('小李')
-  await watch.getByRole('button', { name: '关闭' }).click()
+  state.socket.send(JSON.stringify({ kind: 'MessageReceived', chat_type: 'group', chat_id: 'qq-official_group_42' }))
+  await page.getByLabel('搜索会话').fill('渠道')
+  await expect(list.getByText('没有匹配的会话')).toBeVisible()
+  await page.getByLabel('搜索会话').fill('')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '切换会话列表' }).click()
+  await expect(list.getByRole('button')).toHaveCount(1)
+  await expect(page.getByRole('group', { name: '会话渠道' })).toHaveCount(0)
+  await list.getByRole('button', { name: '第一个会话' }).click()
   await expect(page.getByLabel('消息输入框')).toHaveValue('保留草稿')
+  expect(directories).toEqual([])
+  expect([...new Set(history)]).toEqual([CHAT_ID])
+  expect(state.reads.every(row => row.chatId === CHAT_ID)).toBe(true)
   expect(state.sends).toHaveLength(0)
 })
