@@ -5,17 +5,6 @@
   outline-offset: 2px;
 }
 [aria-label="主导航"] a { text-decoration: none; }
-[aria-label="主导航"] a[aria-current]:not([aria-current="false"])::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 25%;
-  bottom: 25%;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--yt-primary);
-}
-[aria-label="功能域"] a[aria-current]:not([aria-current="false"])::before { left: -6px; }
 .yt-nav-icon { pointer-events: none; }
 .yt-nav-icon svg, .yt-cmdk-panel svg {
   display: block;
@@ -77,15 +66,18 @@
   background: transparent;
   color: var(--yt-ink-1);
 }
-.yt-cmdk-backdrop::backdrop { background: rgba(15, 23, 42, 0.45); }
+.yt-cmdk-backdrop::backdrop { background: rgba(15, 23, 42, .32); }
 .yt-cmdk-backdrop[open] {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding-top: min(14vh, 110px);
+  padding: 12px;
 }
 
 .yt-cmdk-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
   width: min(540px, calc(100vw - 32px));
   background: var(--yt-surface);
   border: 1px solid var(--yt-card-border);
@@ -95,6 +87,7 @@
 }
 
 .yt-cmdk-input-wrap {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -121,6 +114,7 @@
 }
 
 .yt-cmdk-list {
+  min-height: 0;
   max-height: min(360px, 65dvh);
   overscroll-behavior: contain;
   overflow-y: auto;
@@ -174,8 +168,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--yt-tri-gradient);
-  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.72), 0 1px 3px rgba(15, 23, 42, 0.2);
+  background: var(--yt-primary);
 }
 
 .yt-preset-menu {

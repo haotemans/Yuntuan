@@ -1,3 +1,4 @@
+import { expectCentered, expectCenteredPanel } from './modal-geometry.js'
 import { expect, test } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -99,6 +100,7 @@ test('pagination, search, category and usage sorting with visible previews', asy
   await card(page, 26).locator('img').click()
   const preview = page.getByRole('dialog', { name: /^表情包 26/ })
   await expect(preview.locator('img')).toBeVisible()
+  await expectCenteredPanel(page, preview)
   await preview.getByRole('button', { name: '关闭' }).click()
   await expect(preview).toBeHidden()
   await page.screenshot({ path: path.join(artifacts, 'desktop.png'), fullPage: true })
@@ -144,6 +146,7 @@ test('bulk approval, recategorization and confirmed deletion', async ({ page }) 
   await page.getByRole('button', { name: '批量改分类' }).click()
   await expect(card(page, 30).getByText('下班', { exact: true })).toBeVisible()
   await card(page, 30).getByRole('button', { name: '删除', exact: true }).click()
+  await expectCentered(page)
   expect(state.items.some(m => m.id === 30)).toBe(true)
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '操作确认' })).toBeHidden()
@@ -173,6 +176,7 @@ test('partial batch failures retain failed selections', async ({ page }) => {
   await card(page, 26).getByRole('checkbox').check()
   await card(page, 25).getByRole('checkbox').check()
   await page.getByRole('button', { name: '批量删除' }).click()
+  await expectCentered(page)
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('已处理 1 张，1 张失败')
   await expect(card(page, 26).getByRole('checkbox')).toBeChecked()

@@ -98,7 +98,7 @@ function ServiceEditor(props: {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <If when={!fresh}>
           <Button onPress={props.remove} style={{ paddingVertical: 10 }}>
-            <Text style={{ color: props.colors.danger, fontSize: 13 }}>删除服务</Text>
+            <Text style={{ color: props.colors.secondary, fontSize: 13 }}>删除服务</Text>
           </Button>
         </If>
         <View style={{ flex: 1 }} />

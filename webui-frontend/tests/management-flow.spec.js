@@ -1,3 +1,4 @@
+import { expectCentered } from './modal-geometry.js'
 import {expect,test} from '@playwright/test'
 async function setup(page){
  await page.addInitScript(()=>localStorage.setItem('yt_token','test-only'))
@@ -60,6 +61,7 @@ test('failed requests retain grants and restart requires a deliberate click',asy
  await expect(page.getByText('管理员 QQ 必须是完整数字 ID')).toBeVisible()
  await expect(page.getByLabel('管理员 QQ 1')).toHaveValue('bad-id')
  await page.locator('#app').getByRole('button',{name:'重启云团',exact:true}).click()
+ await expectCentered(page)
  expect(writes).toEqual([])
  await page.getByRole('button',{name:'取消',exact:true}).click()
  await expect(page.getByRole('dialog', { name: '操作确认' })).toBeHidden()
@@ -78,6 +80,7 @@ test('official owner edits are explicit and preserve the OneBot owner',async({pa
  const input=page.getByLabel('官方主人绑定标识')
  await input.fill('qq-official_user_123_A\nqq-official_group_123_G/B')
  await page.getByRole('button',{name:'保存官方身份'}).click()
+ await expectCentered(page)
  expect(writes).toHaveLength(0)
  await page.getByRole('button',{name:'确认保存'}).click()
  await expect(page.getByRole('dialog', { name: '操作确认' })).toBeHidden()

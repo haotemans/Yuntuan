@@ -1,5 +1,6 @@
 import { cleanup, computed, host, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
-import { Dialog, Link, NumberInput, Popover } from 'nsh/base'
+import { CenteredDialog } from './Modal'
+import { Link, NumberInput, Popover } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
 import { Action, Field } from './ProfileFields'
 import { read, surface, type Theme } from './DataControls'
@@ -320,14 +321,13 @@ export function Schedules(props: PageProps) {
           </If>
         </View>
       </View>
-      <Dialog open={!!deleting()} accessibilityLabel="操作确认" onOpenChange={event => { if (!event.open) deleting.set(null) }}
-        backdropStyle={{ backgroundColor: 'rgba(15,23,42,.34)' }} style={{ ...surface(colors()), width: Math.min(380, windowSize().width - 24) }}>
+      <CenteredDialog open={!!deleting()} label="操作确认" colors={colors()} close={() => deleting.set(null)}>
         <Text style={body()}>{agent() ? '删除计划后保留已创建任务，正在执行的任务需在任务回放中取消。' : '删除定时任务「' + deleting()?.title + '」？'}</Text>
         <View style={{ ...row, justifyContent: 'flex-end' }}>
           <Action colors={colors()} label="取消" onPress={() => deleting.set(null)} />
           <Action colors={colors()} label={agent() ? '确认' : '删除任务'} primary onPress={() => { const item = deleting(); if (item) change('delete', item) }} />
         </View>
-      </Dialog>
+      </CenteredDialog>
     </Panel>
   )
 }

@@ -1,5 +1,5 @@
-import { cleanup, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
-import { Dialog } from 'nsh/base'
+import { cleanup, host, nativeComponent, signal, Text, View } from 'nsh'
+import { CenteredDialog } from './Modal'
 import { pluginDuration, type Plugin } from '../plugin-ui'
 import { Label, surface, type Theme } from './DataControls'
 import { Action, Field } from './ProfileFields'
@@ -139,14 +139,13 @@ export function Watches(props: Theme & { session: string }) {
         </View>}
       </Each>
       <Label colors={props.colors} muted text="需要官方 CLI 已登录。定时检查复用云团已有 Tool 权限和插件调用统计，检查失败只记录异常，不会自动重新分享。" />
-      <Dialog open={!!deleting()} onOpenChange={e => { if (!e.open) deleting.set(null) }} accessibilityLabel="确认删除守护"
-        backdropStyle={{ backgroundColor: 'rgba(15,23,42,.35)' }} style={{ ...surface(props.colors), width: Math.min(windowSize().width - 32, 400) }}>
+      <CenteredDialog open={!!deleting()} label="确认删除守护" colors={props.colors} width={400} close={() => deleting.set(null)}>
         <Label colors={props.colors} text="删除这条分享守护任务？不会删除网盘中的文件。" />
         <View style={line}>
           <Action colors={props.colors} label="取消" onPress={() => deleting.set(null)} />
           <Action colors={props.colors} label="确认删除" onPress={() => change('delete', deleting() || undefined)} />
         </View>
-      </Dialog>
+      </CenteredDialog>
     </View>
   )
 }

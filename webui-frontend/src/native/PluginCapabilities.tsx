@@ -1,5 +1,5 @@
-import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
-import { Dialog } from 'nsh/base'
+import { cleanup, computed, host, signal, Text, View } from 'nsh'
+import { CenteredDialog } from './Modal'
 import { scopePreview, type Capability, type Plugin } from '../plugin-ui'
 import { Action, Field } from './ProfileFields'
 import { Picker, request, Toggle } from './OpsControls'
@@ -129,9 +129,7 @@ export function PluginCapabilities(props: Props) {
           )}
         </Each>
       </View>
-      <Dialog open={!!selected()} onOpenChange={e => { if (!e.open && !saving()) { selected.set(null); error.set('') } }}
-        accessibilityLabel="编辑会话范围" backdropStyle={{ backgroundColor: 'rgba(15,23,42,.35)' }}
-        style={{ ...surface(props.colors), width: Math.min(470, windowSize().width - 32) }}>
+      <CenteredDialog open={!!selected()} label="编辑会话范围" colors={props.colors} width={470} close={() => { if (!saving()) { selected.set(null); error.set('') } }}>
         <Label colors={props.colors} strong text={'会话范围 · ' + (selected()?.name || '')} />
         <Label colors={props.colors} muted text="此范围与插件设置、账号权限共同生效。" />
         <Picker colors={props.colors} label="会话范围" placeholder="全部会话" value={mode()} items={scopes} onChange={v => mode.set(v)} disabled={saving()} />
@@ -144,7 +142,7 @@ export function PluginCapabilities(props: Props) {
           <Action colors={props.colors} label="取消" disabled={saving()} onPress={() => { selected.set(null); error.set('') }} />
           <Action colors={props.colors} primary label="保存范围" disabled={saving()} onPress={() => change(selected() || undefined, true)} />
         </View>
-      </Dialog>
+      </CenteredDialog>
     </View>
   )
 }

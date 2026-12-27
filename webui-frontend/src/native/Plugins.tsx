@@ -23,11 +23,11 @@ function navigate(url: string) {
 function PluginCard(props: { item: Plugin, busy: boolean, width: number, colors: PaletteTokens, toggle: () => void }) {
   const link = computed(() => '/plugins/' + encodeURIComponent(props.item.name) + '?tab=')
   const tint = computed(() => props.busy || props.item.tone === 'working' ? props.colors.primary
-    : props.item.tone === 'success' ? props.colors.ok : props.item.tone === 'muted' ? props.colors.muted : props.colors.danger)
+    : props.item.tone === 'success' ? props.colors.ok : props.item.tone === 'error' ? props.colors.danger : props.colors.muted)
   return (
     <View web={{ element: 'article' }} accessibilityLabel={props.item.title}
       style={{ width: props.width, borderRadius: 18, borderWidth: 1, backgroundColor: props.colors.surface,
-        borderColor: props.item.attention ? props.colors.danger : props.colors.border }}>
+        borderColor: props.colors.border }}>
       <Button accessibilityLabel={'查看' + props.item.title + '详情'} onPress={() => navigate(link() + 'overview')}
         style={{ padding: 18, gap: 12, flexGrow: 1, alignItems: 'stretch', borderRadius: 18 }}
         hoverStyle={{ backgroundColor: props.colors.surfaceSoft }}>
@@ -36,10 +36,7 @@ function PluginCard(props: { item: Plugin, busy: boolean, width: number, colors:
             backgroundColor: props.colors.primarySoft }}>
             <Text style={{ fontSize: 19, fontWeight: '600', color: props.colors.primary }}>{props.item.title[0]}</Text>
           </View>
-          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: tint() }} />
-            <Text style={{ color: tint(), fontSize: 12 }}>{props.busy ? '正在应用' : props.item.label}</Text>
-          </View>
+          <Text style={{ color: tint(), fontSize: 12 }}>{props.busy ? '正在应用' : props.item.label}</Text>
         </View>
         <Text role="header" accessibilityLevel={2} style={{ color: props.colors.text, fontSize: 18, fontWeight: '600' }}>{props.item.title}</Text>
         <Text style={{ color: props.colors.secondary, fontSize: 13, lineHeight: 21, minHeight: 42, flexGrow: 1 }}>{props.item.purpose}</Text>

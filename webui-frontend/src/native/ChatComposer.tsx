@@ -104,7 +104,6 @@ function Inspector(props: Theme & { info: Details, state: State }) {
           <Each of={props.info.decisions}>
             {row => (
               <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: row().action === 'ignore' ? props.colors.muted : props.colors.primary }} />
                 <Text style={{ color: props.colors.text, fontSize: 12, flex: 1 }}>{row().action + ' · ' + row().reason}</Text>
                 <Text style={note()}>{row().elapsed}</Text>
               </View>
@@ -208,7 +207,7 @@ export default function ChatComposer(props: Theme & { dark: boolean, width: numb
         <Draft onState={next => state.set(next)} style={{ width: '100%', minHeight: 28, maxHeight: 200 }} />
         <If when={state().dirty}>
           <View role="status" style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-            <Text style={{ fontSize: 11, color: props.colors.danger }}>模型设置未应用</Text>
+            <Text style={{ fontSize: 11, color: props.colors.secondary }}>模型设置未应用</Text>
             <Button onPress={() => toggle(true)}>
               <Text style={{ fontSize: 12, color: props.colors.primary }}>继续设置</Text>
             </Button>

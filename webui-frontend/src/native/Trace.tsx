@@ -175,7 +175,6 @@ function EventItem(props: Theme & { row: Row, selected: boolean, history: boolea
       style={{ ...surface(props.colors), gap: 8, alignItems: 'stretch', width: '100%', padding: 13,
         borderColor: props.selected ? props.colors.primary : props.colors.border }}>
       <View style={inline}>
-        <View style={{ borderRadius: 3, width: 6, height: 6, backgroundColor: color(props.row.kind, props.colors) }} />
         <Badge colors={props.colors} color={color(props.row.kind, props.colors)} text={props.row.title} />
         <If when={props.row.kind === 'DecisionMade' && action(p())}>
           <Badge colors={props.colors} color={p().fallback ? props.colors.danger : color(p().action, props.colors)} text={action(p())} />

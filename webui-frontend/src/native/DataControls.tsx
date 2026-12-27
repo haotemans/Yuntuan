@@ -26,12 +26,12 @@ export function Label(props: Theme & { text: string, muted?: boolean, danger?: b
   )
 }
 
-export function Action(props: Theme & { label: string, onPress: () => void, disabled?: boolean, danger?: boolean }) {
+export function Action(props: Theme & { label: string, onPress: () => void, disabled?: boolean }) {
   return (
     <Button disabled={!!props.disabled} onPress={() => props.onPress()} hoverStyle={{ opacity: .8 }}
       style={{ justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, height: 32, borderRadius: 8,
-        opacity: props.disabled ? .5 : 1, backgroundColor: props.danger ? props.colors.dangerSoft : props.colors.primarySoft }}>
-      <Text style={{ fontSize: 13, color: props.danger ? props.colors.danger : props.colors.primary }}>{props.label}</Text>
+        opacity: props.disabled ? .5 : 1, backgroundColor: props.colors.primarySoft }}>
+      <Text style={{ fontSize: 13, color: props.colors.primary }}>{props.label}</Text>
     </Button>
   )
 }

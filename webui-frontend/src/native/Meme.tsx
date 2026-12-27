@@ -1,5 +1,6 @@
 import { cleanup, computed, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
-import { Dialog, Input } from 'nsh/base'
+import { CenteredDialog } from './Modal'
+import { Input } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
 import { palette } from './palette'
 import { read, ReplayFilter, surface, type Theme } from './DataControls'
@@ -252,15 +253,14 @@ export function Meme(props: PageProps) {
           </View>
         </View>
       </View>
-      <Dialog open={deletion() != null} accessibilityLabel="操作确认" onOpenChange={event => { if (!event.open) deletion.set(null) }}
-        backdropStyle={{ backgroundColor: 'rgba(15,23,42,.34)' }} style={{ ...surface(colors()), width: Math.min(380, windowSize().width - 24) }}>
+      <CenteredDialog open={deletion() != null} label="操作确认" colors={colors()} close={() => deletion.set(null)}>
         <Text style={body()}>{deletion() ? '确认永久删除表情包 #' + deletion() + ' 及图片文件？' :
           '确认永久删除选中的 ' + selected().length + ' 张表情包及图片文件？'}</Text>
         <View style={{ ...inline, justifyContent: 'flex-end' }}>
           <Action colors={colors()} label="取消" onPress={() => deletion.set(null)} />
           <Action colors={colors()} label="确认删除" primary onPress={remove} />
         </View>
-      </Dialog>
+      </CenteredDialog>
     </Panel>
   )
 }

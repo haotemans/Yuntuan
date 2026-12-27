@@ -69,7 +69,6 @@ html.dark {
   --yt-controls-scheme: dark;
   --yt-on-primary: #07111f;
   --yt-peak: #bfdbfe;
-  --yt-tri-gradient: linear-gradient(135deg, #3b82f6 0%, #60a5fa 52%, #ef4444 100%);
   --yt-bg: #0b0f17;
   --yt-sidebar-bg: #0f1623;
   --yt-surface: #111827;
@@ -122,9 +121,8 @@ html.dark {
   --yt-jk-punc: #64748b;
 }
 
-/* 红白蓝渐变主题变量（5 套可选预设） */
+/* 主题变量（5 套可选预设） */
 :root {
-  --yt-tri-gradient: linear-gradient(135deg, #1d4ed8 0%, #3b82f6 52%, #dc2626 100%);
   --yt-ambient-bg: radial-gradient(900px 420px at 0% 0%, rgba(29, 78, 216, 0.055), transparent 62%), radial-gradient(760px 380px at 100% 100%, rgba(100, 116, 139, 0.045), transparent 62%);
 }
 
@@ -142,11 +140,9 @@ html.dark {
   --yt-primary-soft: rgba(30, 64, 175, 0.09);
   --yt-danger: #e11d48;
   --yt-danger-soft: rgba(225, 29, 72, 0.1);
-  --yt-tri-gradient: linear-gradient(120deg, #1e40af 0%, #f8fafc 50%, #e11d48 100%);
   --yt-ambient-bg: linear-gradient(125deg, rgba(30, 64, 175, 0.06) 0%, rgba(255, 255, 255, 0) 48%, rgba(100, 116, 139, 0.06) 100%);
 }
 html.dark[data-theme-preset="tricolor-silk"] {
-  --yt-tri-gradient: linear-gradient(120deg, #3b82f6 0%, #94a3b8 50%, #fb7185 100%);
   --yt-peak: #bfdbfe;
   --yt-bg: #0a0f1c;
   --yt-sidebar-bg: #0d1424;
@@ -171,11 +167,9 @@ html.dark[data-theme-preset="tricolor-silk"] {
   --yt-ring: rgba(17, 24, 39, 0.18);
   --yt-ok: #374151;
   --yt-danger: #dc2626;
-  --yt-tri-gradient: linear-gradient(135deg, #111827 0%, #64748b 55%, #e2e8f0 100%);
   --yt-ambient-bg: none;
 }
 html.dark[data-theme-preset="obsidian-mono"] {
-  --yt-tri-gradient: linear-gradient(135deg, #f4f4f5 0%, #a1a1aa 55%, #52525b 100%);
   --yt-peak: #94a3b8;
   --yt-bg: #09090b;
   --yt-sidebar-bg: #0f0f12;
@@ -203,11 +197,9 @@ html.dark[data-theme-preset="obsidian-mono"] {
   --yt-ring: rgba(15, 118, 110, 0.24);
   --yt-ok: #0f766e;
   --yt-danger: #dc2626;
-  --yt-tri-gradient: linear-gradient(135deg, #0f766e 0%, #14b8a6 52%, #0284c7 100%);
   --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(15, 118, 110, 0.07), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(2, 132, 199, 0.05), transparent 60%);
 }
 html.dark[data-theme-preset="celadon-jade"] {
-  --yt-tri-gradient: linear-gradient(135deg, #14b8a6 0%, #2dd4bf 52%, #38bdf8 100%);
   --yt-peak: #99f6e4;
   --yt-bg: #071312;
   --yt-sidebar-bg: #0a1816;
@@ -235,11 +227,9 @@ html.dark[data-theme-preset="celadon-jade"] {
   --yt-ring: rgba(180, 83, 9, 0.24);
   --yt-ok: #b45309;
   --yt-danger: #dc2626;
-  --yt-tri-gradient: linear-gradient(135deg, #b45309 0%, #f59e0b 52%, #dc2626 100%);
   --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(245, 158, 11, 0.08), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(180, 83, 9, 0.05), transparent 60%);
 }
 html.dark[data-theme-preset="amber-paper"] {
-  --yt-tri-gradient: linear-gradient(135deg, #d97706 0%, #fbbf24 52%, #f87171 100%);
   --yt-peak: #fde68a;
   --yt-bg: #130f0b;
   --yt-sidebar-bg: #18130e;
@@ -267,11 +257,9 @@ html.dark[data-theme-preset="amber-paper"] {
   --yt-ring: rgba(79, 70, 229, 0.24);
   --yt-ok: #4f46e5;
   --yt-danger: #e11d48;
-  --yt-tri-gradient: linear-gradient(135deg, #3730a3 0%, #6366f1 52%, #ec4899 100%);
   --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(79, 70, 229, 0.075), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(139, 92, 246, 0.055), transparent 60%);
 }
 html.dark[data-theme-preset="nebula-indigo"] {
-  --yt-tri-gradient: linear-gradient(135deg, #6366f1 0%, #818cf8 52%, #f472b6 100%);
   --yt-peak: #c7d2fe;
   --yt-bg: #0b0a18;
   --yt-sidebar-bg: #0f0e20;
@@ -432,10 +420,6 @@ main section[role="group"], main article[aria-label]:has(button[aria-label^="进
       color-mix(in srgb, var(--yt-end-tint, var(--yt-tint)) 1%, transparent) 52%, transparent);
   transition: box-shadow .3s var(--yt-ease);
 }
-main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:nth-child(3n+2),
-main section[role="group"]:nth-child(3n+2) { --yt-tint: #0d9488; }
-main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:nth-child(3n),
-main section[role="group"]:nth-child(3n) { --yt-tint: #d97706; }
 main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:hover,
 main article[aria-label]:has(button[aria-label^="进入 "],button[aria-label^="查看"]):hover { box-shadow: var(--yt-card-shadow-hover); }
 /* NSH's full-viewport modal contains the backdrop followed by the content.
@@ -448,8 +432,39 @@ main article[aria-label]:has(button[aria-label^="进入 "],button[aria-label^="�
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 24px);
   overflow-y: auto !important;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
   box-shadow: 0 14px 42px rgb(15 23 42 / 16%);
+  & > * { flex-shrink: 0; }
+}
+.yt-meme-preview {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 12px;
+  border: 0;
+  border-radius: 14px;
+  color: var(--yt-ink-1);
+  background: var(--yt-surface);
+}
+.yt-meme-preview::backdrop { background: rgba(15, 23, 42, .32); }
+.yt-meme-preview button {
+  display: block;
+  margin: 0 0 8px auto;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--yt-hover-bg);
+  color: inherit;
+  cursor: pointer;
+}
+.yt-meme-preview img {
+  display: block;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100dvh - 100px);
+  object-fit: contain;
 }
 .yt-setting-range { cursor: pointer; accent-color: var(--yt-primary); margin: 0; padding: 0; }
 .yt-provider-mark { display: block; object-fit: contain; }
@@ -486,7 +501,4 @@ aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border)
 
 main :is([role="region"], section):is([aria-label="角色模型路由"], [aria-label="人设名片"]) {
   --yt-end-tint: var(--yt-peak);
-}
-main [aria-label="角色模型路由"] [aria-label="插件管理 ↗"] {
-  border-radius: 18px !important;
 }

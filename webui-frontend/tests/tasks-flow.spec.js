@@ -1,3 +1,4 @@
+import { expectCentered } from './modal-geometry.js'
 import { expect, test } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 
@@ -157,6 +158,7 @@ test('creates a daily tool task from the navigation and manages its result and t
   await row.getByRole('button', { name: '暂停' }).click()
   await expect(row.getByRole('button', { name: '立即执行' })).toBeDisabled()
   await row.getByRole('button', { name: '删除' }).click()
+  await expectCentered(page)
   await page.getByRole('button', { name: '删除任务', exact: true }).click()
   await expect(page.getByText('暂无定时任务')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

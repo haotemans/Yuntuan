@@ -1,3 +1,4 @@
+import { expectCentered } from './modal-geometry.js'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
@@ -59,6 +60,7 @@ test('template and edited Q&A survive saving and reload; rollback restores both 
   await expect(page.getByRole('textbox', { name: '云团回复', exact: true }).last()).toHaveValue('简洁且俏皮的回答。')
   const old = page.getByRole('group', { name: /^版本 v\d+$/ }).filter({ has: page.getByText('v1', { exact: true }) })
   await old.getByRole('button', { name: '回滚', exact: true }).click()
+  await expectCentered(page, '回滚人设')
   await page.getByRole('button', { name: '确认', exact: true }).click()
   await expect(page.getByPlaceholder('输入人物性格系统提示词')).toHaveValue('旧版性格')
   await expect(page.getByRole('group', { name: /^示例 \d+$/ })).toHaveCount(0)

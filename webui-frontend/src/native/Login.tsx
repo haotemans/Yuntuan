@@ -64,7 +64,6 @@ export default function Login(props: { dark: boolean, preset?: string, onLogin: 
                   flexDirection: 'row', gap: 10, alignItems: 'center', paddingVertical: 9, paddingHorizontal: 14, borderRadius: 8,
                   borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)', backgroundColor: 'rgba(255,255,255,0.05)',
                 }}>
-                  <View style={{ backgroundColor: '#93c5fd', width: 6, height: 6, borderRadius: 3 }} />
                   <Text style={{ fontSize: 13, color: '#e2e8f0' }}>{label()}</Text>
                 </View>
               )}

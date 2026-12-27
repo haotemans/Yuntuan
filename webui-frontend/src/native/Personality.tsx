@@ -1,6 +1,6 @@
 import { BrandIcon } from './Navigation'
 import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
-import { Dialog } from 'nsh/base'
+import { CenteredDialog } from './Modal'
 import { Panel, type PageProps } from './Panel'
 import { palette } from './palette'
 import { Action, Field } from './ProfileFields'
@@ -201,8 +201,8 @@ export function Personality(props: PageProps) {
               <Text style={heading()}>版本差异对比</Text>
               <Each of={lines()} key="index">
                 {line => (
-                  <Text style={{ ...help(), backgroundColor: line().tag === '-' ? colors().dangerSoft :
-                    line().tag === '+' ? colors().primarySoft : line().tag === '~' ? colors().surfaceSoft : 'transparent' }}>
+                  <Text style={{ ...help(), backgroundColor: line().tag === '+' ? colors().primarySoft :
+                    line().tag === '-' || line().tag === '~' ? colors().surfaceSoft : 'transparent' }}>
                     {line().tag + ' ' + line().text}
                   </Text>
                 )}
@@ -241,15 +241,13 @@ export function Personality(props: PageProps) {
           </View>
         </View>
       </View>
-      <Dialog open={!!rollback()} accessibilityLabel="回滚人设" onOpenChange={event => { if (!event.open) rollback.set(0) }}
-        backdropStyle={{ backgroundColor: 'rgba(15,23,42,.34)' }}
-        style={{ ...card(), width: Math.min(380, windowSize().width - 24) }}>
+      <CenteredDialog open={!!rollback()} label="回滚人设" colors={colors()} close={() => rollback.set(0)}>
         <Text style={help()}>{'确认以 v' + rollback() + ' 的提示词和回复示例生成并激活新版本？'}</Text>
         <View style={{ ...row, justifyContent: 'flex-end' }}>
           <Action colors={colors()} label="取消" onPress={() => rollback.set(0)} />
           <Action colors={colors()} label="确认" primary onPress={() => perform(restore)} />
         </View>
-      </Dialog>
+      </CenteredDialog>
     </Panel>
   )
 }

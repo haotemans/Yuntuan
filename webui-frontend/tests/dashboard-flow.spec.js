@@ -1,3 +1,4 @@
+import { expectCenteredPanel } from './modal-geometry.js'
 import { expect, test } from '@playwright/test'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -396,8 +397,11 @@ test('preset picker persists all six palettes, dismisses outside and restores fo
   await expect(page.getByRole('region',{name:'Token 消耗热力图'})).toHaveCSS('background-color','rgb(19, 18, 38)')
   await page.keyboard.press('Control+k')
   const search = page.getByRole('combobox',{name:'搜索页面、渠道或功能'})
+  await expectCenteredPanel(page, page.locator('.yt-cmdk-panel'))
+  await page.screenshot({ path: '../data/artifacts/admin-layout-quickjump.png', animations: 'disabled' })
   await search.fill('不存在的入口')
   await expect(page.getByText('没有匹配的功能入口')).toBeVisible()
+  await expectCenteredPanel(page, page.locator('.yt-cmdk-panel'))
   await search.fill('OneBot')
   await expect(page.getByRole('option')).toHaveCount(2)
   await search.press('ArrowDown')
