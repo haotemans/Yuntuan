@@ -24,6 +24,8 @@
 
 ## 面板交互
 
+[面板能力清单](../../../webui-frontend/nsh.json)分别登记 `personality.experience`、`personality.toggleExperience` 和 `personality.review`，沿用现有管理员认证。浏览器回归通过打包后的页面操作这些入口。
+
 版本对比用行首符号标识增删，删除行使用浅色背景。回滚前在窗口中央确认目标版本。
 
 NSH 控制提示词、最多 20 组问答、版本列表和回滚确认。刷新历史保留草稿，对比只读取选中的两个版本，包括示例变化。
