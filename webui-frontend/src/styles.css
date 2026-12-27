@@ -4,7 +4,7 @@
   color-scheme: light dark;
   --yt-controls-scheme: light;
   --yt-on-primary: #fff;
-  --yt-peak: var(--yt-danger);
+  --yt-peak: #172e74;
   --yt-bg: #f5f7fa;
   --yt-sidebar-bg: #ffffff;
   --yt-surface: #ffffff;
@@ -68,7 +68,7 @@
 html.dark {
   --yt-controls-scheme: dark;
   --yt-on-primary: #07111f;
-  --yt-peak: var(--yt-danger);
+  --yt-peak: #bfdbfe;
   --yt-tri-gradient: linear-gradient(135deg, #3b82f6 0%, #60a5fa 52%, #ef4444 100%);
   --yt-bg: #0b0f17;
   --yt-sidebar-bg: #0f1623;
@@ -125,16 +125,16 @@ html.dark {
 /* 红白蓝渐变主题变量（5 套可选预设） */
 :root {
   --yt-tri-gradient: linear-gradient(135deg, #1d4ed8 0%, #3b82f6 52%, #dc2626 100%);
-  --yt-ambient-bg: radial-gradient(900px 420px at 0% 0%, rgba(29, 78, 216, 0.055), transparent 62%), radial-gradient(760px 380px at 100% 100%, rgba(220, 38, 38, 0.045), transparent 62%);
+  --yt-ambient-bg: radial-gradient(900px 420px at 0% 0%, rgba(29, 78, 216, 0.055), transparent 62%), radial-gradient(760px 380px at 100% 100%, rgba(100, 116, 139, 0.045), transparent 62%);
 }
 
 html.dark {
-  --yt-ambient-bg: radial-gradient(900px 420px at 0% 0%, rgba(59, 130, 246, 0.11), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(239, 68, 68, 0.08), transparent 60%);
+  --yt-ambient-bg: radial-gradient(900px 420px at 0% 0%, rgba(59, 130, 246, 0.11), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(100, 116, 139, 0.08), transparent 60%);
 }
 
 :root[data-theme-preset="tricolor-silk"] {
   --yt-surface: #f8fafc;
-  --yt-peak: #e11d48;
+  --yt-peak: #172554;
   --yt-bg: #f6f8fc;
   --yt-soft-bg: #eef2ff;
   --yt-card-border: #dde5f4;
@@ -143,11 +143,11 @@ html.dark {
   --yt-danger: #e11d48;
   --yt-danger-soft: rgba(225, 29, 72, 0.1);
   --yt-tri-gradient: linear-gradient(120deg, #1e40af 0%, #f8fafc 50%, #e11d48 100%);
-  --yt-ambient-bg: linear-gradient(125deg, rgba(30, 64, 175, 0.06) 0%, rgba(255, 255, 255, 0) 48%, rgba(225, 29, 72, 0.06) 100%);
+  --yt-ambient-bg: linear-gradient(125deg, rgba(30, 64, 175, 0.06) 0%, rgba(255, 255, 255, 0) 48%, rgba(100, 116, 139, 0.06) 100%);
 }
 html.dark[data-theme-preset="tricolor-silk"] {
   --yt-tri-gradient: linear-gradient(120deg, #3b82f6 0%, #94a3b8 50%, #fb7185 100%);
-  --yt-peak: var(--yt-danger);
+  --yt-peak: #bfdbfe;
   --yt-bg: #0a0f1c;
   --yt-sidebar-bg: #0d1424;
   --yt-surface: #11192c;
@@ -155,7 +155,7 @@ html.dark[data-theme-preset="tricolor-silk"] {
   --yt-card-border: #24324f;
   --yt-primary: #60a5fa;
   --yt-danger: #fb7185;
-  --yt-ambient-bg: linear-gradient(125deg, rgba(59, 130, 246, 0.12) 0%, rgba(15, 23, 42, 0) 50%, rgba(244, 63, 94, 0.11) 100%);
+  --yt-ambient-bg: linear-gradient(125deg, rgba(59, 130, 246, 0.12) 0%, rgba(15, 23, 42, 0) 50%, rgba(100, 116, 139, 0.11) 100%);
 }
 
 :root[data-theme-preset="obsidian-mono"] {
@@ -176,7 +176,7 @@ html.dark[data-theme-preset="tricolor-silk"] {
 }
 html.dark[data-theme-preset="obsidian-mono"] {
   --yt-tri-gradient: linear-gradient(135deg, #f4f4f5 0%, #a1a1aa 55%, #52525b 100%);
-  --yt-peak: var(--yt-danger);
+  --yt-peak: #94a3b8;
   --yt-bg: #09090b;
   --yt-sidebar-bg: #0f0f12;
   --yt-surface: #141417;
@@ -192,7 +192,7 @@ html.dark[data-theme-preset="obsidian-mono"] {
 
 :root[data-theme-preset="celadon-jade"] {
   --yt-surface: #f8fcfb;
-  --yt-peak: #14b8a6;
+  --yt-peak: #134e4a;
   --yt-bg: #f4f9f8;
   --yt-soft-bg: #ebf5f3;
   --yt-card-border: #d6e8e4;
@@ -208,7 +208,7 @@ html.dark[data-theme-preset="obsidian-mono"] {
 }
 html.dark[data-theme-preset="celadon-jade"] {
   --yt-tri-gradient: linear-gradient(135deg, #14b8a6 0%, #2dd4bf 52%, #38bdf8 100%);
-  --yt-peak: var(--yt-danger);
+  --yt-peak: #99f6e4;
   --yt-bg: #071312;
   --yt-sidebar-bg: #0a1816;
   --yt-surface: #0d1e1c;
@@ -224,7 +224,7 @@ html.dark[data-theme-preset="celadon-jade"] {
 
 :root[data-theme-preset="amber-paper"] {
   --yt-surface: #fffcf7;
-  --yt-peak: #f59e0b;
+  --yt-peak: #78350f;
   --yt-bg: #faf7f2;
   --yt-soft-bg: #f5efe6;
   --yt-card-border: #e9dfd1;
@@ -236,11 +236,11 @@ html.dark[data-theme-preset="celadon-jade"] {
   --yt-ok: #b45309;
   --yt-danger: #dc2626;
   --yt-tri-gradient: linear-gradient(135deg, #b45309 0%, #f59e0b 52%, #dc2626 100%);
-  --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(245, 158, 11, 0.08), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(220, 38, 38, 0.05), transparent 60%);
+  --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(245, 158, 11, 0.08), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(180, 83, 9, 0.05), transparent 60%);
 }
 html.dark[data-theme-preset="amber-paper"] {
   --yt-tri-gradient: linear-gradient(135deg, #d97706 0%, #fbbf24 52%, #f87171 100%);
-  --yt-peak: var(--yt-danger);
+  --yt-peak: #fde68a;
   --yt-bg: #130f0b;
   --yt-sidebar-bg: #18130e;
   --yt-surface: #1d1711;
@@ -251,12 +251,12 @@ html.dark[data-theme-preset="amber-paper"] {
   --yt-active-bg: rgba(245, 158, 11, 0.18);
   --yt-ok: #f59e0b;
   --yt-danger: #f87171;
-  --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(245, 158, 11, 0.12), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(248, 113, 113, 0.08), transparent 60%);
+  --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(245, 158, 11, 0.12), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(180, 83, 9, 0.08), transparent 60%);
 }
 
 :root[data-theme-preset="nebula-indigo"] {
   --yt-surface: #ffffff;
-  --yt-peak: #ec4899;
+  --yt-peak: #312e81;
   --yt-bg: #f6f6fc;
   --yt-soft-bg: #eef0fb;
   --yt-card-border: #e0e3f5;
@@ -268,11 +268,11 @@ html.dark[data-theme-preset="amber-paper"] {
   --yt-ok: #4f46e5;
   --yt-danger: #e11d48;
   --yt-tri-gradient: linear-gradient(135deg, #3730a3 0%, #6366f1 52%, #ec4899 100%);
-  --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(79, 70, 229, 0.075), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(236, 72, 153, 0.055), transparent 60%);
+  --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(79, 70, 229, 0.075), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(139, 92, 246, 0.055), transparent 60%);
 }
 html.dark[data-theme-preset="nebula-indigo"] {
   --yt-tri-gradient: linear-gradient(135deg, #6366f1 0%, #818cf8 52%, #f472b6 100%);
-  --yt-peak: var(--yt-danger);
+  --yt-peak: #c7d2fe;
   --yt-bg: #0b0a18;
   --yt-sidebar-bg: #0f0e20;
   --yt-surface: #131226;
@@ -283,7 +283,7 @@ html.dark[data-theme-preset="nebula-indigo"] {
   --yt-active-bg: rgba(129, 140, 248, 0.18);
   --yt-ok: #818cf8;
   --yt-danger: #fb7185;
-  --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(99, 102, 241, 0.14), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(236, 72, 153, 0.11), transparent 60%);
+  --yt-ambient-bg: radial-gradient(880px 420px at 0% 0%, rgba(99, 102, 241, 0.14), transparent 60%), radial-gradient(760px 380px at 100% 100%, rgba(139, 92, 246, 0.11), transparent 60%);
 }
 
 :root[data-theme-preset] {
@@ -432,23 +432,24 @@ main section[role="group"], main article[aria-label]:has(button[aria-label^="进
       color-mix(in srgb, var(--yt-end-tint, var(--yt-tint)) 1%, transparent) 52%, transparent);
   transition: box-shadow .3s var(--yt-ease);
 }
-main :is([role="region"], section, article):is([aria-label="QQ 官方机器人"], [aria-label="运行维护"]),
-main [aria-label="运行指标"] > [role="group"]:nth-child(3n) { --yt-tint: var(--yt-danger); }
 main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:nth-child(3n+2),
 main section[role="group"]:nth-child(3n+2) { --yt-tint: #0d9488; }
 main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:nth-child(3n),
 main section[role="group"]:nth-child(3n) { --yt-tint: #d97706; }
-main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"], [aria-label="运行指标"]) > [role="group"]:hover,
+main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:hover,
 main article[aria-label]:has(button[aria-label^="进入 "],button[aria-label^="查看"]):hover { box-shadow: var(--yt-card-shadow-hover); }
-main [aria-label="运行指标"] > [role="group"]::after {
-  content: '';
-  position: absolute;
-  inset: 0 16px auto auto;
-  width: 26px;
-  height: 3px;
-  background: var(--yt-tint);
-  border-radius: 0 0 4px 4px;
-  pointer-events: none;
+/* NSH's full-viewport modal contains the backdrop followed by the content.
+   Center only that content so the backdrop still covers the entire screen. */
+[role="dialog"]:is([aria-label="操作确认"], [aria-label="回滚人设"], [aria-label="确认删除守护"], [aria-label="编辑会话范围"]) > :last-child {
+  position: absolute !important;
+  inset: 50% auto auto 50% !important;
+  translate: -50% -50% !important;
+  margin: 0 !important;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto !important;
+  overflow-wrap: anywhere;
+  box-shadow: 0 14px 42px rgb(15 23 42 / 16%);
 }
 .yt-setting-range { cursor: pointer; accent-color: var(--yt-primary); margin: 0; padding: 0; }
 .yt-provider-mark { display: block; object-fit: contain; }

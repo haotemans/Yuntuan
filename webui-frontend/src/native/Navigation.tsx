@@ -214,9 +214,8 @@ export function Header(props: HeaderProps) {
         </Button>
         <If when={width() > (props.chat ? 740 : 600)}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 16, paddingHorizontal: 10,
-            paddingVertical: 5, backgroundColor: props.connected ? colors().dangerSoft : colors().surfaceSoft }}>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: props.connected ? colors().danger : colors().muted }} />
-            <Text style={{ fontSize: 12, color: props.connected ? colors().danger : colors().muted }}>{props.connected ? '实时在线' : '重连中'}</Text>
+            paddingVertical: 5, backgroundColor: props.connected ? colors().primarySoft : colors().surfaceSoft }}>
+            <Text style={{ fontSize: 12, color: props.connected ? colors().ok : colors().muted }}>{props.connected ? '实时在线' : '重连中'}</Text>
           </View>
         </If>
         <If when={width() > 880 && props.mood}>

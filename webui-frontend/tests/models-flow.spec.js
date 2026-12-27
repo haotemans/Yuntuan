@@ -352,3 +352,37 @@ test('image protocol and image models round trip separately from chat models', a
   expect(stored().provider.newapi.models).toEqual(chat)
   await expect(page.getByText('生图 · nai-diffusion-5-curated', { exact: true })).toBeVisible()
 })
+
+test('provider confirmation stays centered after scrolling and resizing without saving on cancel', async ({ page }) => {
+  await page.setViewportSize({ width: 1272, height: 668 })
+  const { calls } = await openModels(page)
+  const remove = page.getByRole('button', { name: '删除', exact: true })
+  await remove.scrollIntoViewIfNeeded()
+  await remove.click()
+  const modal = page.getByRole('dialog', { name: '操作确认' })
+  const panel = modal.locator(':scope > :last-child')
+  const backdrop = modal.locator(':scope > :first-child')
+  await expect(panel).toContainText('newapi')
+  await expect(panel.getByRole('button', { name: '取消' })).toBeVisible()
+  for (const [width, height] of [[1272, 668], [390, 844], [320, 480]]) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(async () => {
+      const rect = await panel.boundingBox()
+      const shade = await backdrop.boundingBox()
+      if (!rect || !shade || rect.height > height - 24) return Infinity
+      return Math.max(Math.abs(rect.x + rect.width / 2 - width / 2), Math.abs(rect.y + rect.height / 2 - height / 2),
+        Math.abs(rect.width - Math.min(380, width - 24)), Math.abs(shade.x), Math.abs(shade.y),
+        Math.abs(shade.width - width), Math.abs(shade.height - height))
+    }).toBeLessThan(3)
+    await expect(modal.getByRole('button', { name: '确认删除' })).toBeInViewport({ ratio: 1 })
+    await expect(panel).toHaveCSS('opacity', '1')
+    await page.screenshot({ path: '../data/artifacts/admin-layout-provider-confirm-' + width + '.png', animations: 'disabled' })
+  }
+  await modal.getByRole('button', { name: '取消' }).click()
+  await expect(modal).toBeHidden()
+  await expect(remove).toBeVisible()
+  await remove.click()
+  await page.keyboard.press('Escape')
+  await expect(modal).toBeHidden()
+  expect(calls).toEqual(['read'])
+})

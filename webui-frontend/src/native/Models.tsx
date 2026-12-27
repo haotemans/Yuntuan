@@ -33,12 +33,12 @@ const input = (colors: PaletteTokens) => ({
   backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 8,
 })
 
-function Action(props: { label: string, colors: PaletteTokens, disabled?: boolean, danger?: boolean, run: () => void }) {
+function Action(props: { label: string, colors: PaletteTokens, disabled?: boolean, tone?: 'muted' | 'solid', run: () => void }) {
   return (
     <Button accessibilityLabel={props.label} disabled={props.disabled} onPress={props.run}
       hoverStyle={{ opacity: .8 }} style={{ opacity: props.disabled ? .5 : 1, paddingHorizontal: 10, borderRadius: 8,
-        height: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: props.colors.surfaceSoft }}>
-      <Text style={{ fontSize: 13, color: props.danger ? props.colors.danger : props.colors.primary }}>{props.label}</Text>
+        height: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: props.tone === 'solid' ? props.colors.primary : props.colors.surfaceSoft }}>
+      <Text style={{ fontSize: 13, color: props.tone === 'solid' ? props.colors.onPrimary : props.tone === 'muted' ? props.colors.secondary : props.colors.primary }}>{props.label}</Text>
     </Button>
   )
 }
@@ -207,7 +207,7 @@ function ProviderCard(props: {
       <Text style={{ fontSize: 12, color: props.colors.secondary }}>{props.usage || '暂无角色引用'}</Text>
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'space-between' }}>
         <Action colors={props.colors} label="配置与模型" run={expand} />
-        <Action colors={props.colors} label="删除" danger run={props.remove} />
+        <Action colors={props.colors} label="删除" tone="muted" run={props.remove} />
       </View>
       <If when={props.open}>
         <Drawer colors={props.colors} title={'配置与模型 · ' + props.provider.name} close={expand}>
@@ -522,13 +522,16 @@ export function Models(props: PageProps) {
             </View>
           </View>
         </If>
-        <Dialog open={!!removing()} accessibilityLabel="操作确认" onOpenChange={({ open }) => { if (!open) removing.set('') }}
+        <Dialog open={!!removing()} animation="fade" accessibilityLabel="操作确认" onOpenChange={({ open }) => { if (!open) removing.set('') }}
           backdropStyle={{ backgroundColor: 'rgba(15,23,42,.32)' }}
           style={{ width: Math.min(380, windowSize().width - 24), gap: 16, padding: 18, borderRadius: 14, backgroundColor: colors().surface }}>
-          <Text style={{ fontSize: 15, color: colors().text }}>{'确认删除服务商 ' + removing() + '？'}</Text>
+          <View style={{ gap: 8 }}>
+            <Text role="header" accessibilityLevel={2} style={{ fontSize: 17, fontWeight: '600', color: colors().text }}>删除服务商？</Text>
+            <Text style={{ fontSize: 14, color: colors().secondary }}>{'将移除「' + removing() + '」。保存配置后生效。'}</Text>
+          </View>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
-            <Action colors={colors()} label="取消" run={() => removing.set('')} />
-            <Action colors={colors()} label="确认" danger run={removeProvider} />
+            <Action colors={colors()} label="取消" tone="muted" run={() => removing.set('')} />
+            <Action colors={colors()} label="确认删除" tone="solid" run={removeProvider} />
           </View>
         </Dialog>
       </View>

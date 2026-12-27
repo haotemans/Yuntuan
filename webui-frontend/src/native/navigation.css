@@ -13,7 +13,7 @@
   bottom: 25%;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: var(--yt-tri-gradient);
+  background: var(--yt-primary);
 }
 [aria-label="功能域"] a[aria-current]:not([aria-current="false"])::before { left: -6px; }
 .yt-nav-icon { pointer-events: none; }
@@ -51,7 +51,7 @@
   padding: 6px;
   border: 1px solid var(--yt-card-border);
 }
-.yt-logout { color: var(--yt-danger); padding: 8px 14px; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.yt-logout { color: var(--yt-ink-2); padding: 8px 14px; background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .yt-logout:hover { background: var(--yt-hover-bg); }
 .yt-cmdk-kbd {
   font-family: var(--yt-font);
