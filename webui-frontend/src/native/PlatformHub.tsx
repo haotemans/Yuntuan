@@ -39,7 +39,7 @@ function ChannelCard(props: Theme & {
   return (
     <View web={{ element: 'article' }} accessibilityLabel={props.platform.title}
       style={{ flexGrow: 1, flexBasis: 310, minWidth: 0, gap: 14, padding: 18,
-        borderRadius: 12, borderWidth: 1, borderColor: props.colors.border, backgroundColor: props.colors.surface }}>
+        borderRadius: 18, borderWidth: 1, borderColor: props.colors.border, backgroundColor: props.colors.surface }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <Text role="header" accessibilityLevel={2} style={{ fontSize: 17, fontWeight: '700', color: props.colors.text }}>
           {props.platform.title}

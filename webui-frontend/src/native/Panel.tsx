@@ -40,7 +40,7 @@ function Segments(props: { panel: PanelProps, colors: PaletteTokens }) {
               : { selected: tab().selected, disabled: !!tab().disabled }}
             onPress={() => { if (!tab().disabled) tab().onPress() }}
             hoverStyle={{ backgroundColor: props.colors.surfaceSoft }}
-            style={{ borderRadius: 8, paddingHorizontal: 13, paddingVertical: 8, opacity: tab().disabled ? .5 : 1,
+            style={{ borderRadius: 20, paddingHorizontal: 13, paddingVertical: 8, opacity: tab().disabled ? .5 : 1,
               backgroundColor: tab().selected ? props.colors.primarySoft : props.colors.surface }}>
             <Text style={{ fontSize: 13, fontWeight: tab().selected ? '600' : '400',
               color: tab().selected ? props.colors.primary : props.colors.secondary }}>{tab().label}</Text>
@@ -54,7 +54,7 @@ function Segments(props: { panel: PanelProps, colors: PaletteTokens }) {
 export function Panel(props: PanelProps) {
   const colors = computed(() => palette(props.page.dark, props.page.preset))
   const compact = computed(() => windowSize().width < 900)
-  const padding = computed(() => compact() ? 16 : Math.max(20, Math.min(40, windowSize().width * .025)))
+  const padding = computed(() => compact() ? 14 : 24)
   return (
     <Scroll style={{ flex: 1, minWidth: 0, backgroundColor: colors().background }}>
       <View web={{ element: 'main' }} style={{ paddingHorizontal: padding(), paddingVertical: compact() ? 20 : padding(),
@@ -81,7 +81,7 @@ export function Panel(props: PanelProps) {
                 fontWeight: '600', color: colors().text, maxWidth: '100%' }}>{props.title}</Text>
               <If when={props.subtitle}>
                 {label => <Text accessibilityLiveRegion="polite" style={{ fontSize: 12, paddingHorizontal: 8, paddingVertical: 4,
-                  borderRadius: 6, color: colors().muted, backgroundColor: colors().surfaceSoft }}>{label()}</Text>}
+                  borderRadius: 12, color: colors().secondary, backgroundColor: colors().surfaceSoft }}>{label()}</Text>}
               </If>
             </View>
             <If when={props.actions?.length || props.notice || props.toggle}>
@@ -110,7 +110,7 @@ export function Panel(props: PanelProps) {
                       onPress={() => action().onPress()} hoverStyle={{ opacity: .82 }}
                       style={{ paddingHorizontal: 13, height: 32, justifyContent: 'center', alignItems: 'center', borderRadius: 8,
                         opacity: action().disabled ? .5 : 1, backgroundColor: action().primary ? colors().primary : colors().surfaceSoft }}>
-                      <Text style={{ fontSize: 13, color: action().primary ? '#ffffff' : colors().text }}>{action().label}</Text>
+                      <Text style={{ fontSize: 13, color: action().primary ? colors().onPrimary : colors().text }}>{action().label}</Text>
                     </Button>
                   )}
                 </Each>

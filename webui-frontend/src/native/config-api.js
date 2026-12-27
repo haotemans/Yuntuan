@@ -1,6 +1,24 @@
 import { api } from '../api'
 import { sections, validField } from './runtime-fields'
 
+// Only fetch the local, bundled brand assets on the models route.
+import gemini from '@lobehub/icons-static-svg/icons/gemini-color.svg'
+import claude from '@lobehub/icons-static-svg/icons/claude-color.svg'
+import openai from '@lobehub/icons-static-svg/icons/openai.svg'
+import deepseek from '@lobehub/icons-static-svg/icons/deepseek-color.svg'
+import qwen from '@lobehub/icons-static-svg/icons/qwen-color.svg'
+import novelai from '@lobehub/icons-static-svg/icons/novelai.svg'
+const marks = { 'gemini-color': gemini, 'claude-color': claude, openai, 'deepseek-color': deepseek, 'qwen-color': qwen, novelai }
+function providerMark(name, url) {
+  let domain = ''
+  try { domain = new URL(url).hostname } catch {}
+  const text = (name + ' ' + domain).toLowerCase()
+  const brand = [['gemini-color', /gemini|google/], ['claude-color', /claude|anthropic/],
+    ['deepseek-color', /deepseek/], ['qwen-color', /qwen|dashscope/], ['novelai', /novelai/], ['openai', /openai/]]
+    .find(([, pattern]) => pattern.test(text))?.[0]
+  return brand && marks[brand]
+}
+
 const fields = sections.flatMap(s => s.fields)
 
 async function readConfig() {
@@ -55,7 +73,7 @@ async function readMcp() {
   if (!Array.isArray(data.servers)) throw Error()
   return { items: data.servers.map(s => ({
     name: s.name, command: s.command, args: s.args || [], enabled: !!s.enabled, running: !!s.running,
-    keys: s.env_keys || [], tools: s.tools?.length || 0,
+    keys: s.env_keys || [], tools: (s.tools || []).map(t => typeof t === 'string' ? t : t.name).filter(Boolean),
   })) }
 }
 
@@ -74,7 +92,7 @@ async function readModels() {
   const { provider = {}, roles = {} } = data.providers || {}
   return {
     providers: Object.entries(provider).map(([name, p]) => ({
-      name, url: p.base_url || '', key: '', present: !!p.api_key_present, models: p.models || [],
+      name, logo: providerMark(name, p.base_url), url: p.base_url || '', key: '', present: !!p.api_key_present, models: p.models || [],
     })),
     roles: Object.fromEntries(roleNames.map(name => {
       const role = roles[name] || {}

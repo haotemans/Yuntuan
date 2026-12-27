@@ -1,3 +1,4 @@
+import { Drawer } from './Drawer'
 import { cleanup, computed, effect, host, signal, Text, View, windowSize } from 'nsh'
 import { Button } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
@@ -27,7 +28,7 @@ function ChannelForm(props: {
   const id = props.channel.id
   const enabled = signal(id === 'onebot')
   const address = signal(id === 'onebot' ? '127.0.0.1:6199' : '')
-  const secret = signal('')
+  const secret = signal(''), editing = signal(false)
   const result = signal<Feedback | null>(null)
   const muted = computed(() => ({ color: props.colors.secondary, fontSize: 13, lineHeight: 21 }))
   let applied: Form | undefined
@@ -48,7 +49,8 @@ function ChannelForm(props: {
   }
   return (
     <View role="region" accessibilityLabel={props.channel.title}
-      style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, padding: 18, gap: 12, borderRadius: 12, backgroundColor: props.colors.surface }}>
+      style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, padding: 18, gap: 12, borderRadius: 18,
+        borderColor: props.colors.border, borderWidth: 1, backgroundColor: props.colors.surface }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <Text role="header" accessibilityLevel={2} style={{ fontSize: 16, fontWeight: '600', color: props.colors.text }}>{props.channel.title}</Text>
         <Text style={{ fontSize: 12, borderRadius: 6, padding: 5, backgroundColor: props.colors.surfaceSoft,
@@ -72,33 +74,50 @@ function ChannelForm(props: {
       <If when={props.status?.detail}>
         <Text role="alert" style={{ ...muted(), padding: 9, backgroundColor: props.colors.surfaceSoft }}>{props.status?.detail}</Text>
       </If>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Text style={muted()}>启用接入</Text>
-        <View role="switch" accessibilityLabel={'启用 ' + props.channel.title}
-          accessibilityState={{ checked: enabled(), disabled: props.locked }}
-          onPress={() => { if (!props.locked) enabled.set(!enabled()) }}
-          style={{ width: 38, height: 22, borderRadius: 11, padding: 3,
-            backgroundColor: enabled() ? props.colors.primary : props.colors.muted, alignItems: enabled() ? 'flex-end' : 'flex-start' }}>
-          <View style={{ width: 16, height: 16, backgroundColor: '#fff', borderRadius: 8 }} />
-        </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <Text style={{ ...muted(), fontSize: 12, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 3,
+          color: id === 'onebot' ? props.colors.primary : props.colors.danger,
+          backgroundColor: id === 'onebot' ? props.colors.primarySoft : props.colors.dangerSoft }}>
+          {id === 'onebot' ? 'OneBot · 反向 WS' : 'QQ · 官方网关'}
+        </Text>
+        <Text style={muted()}>{props.form?.hasSecret ? '凭据已配置' : '凭据未配置'}</Text>
       </View>
-      <Text style={muted()}>{props.channel.address}</Text>
-      <Field colors={props.colors} name={props.channel.address} placeholder={props.channel.placeholder}
-        value={address()} onChange={value => address.set(value)} disabled={props.locked} />
-      <Text style={muted()}>{props.channel.secret}</Text>
-      <Field colors={props.colors} name={props.channel.secret} placeholder={props.form?.hasSecret ? '已设置，留空保留原值' : '尚未设置'}
-        value={secret()} onChange={value => secret.set(value)} disabled={props.locked} secret />
-      <If when={id === 'qq_official'}>
-        <Button onPress={() => host.post('platform.help', {})} style={{ alignSelf: 'flex-start' }}>
-          <Text style={{ fontSize: 13, color: props.colors.primary }}>QQ 开放平台 ↗</Text>
-        </Button>
-      </If>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
-        <Action colors={props.colors} label="保存配置" primary disabled={props.locked} onPress={() => submit(false)} />
-        <Action colors={props.colors} label="保存并重启云团" disabled={props.locked} onPress={() => submit(true)} />
+      <View style={{ flexGrow: 1 }} />
+      <View style={{ alignSelf: 'flex-start' }}>
+        <Action colors={props.colors} disabled={props.locked} label="接入设置" onPress={() => editing.set(true)} />
       </View>
-      <If when={result()}>
-        {status => <Text role="status" style={{ ...muted(), color: status().ok ? props.colors.ok : props.colors.danger }}>{status().text}</Text>}
+      <If when={editing()}>
+        <Drawer title={props.channel.title + ' · 接入设置'} colors={props.colors} close={() => { secret.set(''); editing.set(false) }}>
+          <Text style={muted()}>请在这里保存。关闭时会清空未保存的密钥，其他修改保留为草稿。</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text style={muted()}>启用接入</Text>
+            <View role="switch" accessibilityLabel={'启用 ' + props.channel.title}
+              accessibilityState={{ checked: enabled(), disabled: props.locked }}
+              onPress={() => { if (!props.locked) enabled.set(!enabled()) }}
+              style={{ width: 38, height: 22, borderRadius: 11, padding: 3,
+                backgroundColor: enabled() ? props.colors.primary : props.colors.muted, alignItems: enabled() ? 'flex-end' : 'flex-start' }}>
+              <View style={{ width: 16, height: 16, backgroundColor: '#fff', borderRadius: 8 }} />
+            </View>
+          </View>
+          <Text style={muted()}>{props.channel.address}</Text>
+          <Field colors={props.colors} name={props.channel.address} placeholder={props.channel.placeholder}
+            value={address()} onChange={value => address.set(value)} disabled={props.locked} />
+          <Text style={muted()}>{props.channel.secret}</Text>
+          <Field colors={props.colors} name={props.channel.secret} placeholder={props.form?.hasSecret ? '已设置，留空保留原值' : '尚未设置'}
+            value={secret()} onChange={value => secret.set(value)} disabled={props.locked} secret />
+          <If when={id === 'qq_official'}>
+            <Button onPress={() => host.post('platform.help', {})} style={{ alignSelf: 'flex-start' }}>
+              <Text style={{ fontSize: 13, color: props.colors.primary }}>QQ 开放平台 ↗</Text>
+            </Button>
+          </If>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
+            <Action colors={props.colors} label="保存配置" primary disabled={props.locked} onPress={() => submit(false)} />
+            <Action colors={props.colors} label="保存并重启云团" disabled={props.locked} onPress={() => submit(true)} />
+          </View>
+          <If when={result()}>
+            {status => <Text role="status" style={{ ...muted(), color: status().ok ? props.colors.ok : props.colors.danger }}>{status().text}</Text>}
+          </If>
+        </Drawer>
       </If>
     </View>
   )

@@ -176,7 +176,7 @@ function graphCanvas(ctx) {
     return svgFallbackAvatar(node.name || node.id)
   }
 
-  const focusBorder = () => colors.danger
+  const focusBorder = () => colors.peak
 
   function nodeStyle(id) {
     const { primary, border, surfaceSoft: background, text } = colors

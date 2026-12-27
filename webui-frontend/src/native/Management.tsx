@@ -1,5 +1,5 @@
 import { cleanup, computed, host, Scroll, signal, Text, View, windowSize } from 'nsh'
-import { Dialog, Link, Popover } from 'nsh/base'
+import { Button, Dialog, Link, Popover } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { Action, Field } from './ProfileFields'
@@ -71,6 +71,16 @@ function Permissions(props: {
             </Each>
           </Scroll>
         </Popover>
+        <View style={{ ...row, gap: 6 }}>
+          <Each of={props.grant.plugins} key={p => p}>
+            {name => <Button accessibilityLabel={'移除授权 ' + name()} disabled={props.locked} onPress={() => choose(name())}
+              style={{ paddingHorizontal: 9, paddingVertical: 5, borderRadius: 16, backgroundColor: props.colors.primarySoft }}>
+              <Text style={{ fontSize: 12, color: props.colors.primary }}>
+                {(props.plugins.find(p => p.name === name())?.display_name || name()) + ' ×'}
+              </Text>
+            </Button>}
+          </Each>
+        </View>
       </View>
       <View style={{ flexDirection: windowSize().width > 1000 ? 'column' : 'row', flexWrap: 'wrap', gap: 8 }}>
         <Each of={[...rights]} key={item => item.key}>
@@ -91,7 +101,7 @@ function Permissions(props: {
 export function Management(props: PageProps) {
   const colors = computed(() => palette(props.dark, props.preset))
   const wide = computed(() => windowSize().width > 1000)
-  const card = computed(() => ({ borderRadius: 12, padding: 18, gap: 13, backgroundColor: colors().surface }))
+  const card = computed(() => ({ borderRadius: 18, borderWidth: 1, borderColor: colors().border, padding: 18, gap: 13, backgroundColor: colors().surface }))
   const heading = computed(() => ({ color: colors().text, fontSize: 16, fontWeight: '600' as const }))
   const body = computed(() => ({ fontSize: 13, lineHeight: 21, color: colors().secondary }))
   const policy = signal<Policy>({}), plugins = signal<Plugin[]>([]), history = signal<Entry[]>([])
@@ -173,7 +183,7 @@ export function Management(props: PageProps) {
     <Panel page={props} title="机器人管理" subtitle="身份授权、插件维护与应用重启"
       alert={error()} notice={notice()} actions={[{ label: '刷新', disabled: loading() || locked(), onPress: () => load() }]}>
       <View style={{ flexDirection: wide() ? 'row' : 'column', gap: 16 }}>
-        <View style={{ ...card(), width: wide() ? '49%' : '100%' }}>
+        <View role="region" accessibilityLabel="身份授权" style={{ ...card(), width: wide() ? '49%' : '100%' }}>
           <Text role="header" accessibilityLevel={2} style={heading()}>主人身份</Text>
           <Text style={body()}>主人拥有聊天管理和应用重启权限。群主、群管理员和记忆库身份关联不授予机器人管理权限，聊天管理仅在 QQ 私聊开放。</Text>
           <Text style={{ ...body(), color: colors().ok }}>{policy().owner_qq ? '当前主人 ' + policy().owner_qq : '尚未设置 OneBot 主人'}</Text>
@@ -191,6 +201,15 @@ export function Management(props: PageProps) {
           <Field name="官方主人绑定标识" value={official()} placeholder="粘贴完整标识，清空后保存可解除绑定"
             rows={2} maximumRows={5} colors={colors()} disabled={locked()} onChange={value => official.set(value)} />
           <View style={row}>
+            <Each of={keys()} key="index">
+              {key => <Button accessibilityLabel={'移除官方身份 ' + key()} disabled={locked()}
+                onPress={() => official.set(keys().filter(value => value !== key()).join('\n'))}
+                style={{ maxWidth: '100%', borderRadius: 18, backgroundColor: colors().primarySoft, paddingHorizontal: 10, paddingVertical: 6 }}>
+                <Text style={{ fontSize: 13, numberOfLines: 1, color: colors().primary }}>{key() + ' ×'}</Text>
+              </Button>}
+            </Each>
+          </View>
+          <View style={row}>
             <Action colors={colors()} label="保存官方身份" onPress={() => confirm.set('official')}
               disabled={locked() || JSON.stringify(keys()) === configured()} />
             <Text style={body()}>{'当前生效 ' + (policy().official_owners?.length || 0) + ' 个'}</Text>
@@ -198,8 +217,9 @@ export function Management(props: PageProps) {
           <If when={pending()}><Text role="alert" style={body()}>官方身份已保存，重启云团后生效。</Text></If>
           <Text style={body()}>网页管理员会话拥有主人级管理权限，请仅由可信人员使用。</Text>
         </View>
-        <View style={{ ...card(), width: wide() ? '49%' : '100%' }}>
+        <View role="region" accessibilityLabel="运行维护" style={{ ...card(), width: wide() ? '49%' : '100%' }}>
           <Text role="header" accessibilityLevel={2} style={heading()}>运行维护</Text>
+          <Text style={{ ...body(), backgroundColor: colors().primarySoft, borderRadius: 12, padding: 12 }}>外部渠道仅支持观测，代发和群聊白名单管理尚未接入。</Text>
           <Text style={body()}>配置与插件重载</Text>
           <Text style={body()}>大部分插件配置保存后即可热重载，失败时可查看插件状态和运行日志。</Text>
           <Text style={{ ...body(), color: colors().ok }}>无需重启应用</Text>

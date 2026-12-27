@@ -35,7 +35,7 @@ const UsageGrid = nativeComponent<{ grid: { revision: number, hourly: boolean } 
 
 function panel(colors: PaletteTokens) {
   return { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 12, minWidth: 0, padding: 16, gap: 12 }
+    borderRadius: 18, minWidth: 0, padding: 16, gap: 12 }
 }
 function format(n?: number, precision = 1) {
   if (n == null || !Number.isFinite(n)) return '—'
@@ -89,7 +89,7 @@ function Inspector(props: Theme & { item: Cell, hourly: boolean }) {
             backgroundColor: level() ? props.colors.primary : props.colors.surfaceSoft }} />}
         </Each>
         <Text style={{ fontSize: 12, color: props.colors.muted }}>高</Text>
-        <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: props.colors.danger }} />
+        <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: props.colors.peak }} />
         <Text style={{ fontSize: 12, color: props.colors.muted }}>峰值</Text>
       </View>
     </View>

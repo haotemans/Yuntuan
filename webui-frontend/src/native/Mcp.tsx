@@ -4,7 +4,7 @@ import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 
 type ServiceInfo = {
-  name: string, command: string, args: string[], keys: string[], enabled: boolean, running: boolean, tools: number,
+  name: string, command: string, args: string[], keys: string[], enabled: boolean, running: boolean, tools: string[],
 }
 type Service = ServiceInfo & { keep: string[], env: Record<string, string> }
 
@@ -51,14 +51,14 @@ function ServiceEditor(props: {
     }
     props.apply({
       name: id, command: command().trim(), args: old.args.join(' ') === args() ? old.args : args().split(/\s+/).filter(Boolean),
-      enabled: enabled(), running: false, tools: 0, env, keep: [...keep], keys: [...keep, ...Object.keys(env)],
+      enabled: enabled(), running: false, tools: [], env, keep: [...keep], keys: [...keep, ...Object.keys(env)],
     })
   }
   return (
     <Dialog open accessibilityLabel={title} onOpenChange={({ open }) => { if (!open) props.close() }}
       backdropStyle={{ backgroundColor: 'rgba(15,23,42,.32)' }}
-      style={{ width: Math.min(560, windowSize().width - 28), height: Math.min(560, windowSize().height - 36),
-        borderRadius: 14, backgroundColor: props.colors.surface, padding: 18, gap: 12 }}>
+      style={{ width: Math.min(500, windowSize().width), height: windowSize().height,
+        position: 'absolute', right: 0, top: 0, backgroundColor: props.colors.surface, padding: 18, gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Text role="header" accessibilityLevel={2} style={{ flex: 1, fontSize: 16, fontWeight: '600', color: props.colors.text }}>{title}</Text>
         <Button accessibilityLabel="关闭" onPress={props.close} style={{ padding: 6 }}>
@@ -107,7 +107,7 @@ function ServiceEditor(props: {
         </Button>
         <Button disabled={!valid()} onPress={submit} style={{ opacity: valid() ? 1 : .5,
           padding: 10, borderRadius: 8, backgroundColor: props.colors.primary }}>
-          <Text style={{ color: '#ffffff', fontSize: 13 }}>{fresh ? '添加' : '确认修改'}</Text>
+          <Text style={{ color: props.colors.onPrimary, fontSize: 13 }}>{fresh ? '添加' : '确认修改'}</Text>
         </Button>
       </View>
     </Dialog>
@@ -115,7 +115,7 @@ function ServiceEditor(props: {
 }
 
 type ServiceSummary = {
-  name: string, executable: string, args: number, env: number, tools: number,
+  name: string, executable: string, args: number, env: number, tools: string[],
   enabled: boolean, running: boolean,
 }
 
@@ -126,7 +126,7 @@ function ServiceCard(props: {
   const edit = () => props.send('edit', props.item.name)
   return (
     <View role="group" accessibilityLabel={props.item.name} style={{ width: props.width, minHeight: 184, gap: 10,
-      borderWidth: 1, borderRadius: 12, borderColor: props.dirty ? props.colors.primary : props.colors.border,
+      borderWidth: 1, borderRadius: 18, borderColor: props.dirty ? props.colors.primary : props.colors.border,
       backgroundColor: props.colors.surface, paddingVertical: 16, paddingHorizontal: 18, opacity: props.item.enabled ? 1 : .65 }}>
       <Button accessibilityLabel={'编辑 ' + props.item.name} onPress={edit} disabled={props.busy}
         style={{ gap: 10, flex: 1, alignItems: 'stretch' }}>
@@ -146,15 +146,19 @@ function ServiceCard(props: {
           paddingHorizontal: 8, paddingVertical: 6, numberOfLines: 1, fontSize: 12 }}>
           {props.item.executable + (props.item.args ? ' · ' + props.item.args + ' 个参数' : '')}
         </Text>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <If when={props.item.running && props.item.tools > 0}>
-            <Text style={{ fontSize: 12, color: props.colors.primary }}>{'Tools ' + props.item.tools}</Text>
-          </If>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Text style={{ fontSize: 12, color: props.colors.secondary }}>{'已注册 ' + props.item.tools.length + ' 个工具'}</Text>
           <If when={props.item.env > 0}>
             <Text style={{ fontSize: 12, color: props.colors.secondary }}>{'Env ' + props.item.env}</Text>
           </If>
         </View>
       </Button>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        <Each of={props.item.tools} key="index">
+          {tool => <Text style={{ fontSize: 12, color: props.colors.primary, backgroundColor: props.colors.primarySoft,
+            paddingHorizontal: 10, paddingVertical: 5, maxWidth: '100%', borderRadius: 16 }}>{tool()}</Text>}
+        </Each>
+      </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
         borderTopWidth: 1, borderColor: props.colors.border, paddingTop: 8 }}>
         <View role="switch" accessibilityLabel={'启用 ' + props.item.name}
@@ -224,7 +228,7 @@ export function Mcp(props: PageProps) {
   }
 
   function add() {
-    editing.set(stored({ name: '', command: '', args: [], keys: [], enabled: true, running: false, tools: 0 }))
+    editing.set(stored({ name: '', command: '', args: [], keys: [], enabled: true, running: false, tools: [] }))
   }
 
   async function save() {
@@ -257,11 +261,12 @@ export function Mcp(props: PageProps) {
       notice={message()} tone={ok() ? 'ok' : 'danger'} alert={error()}
       warning={dirty() ? 'MCP 配置存在未保存修改，点击右上角「保存配置」写入配置文件，重启服务后生效。' : ''}
       actions={[
-        { label: '刷新', disabled: busy(), onPress: refresh },
+        { label: dirty() ? '放弃修改并刷新' : '刷新工具列表', disabled: busy(), onPress: refresh },
         { label: '新增服务', disabled: locked(), onPress: add },
         { label: '保存配置', primary: true, disabled: locked() || !dirty(), onPress: save },
       ]}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+      <Text style={{ fontSize: 12, color: colors().secondary }}>显示运行时已注册的工具。主动探测未接入。</Text>
+      <View role="region" accessibilityLabel="MCP 服务列表" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
         <If when={!summaries().length && !error()}>
           <Text style={{ color: colors().muted, padding: 28, fontSize: 14, borderRadius: 12, flex: 1,
             backgroundColor: colors().surface }}>{loading() ? '正在读取服务…' : '暂未配置 MCP 服务'}</Text>

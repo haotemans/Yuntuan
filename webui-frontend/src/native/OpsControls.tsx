@@ -17,7 +17,7 @@ export function Action(props: Theme & {
     <Button accessibilityLabel={props.label} onPress={props.onPress} disabled={!!props.disabled}
       style={{ paddingHorizontal: 12, height: 32, justifyContent: 'center', borderRadius: 8,
         opacity: props.disabled ? .5 : 1, backgroundColor: props.primary ? props.colors.primary : props.colors.surfaceSoft }}>
-      <Text style={{ fontSize: 13, color: props.primary ? '#ffffff' : props.danger ? props.colors.danger : props.colors.text }}>
+      <Text style={{ fontSize: 13, color: props.primary ? props.colors.onPrimary : props.danger ? props.colors.danger : props.colors.text }}>
         {props.label}
       </Text>
     </Button>

@@ -1,3 +1,4 @@
+import { BrandIcon } from './Navigation'
 import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
 import { Dialog } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
@@ -25,7 +26,7 @@ export function Personality(props: PageProps) {
   const wide = computed(() => windowSize().width >= 1200)
   const help = computed(() => ({ fontSize: 13, lineHeight: 20, color: colors().secondary }))
   const heading = computed(() => ({ fontSize: 16, fontWeight: '600' as const, color: colors().text }))
-  const card = computed(() => ({ padding: 16, gap: 12, borderRadius: 12, backgroundColor: colors().surface }))
+  const card = computed(() => ({ padding: 16, gap: 12, borderRadius: 18, borderWidth: 1, borderColor: colors().border, backgroundColor: colors().surface }))
   const row = { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: 8, alignItems: 'center' as const }
   const versions = signal<Version[]>([])
   const prompt = signal(''), note = signal(''), examples = signal<Example[]>([])
@@ -34,6 +35,9 @@ export function Personality(props: PageProps) {
   const selected = signal<number[]>([])
   const lines = signal<Line[]>([])
   const pairs = computed(() => examples().map((entry, index) => ({ ...entry, index })))
+  const sample = signal(0)
+  const preview = computed(() => examples()[sample()] || examples()[0])
+  const active = computed(() => versions().find(v => v.active))
   let loaded = false, disposed = false, request = 0
   cleanup(() => { disposed = true; request++ })
 
@@ -58,6 +62,7 @@ export function Personality(props: PageProps) {
   }
   async function load(no?: number) {
     const data = no ? await read(no) : await call<Draft>('personality.template', {}, '载入云团模板失败')
+    sample.set(0)
     prompt.set(data.content || '')
     examples.set((data.reply_examples || []).map(({ question, answer }) => ({ question, answer })))
     loaded = true
@@ -109,12 +114,46 @@ export function Personality(props: PageProps) {
   return (
     <Panel page={props} title="人设设置" subtitle={versions().length + ' 个版本'}
       actions={[{ label: '刷新', disabled: busy(), onPress: () => perform(() => refresh()) }]}>
+      <View role="region" accessibilityLabel="人设名片" style={{ ...card(), flexDirection: wide() ? 'row' : 'column', gap: 22 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 12 }}>
+          <View style={row}>
+            <BrandIcon size={54} radius={18} />
+            <View style={{ gap: 4 }}>
+              <Text style={{ ...heading(), fontSize: 20 }}>云团</Text>
+              <Text style={help()}>{active() ? '当前生效 · v' + active()!.version_no : '尚未激活版本'}</Text>
+            </View>
+          </View>
+          <View style={row}>
+            <Text style={{ ...help(), paddingHorizontal: 10, borderRadius: 15, paddingVertical: 3,
+              backgroundColor: colors().primarySoft, color: colors().primary }}>{prompt().length + ' 字符'}</Text>
+            <Text style={help()}>{examples().length + ' 组语气示例'}</Text>
+          </View>
+          <View style={row}>
+            <Action colors={colors()} label="载入云团模板" disabled={busy()} onPress={() => perform(() => load())} />
+            <If when={active()}>
+              {v => <Action colors={colors()} label="载入当前版本" disabled={busy()} onPress={() => perform(() => load(v().version_no))} />}
+            </If>
+          </View>
+        </View>
+        <View role="group" accessibilityLabel="语气预览" style={{ width: wide() ? '56%' : '100%', gap: 10 }}>
+          <View style={{ ...row, justifyContent: 'space-between' }}>
+            <Text style={heading()}>语气预览</Text>
+            <If when={examples().length > 1}>
+              <Action colors={colors()} label="下一组" onPress={() => sample.set((sample() + 1) % examples().length)} />
+            </If>
+          </View>
+          <Text style={{ ...help(), maxWidth: '92%', alignSelf: 'flex-end', backgroundColor: colors().surfaceSoft,
+            padding: 11, borderRadius: 14, numberOfLines: 3 }}>{preview()?.question || '在下方填写用户提问'}</Text>
+          <Text style={{ ...help(), maxWidth: '92%', alignSelf: 'flex-start', backgroundColor: colors().primarySoft,
+            color: colors().text, padding: 11, borderRadius: 14, numberOfLines: 4 }}>{preview()?.answer || '这里会同步显示你填写的云团回复。'}</Text>
+        </View>
+      </View>
       <View style={{ flexDirection: wide() ? 'row' : 'column', gap: 16 }}>
         <View style={{ width: wide() ? '49%' : '100%', gap: 16 }}>
           <View style={card()}>
             <View style={{ ...row, justifyContent: 'space-between' }}>
               <Text role="header" accessibilityLevel={2} style={heading()}>人物性格系统提示词</Text>
-              <Action colors={colors()} label="载入云团模板" disabled={busy()} onPress={() => perform(() => load())} />
+              <Text style={help()}>System Prompt</Text>
             </View>
             <Text style={help()}>定义云团的性格、回答长度和表达方式。模板包含专业简洁的技术回答与自然俏皮的日常聊天风格。</Text>
             <Field colors={colors()} name="人物性格系统提示词" placeholder="输入人物性格系统提示词" value={prompt()}

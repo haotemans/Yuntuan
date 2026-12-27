@@ -297,7 +297,7 @@ test('media renders images and video without exposing the session token to remot
   expect(remote.every(url=>!url.includes('token='))).toBe(true)
 })
 
-test('focused chat uses one sidebar, a centered reading column and both themes', async ({page}) => {
+test('desktop chat uses the shared rail, one session sidebar, a centered reading column and both themes', async ({page}) => {
   const state = await setup(page, { sessions: [session(), session({chat_id:'web-chat_private_old',title:'一起梳理新的想法'})] })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -309,14 +309,15 @@ test('focused chat uses one sidebar, a centered reading column and both themes',
   await page.setViewportSize({width:1440,height:900})
   await page.goto('/chat')
   await expect(page.getByRole('article',{name:'云团的回复'})).toBeVisible()
-  await expect(page.getByRole('banner', { name: '工作区顶栏' })).toHaveCount(0)
-  await expect(page.getByRole('navigation',{name:'主导航'})).toHaveCount(0)
+  await expect(page.getByLabel('工作区顶栏', { exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation',{name:'主导航'}).getByRole('link')).toHaveCount(5)
+  await expect(page.getByRole('group', { name: '页面导航' })).toHaveCount(0)
   await expect(page.getByRole('dialog', { name: '会话信息' })).toHaveCount(0)
   await expect(page.getByLabel('查看生成统计')).toContainText('24.8 t/s')
   await expect.poll(() => page.evaluate(() => {
     const icon = document.querySelector('link[rel="apple-touch-icon"]')?.href
     const logo = document.querySelector('.yt-brand-logo')
-    return !!icon && logo?.currentSrc === icon && logo.naturalWidth === 180 && logo.clientWidth === 30
+    return !!icon && logo?.currentSrc === icon && logo.naturalWidth === 180 && logo.clientWidth === 28
   })).toBe(true)
   const reading = await page.locator('.chat-stream-inner').boundingBox()
   const composer = await page.getByRole('group', { name: '消息编辑区' }).boundingBox()
@@ -388,4 +389,31 @@ test('chat shares workspace themes and a single keyboard reachable page heading'
   await expect(page.getByRole('main', { name: '聊天工作台' })).toHaveCSS('background-color','rgb(17, 24, 39)')
   await page.emulateMedia({colorScheme:'light'})
   await expect(page.getByRole('main', { name: '聊天工作台' })).toHaveCSS('background-color','rgb(255, 255, 255)')
+})
+
+test('external observation isolates private and group events and preserves the WebChat draft', async ({ page }) => {
+  const state = await setup(page)
+  await page.route('**/api/memories/conversations?*', route => {
+    const platform = new URL(route.request().url()).searchParams.get('platform')
+    return route.fulfill({ json: { conversations: platform === 'onebot' ? [{ id: '42', chat_type: 'group', label: '群聊 42' }] : [] } })
+  })
+  await page.route('**/api/events?*', route => route.fulfill({ json: { events: [
+    { kind: 'MessageReceived', id: 2, ts: NOW, payload: { msg_id: 22, chat_type: 'private', chat_id: '42', text: '私聊不可见' } },
+    { kind: 'MessageReceived', id: 1, ts: NOW, payload: { msg_id: 21, chat_type: 'group', chat_id: '42', text: '群内发言' } },
+  ] } }))
+  await page.goto('/chat')
+  await page.getByLabel('消息输入框').fill('保留草稿')
+  await page.getByRole('button', { name: 'OneBot 11', exact: true }).click()
+  await page.getByRole('button', { name: 'OneBot 11 群聊 42' }).click()
+  const watch = page.getByRole('dialog', { name: '群聊 42' })
+  await expect(watch).toContainText('群内发言')
+  await expect(watch).not.toContainText('私聊不可见')
+  await expect(watch.getByRole('textbox')).toHaveCount(0)
+  state.socket.send(JSON.stringify({ kind: 'DecisionMade', chat_type: 'group', chat_id: '42', sender_name: '小李',
+    action: 'reply', elapsed_ms: 184, anchor_msg_id: 21 }))
+  await expect(watch).toContainText('回应 · 184 ms')
+  await expect(watch).toContainText('小李')
+  await watch.getByRole('button', { name: '关闭' }).click()
+  await expect(page.getByLabel('消息输入框')).toHaveValue('保留草稿')
+  expect(state.sends).toHaveLength(0)
 })

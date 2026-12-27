@@ -1,4 +1,4 @@
-import { computed, effect, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
+import { computed, effect, nativeComponent, Scroll, signal, Text, View, windowSize, type JSX } from 'nsh'
 import { Button, Link } from 'nsh/base'
 import { palette, THEME_PRESETS, type PaletteTokens } from './palette'
 import { activeNavPath, domains } from './routes'
@@ -9,7 +9,7 @@ type RailProps = {
   dark: boolean, preset?: string, onNavigate: Navigate
 }
 
-const Icon = nativeComponent<{ name: string, color: string }>('yuntuan.NavigationIcon', { props: ['name', 'color'] })
+export const Icon = nativeComponent<{ name: string, color: string }>('yuntuan.NavigationIcon', { props: ['name', 'color'] })
 
 // Keep the small local package icon inside the same Web component on every
 // screen. NSH Image treats absolute URLs as remote network resources.
@@ -129,6 +129,7 @@ const Overlays = nativeComponent<{
 })
 
 type HeaderProps = {
+  chat?: boolean, chatTools?: JSX.Element,
   domain: string, page: string, url: string, compact: boolean, expanded: boolean, dark: boolean,
   preset: string, connected: boolean, mood: string,
   onNavigate: Navigate, onToggleMenu: () => void, onToggleTheme: () => void,
@@ -137,7 +138,7 @@ type HeaderProps = {
 
 export function Header(props: HeaderProps) {
   const colors = computed(() => palette(props.dark, props.preset))
-  const width = computed(() => windowSize().width - (props.compact ? 0 : props.expanded ? 276 : 64))
+  const width = computed(() => windowSize().width - (props.compact ? 0 : props.expanded ? (props.chat ? 324 : 276) : 64))
   const gap = computed(() => width() <= 340 ? 2 : width() <= 780 ? 6 : 10)
   const size = computed(() => props.compact ? 44 : 34)
   const button = computed(() => ({ height: size(), minWidth: size(), borderRadius: 8,
@@ -181,60 +182,64 @@ export function Header(props: HeaderProps) {
       style={{ flexDirection: 'row', alignItems: 'center', height: 56, minWidth: 0, gap: gap(),
         paddingHorizontal: width() <= 390 ? 6 : props.compact ? 12 : 20, backgroundColor: colors().surface,
         borderBottomWidth: 1, borderBottomColor: colors().border }}>
-      <Button accessibilityLabel="切换导航栏" expanded={props.expanded} onPress={props.onToggleMenu}
-        style={button()} hoverStyle={{ backgroundColor: colors().surfaceSoft }}>
-        <Icon name="menu" color={colors().secondary} style={{ width: 18, height: 18 }} />
-      </Button>
-      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' }}>
-        <If when={props.compact}>
-          <Brand compact colors={colors()} navigate={props.onNavigate} />
-        </If>
-        <If when={!props.compact}>
-          <Text style={{ fontSize: 13, color: colors().muted, numberOfLines: 1 }}>
-            {(props.domain !== props.page && (!channel() || width() > 780) ? props.domain + '  /  ' : '') + (channel() ? channel() + '  /  ' : '')}
-          </Text>
-          <Text style={{ fontSize: 13, fontWeight: '600', color: colors().text, numberOfLines: 1 }}>{props.page}</Text>
-        </If>
-      </View>
-      <Button accessibilityLabel="命令面板" onPress={() => toggle('command')}
-        style={{ ...button(), flexDirection: 'row', gap: 8, paddingHorizontal: 9, borderWidth: 1,
-          borderColor: colors().border, backgroundColor: colors().surfaceSoft }}>
-        <Icon name="search" color={colors().secondary} style={{ width: 16, height: 16 }} />
-        <If when={!props.compact}>
-          <Text style={{ fontSize: 13, color: colors().secondary }}>快速跳转</Text>
-          <If when={width() > 780}>
-            <Text style={{ fontSize: 11, paddingHorizontal: 5, paddingVertical: 2, borderRadius: 5, color: colors().muted,
-              backgroundColor: colors().surface }}>Ctrl+K</Text>
+      <If when={!props.chat} else={props.chatTools}>
+        <Button accessibilityLabel="切换导航栏" expanded={props.expanded} onPress={props.onToggleMenu}
+          style={button()} hoverStyle={{ backgroundColor: colors().surfaceSoft }}>
+          <Icon name="menu" color={colors().secondary} style={{ width: 18, height: 18 }} />
+        </Button>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' }}>
+          <If when={props.compact}>
+            <Brand compact colors={colors()} navigate={props.onNavigate} />
           </If>
-        </If>
-      </Button>
-      <If when={width() > 600}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 16, paddingHorizontal: 10,
-          paddingVertical: 5, backgroundColor: props.connected ? colors().dangerSoft : colors().surfaceSoft }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: props.connected ? colors().danger : colors().muted }} />
-          <Text style={{ fontSize: 12, color: props.connected ? colors().danger : colors().muted }}>{props.connected ? '实时在线' : '重连中'}</Text>
+          <If when={!props.compact}>
+            <Text style={{ fontSize: 13, color: colors().muted, numberOfLines: 1, flexShrink: 1 }}>
+              {(props.domain !== props.page && (!channel() || width() > 780) ? props.domain + '  /  ' : '') + (channel() ? channel() + '  /  ' : '')}
+            </Text>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors().text, numberOfLines: 1 }}>{props.page}</Text>
+          </If>
         </View>
       </If>
-      <If when={width() > 780 && props.mood}>
-        <Text style={{ maxWidth: 130, numberOfLines: 1, fontSize: 12, paddingHorizontal: 10,
-          paddingVertical: 5, borderRadius: 16, color: colors().secondary, backgroundColor: colors().surfaceSoft }}>{'状态  ' + props.mood}</Text>
-      </If>
-      <Button accessibilityLabel="主题风格" expanded={popup() === 'preset'} onPress={() => toggle('preset')}
-        hoverStyle={{ backgroundColor: colors().surfaceSoft }} style={{ ...button(), flexDirection: 'row', gap: 7,
-          paddingHorizontal: 8, borderWidth: 1, borderColor: colors().border }}>
-        <Icon name="theme" color={colors().primary} style={{ width: 16, height: 16 }} />
-        <If when={width() > 960}>
-          <Text style={{ fontSize: 12, color: colors().secondary }}>{active().name}</Text>
+      <If when={!props.chat || !props.compact}>
+        <Button accessibilityLabel="命令面板" onPress={() => toggle('command')}
+          style={{ ...button(), flexDirection: 'row', gap: 8, paddingHorizontal: 9, borderWidth: 1,
+            borderColor: colors().border, backgroundColor: colors().surfaceSoft }}>
+          <Icon name="search" color={colors().secondary} style={{ width: 16, height: 16 }} />
+          <If when={!props.compact && (!props.chat || width() > 850)}>
+            <Text style={{ fontSize: 13, color: colors().secondary }}>快速跳转</Text>
+            <If when={width() > 780}>
+              <Text style={{ fontSize: 11, paddingHorizontal: 5, paddingVertical: 2, borderRadius: 5, color: colors().muted,
+                backgroundColor: colors().surface }}>Ctrl+K</Text>
+            </If>
+          </If>
+        </Button>
+        <If when={width() > (props.chat ? 740 : 600)}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 16, paddingHorizontal: 10,
+            paddingVertical: 5, backgroundColor: props.connected ? colors().dangerSoft : colors().surfaceSoft }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: props.connected ? colors().danger : colors().muted }} />
+            <Text style={{ fontSize: 12, color: props.connected ? colors().danger : colors().muted }}>{props.connected ? '实时在线' : '重连中'}</Text>
+          </View>
         </If>
-      </Button>
-      <Button accessibilityLabel="切换主题" onPress={props.onToggleTheme}
-        style={button()} hoverStyle={{ backgroundColor: colors().surfaceSoft }}>
-        <Icon name={props.dark ? 'sun' : 'moon'} color={colors().secondary} style={{ width: 16, height: 16 }} />
-      </Button>
-      <Button accessibilityLabel="管理员菜单" expanded={popup() === 'admin'} onPress={() => toggle('admin')}
-        style={button()} hoverStyle={{ backgroundColor: colors().surfaceSoft }}>
-        <Icon name="personality" color={colors().secondary} style={{ width: 18, height: 18 }} />
-      </Button>
+        <If when={width() > 880 && props.mood}>
+          <Text style={{ maxWidth: 130, numberOfLines: 1, fontSize: 12, paddingHorizontal: 10,
+            paddingVertical: 5, borderRadius: 16, color: colors().secondary, backgroundColor: colors().surfaceSoft }}>{'状态  ' + props.mood}</Text>
+        </If>
+        <Button accessibilityLabel="主题风格" expanded={popup() === 'preset'} onPress={() => toggle('preset')}
+          hoverStyle={{ backgroundColor: colors().surfaceSoft }} style={{ ...button(), flexDirection: 'row', gap: 7,
+            paddingHorizontal: 8, borderWidth: 1, borderColor: colors().border }}>
+          <Icon name="theme" color={colors().primary} style={{ width: 16, height: 16 }} />
+          <If when={width() > (props.chat ? 1210 : 1050)}>
+            <Text style={{ fontSize: 12, color: colors().secondary }}>{active().name}</Text>
+          </If>
+        </Button>
+        <Button accessibilityLabel="切换主题" onPress={props.onToggleTheme}
+          style={button()} hoverStyle={{ backgroundColor: colors().surfaceSoft }}>
+          <Icon name={props.dark ? 'sun' : 'moon'} color={colors().secondary} style={{ width: 16, height: 16 }} />
+        </Button>
+        <Button accessibilityLabel="管理员菜单" expanded={popup() === 'admin'} onPress={() => toggle('admin')}
+          style={button()} hoverStyle={{ backgroundColor: colors().surfaceSoft }}>
+          <Icon name="personality" color={colors().secondary} style={{ width: 18, height: 18 }} />
+        </Button>
+      </If>
       <Overlays popup={popup()} results={{ query: query(), items: results() }} compact={props.compact} expanded={props.expanded}
         dark={props.dark} preset={props.preset} onIntent={handle} style={{ width: 0, height: 0 }} />
     </View>

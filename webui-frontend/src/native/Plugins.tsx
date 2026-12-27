@@ -26,10 +26,10 @@ function PluginCard(props: { item: Plugin, busy: boolean, width: number, colors:
     : props.item.tone === 'success' ? props.colors.ok : props.item.tone === 'muted' ? props.colors.muted : props.colors.danger)
   return (
     <View web={{ element: 'article' }} accessibilityLabel={props.item.title}
-      style={{ width: props.width, borderRadius: 14, borderWidth: 1, backgroundColor: props.colors.surface,
+      style={{ width: props.width, borderRadius: 18, borderWidth: 1, backgroundColor: props.colors.surface,
         borderColor: props.item.attention ? props.colors.danger : props.colors.border }}>
       <Button accessibilityLabel={'查看' + props.item.title + '详情'} onPress={() => navigate(link() + 'overview')}
-        style={{ padding: 18, gap: 12, flexGrow: 1, alignItems: 'stretch', borderRadius: 14 }}
+        style={{ padding: 18, gap: 12, flexGrow: 1, alignItems: 'stretch', borderRadius: 18 }}
         hoverStyle={{ backgroundColor: props.colors.surfaceSoft }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <View style={{ width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center',
@@ -227,7 +227,7 @@ export function Plugins(props: PageProps) {
               <Each of={visibleChannels()} key={c => c.id}>
                 {c => (
                   <View web={{ element: 'article' }} accessibilityLabel={c().title}
-                    style={{ width: width(), padding: 18, gap: 14, borderRadius: 14, borderWidth: 1,
+                    style={{ width: width(), padding: 18, gap: 14, borderRadius: 18, borderWidth: 1,
                       backgroundColor: colors().surface, borderColor: colors().border }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                       <Text role="header" accessibilityLevel={3} style={{ color: colors().text, fontSize: 15, fontWeight: '600' }}>{c().title}</Text>
