@@ -1,4 +1,5 @@
-import { computed, effect, host, Image, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
+import { ChannelWatch, type Conversation, type Channel } from './ChannelWatch'
+import { cleanup, computed, effect, host, Image, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog, Input, Link } from 'nsh/base'
 import ChatComposer from './ChatComposer'
 import { BrandIcon } from './Navigation'
@@ -40,17 +41,29 @@ function Icon(props: { name: keyof typeof paths, color: string, size?: number })
   return <Image src={src()} style={{ width: props.size || 20, height: props.size || 20 }} />
 }
 
+const filters = [
+  { id: 'all', label: '全部' }, { id: 'web', label: 'WebChat' },
+  { id: 'onebot', label: 'OneBot 11' }, { id: 'qq_official', label: 'QQ 官方' },
+]
+let directoryId = 0
+
 function Sidebar(props: {
   state: ChatState, colors: PaletteTokens, dark: boolean, compact: boolean,
-  search: string, onSearch: (query: string) => void, onClose: () => void,
+  rooms: Conversation[], filter: string, setFilter: (id: string) => void, observe: (room: Conversation) => void,
+  failed: boolean, retry: () => void, search: string, onSearch: (query: string) => void, onClose: () => void,
 }) {
+  const limit = signal(20)
+  const external = computed(() => props.rooms.filter(r => (props.filter === 'all' || props.filter === r.platform)
+    && r.label.toLowerCase().includes(props.search.trim().toLowerCase())))
   const rows = computed(() => {
+    if (!['web', 'all'].includes(props.filter)) return []
     const term = props.search.trim().toLowerCase()
     if (!term) return props.state.sessions
     return props.state.sessions.filter(row => [row.title, row.preview, row.id].some(value => value.toLowerCase().includes(term)))
   })
   function create() {
     if (props.state.creating) return
+    props.setFilter('web')
     props.onSearch('')
     if (props.compact) props.onClose()
     host.post('chat.create', {})
@@ -88,7 +101,15 @@ function Sidebar(props: {
           style={{ flex: 1, minWidth: 0, height: 40, fontSize: 13, color: props.colors.text,
             placeholderColor: props.colors.muted, caretColor: props.colors.primary }} />
       </View>
-      <Text style={{ paddingHorizontal: 12, marginBottom: 10, fontSize: 12, color: props.colors.muted }}>最近对话</Text>
+      <View role="group" accessibilityLabel="会话渠道" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginBottom: 12 }}>
+        <Each of={filters} key={f => f.id}>
+          {f => <Button accessibilityLabel={f().label} accessibilityState={{ pressed: props.filter === f().id }}
+            onPress={() => { limit.set(20); props.setFilter(f().id) }} style={{ paddingHorizontal: 7, paddingVertical: 7,
+              borderRadius: 16, backgroundColor: props.filter === f().id ? props.colors.primary : props.colors.surface }}>
+            <Text style={{ fontSize: 11, color: props.filter === f().id ? props.colors.onPrimary : props.colors.secondary }}>{f().label}</Text>
+          </Button>}
+        </Each>
+      </View>
       <Scroll style={{ flex: 1, minHeight: 0 }}>
         <View web={{ element: 'section' }} accessibilityLabel="历史会话" style={{ gap: 3 }}>
           <If when={props.state.loading}>
@@ -102,7 +123,7 @@ function Sidebar(props: {
               <Text style={{ fontSize: 13, color: props.colors.primary }}>重新加载</Text>
             </Button>
           </If>
-          <If when={!props.state.loading && !props.state.listError && !rows().length}>
+          <If when={!props.state.loading && !props.state.listError && !rows().length && !external().length && !(props.failed && props.filter !== 'web')}>
             <Text style={{ padding: 12, fontSize: 13, color: props.colors.muted }}>{props.search ? '没有匹配的会话' : '暂无会话'}</Text>
           </If>
           <Each of={rows()} key={row => row.id}>
@@ -119,6 +140,24 @@ function Sidebar(props: {
               </Button>
             )}
           </Each>
+          <If when={props.filter !== 'web' && props.failed}>
+            <Button onPress={props.retry} style={{ padding: 8 }}>
+              <Text style={{ fontSize: 12, color: props.colors.danger }}>外部会话载入失败，重试</Text>
+            </Button>
+          </If>
+          <Each of={external().slice(0, limit())} key={r => r.key}>
+            {r => <Button accessibilityLabel={(r().platform === 'onebot' ? 'OneBot 11 ' : 'QQ 官方 ') + r().label}
+              onPress={() => props.observe(r())} hoverStyle={{ backgroundColor: props.colors.primarySoft }}
+              style={{ padding: 11, gap: 5, borderRadius: 12 }}>
+              <Text style={{ fontSize: 13, numberOfLines: 1, color: props.colors.text }}>{r().label}</Text>
+              <Text style={{ fontSize: 11, color: props.colors.secondary }}>{(r().platform === 'onebot' ? 'OneBot 11' : 'QQ 官方') + ' · 只读'}</Text>
+            </Button>}
+          </Each>
+          <If when={external().length > limit()}>
+            <Button onPress={() => limit.set(limit() + 20)} style={{ padding: 10 }}>
+              <Text style={{ color: props.colors.primary, fontSize: 13 }}>更多外部会话</Text>
+            </Button>
+          </If>
         </View>
       </Scroll>
       <Link href="/dashboard" openWith="app" accessibilityLabel="管理控制台" onOpen={() => host.post('app.navigate', { url: '/dashboard' })}
@@ -152,7 +191,28 @@ export default function Chat(props: { dark: boolean, preset?: string }) {
   const hidden = signal(false)
   const width = computed(() => windowSize().width - (compact() || hidden() ? 0 : 260))
   const drawer = signal(false)
-  const search = signal('')
+  const search = signal(''), filter = signal('all')
+  const rooms = signal<Conversation[]>([]), room = signal<Conversation | null>(null), failed = signal(false)
+  const session = 'chat-directory-' + ++directoryId
+  let generation = 0
+  async function directory() {
+    const id = ++generation
+    failed.set(false)
+    const results = await Promise.all((['onebot', 'qq_official'] as Channel[]).map(async platform => {
+      try {
+        const r = await host.call('memories.read', { session, slot: platform, resource: 'conversations', platform }) as {
+          data?: Pick<Conversation, 'id' | 'chat_type' | 'label'>[]
+        }
+        return r.data?.map(row => ({ ...row, platform, key: platform + ':' + row.chat_type + ':' + row.id }))
+      } catch { return undefined }
+    }))
+    if (id !== generation) return
+    failed.set(results.some(result => !result))
+    rooms.set(results.flatMap(result => result || []))
+  }
+  function observe(next: Conversation) { drawer.set(false); room.set(next) }
+  directory()
+  cleanup(() => { generation++; host.post('memories.cancel', { session }) })
   const state = signal<ChatState>({
     sessions: [], activeId: '', loading: true, empty: false, waiting: true, creating: false, listError: '', error: '', warning: '', reasoning: '', panelOpen: false,
   })
@@ -163,6 +223,7 @@ export default function Chat(props: { dark: boolean, preset?: string }) {
       style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: 'row', backgroundColor: colors().surface }}>
       <If when={!compact() && !hidden()}>
         <Sidebar colors={colors()} state={state()} dark={props.dark} compact={false} search={search()}
+          rooms={rooms()} failed={failed()} retry={directory} filter={filter()} setFilter={id => filter.set(id)} observe={observe}
           onSearch={value => search.set(value)} onClose={() => hidden.set(true)} />
       </If>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
@@ -242,8 +303,12 @@ export default function Chat(props: { dark: boolean, preset?: string }) {
           backdropStyle={{ backgroundColor: 'rgba(0, 0, 0, 0.32)' }}
           style={{ width: Math.min(300, windowSize().width * 0.85), height: '100%', backgroundColor: colors().background }}>
           <Sidebar colors={colors()} state={state()} dark={props.dark} compact search={search()}
-            onSearch={value => search.set(value)} onClose={() => drawer.set(false)} />
+            rooms={rooms()} failed={failed()} retry={directory} filter={filter()} setFilter={id => filter.set(id)} observe={observe}
+          onSearch={value => search.set(value)} onClose={() => drawer.set(false)} />
         </Dialog>
+      </If>
+      <If when={room()}>
+        {r => <ChannelWatch room={r()} colors={colors()} close={() => room.set(null)} />}
       </If>
     </View>
   )

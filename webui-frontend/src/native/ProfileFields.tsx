@@ -10,7 +10,7 @@ export function Action(props: {
       hoverStyle={{ opacity: .83 }} style={{ paddingHorizontal: 12, height: 32, borderRadius: 8,
         justifyContent: 'center', opacity: props.disabled ? .5 : 1,
         backgroundColor: props.primary ? props.colors.primary : props.colors.surfaceSoft }}>
-      <Text style={{ fontSize: 13, color: props.primary ? '#fff' : props.colors.text }}>{props.label}</Text>
+      <Text style={{ fontSize: 13, color: props.primary ? props.colors.onPrimary : props.colors.text }}>{props.label}</Text>
     </Button>
   )
 }

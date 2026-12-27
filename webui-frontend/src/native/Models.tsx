@@ -1,16 +1,19 @@
-import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
+import { Drawer } from './Drawer'
+import { cleanup, computed, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog, Input, Select } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 
 type Item = { title: string, value: string }
 type Binding = { provider: string, model: string, effort: string, protocol: string }
-type Provider = { name: string, url: string, key: string, present: boolean, models: string[] }
+type Provider = { logo?: string, name: string, url: string, key: string, present: boolean, models: string[] }
 type Draft = { roles: Record<string, Binding>, providers: Provider[] }
 type Response = Draft & { applied?: string[], error?: string }
-type TestResult = { running?: boolean, ok?: boolean, text?: string }
+type TestResult = { latency?: number, running?: boolean, ok?: boolean, text?: string }
 type TestResponse = { ok: boolean, model: string, effort: string, protocol: string, error: string, latency: number }
 
+const Mark = nativeComponent<{ src: string }>('yuntuan.ProviderMark', { props: ['src'] })
+const later = ['Memory', 'Vision', 'Embedding']
 const roles = [
   { id: 'decision', name: 'Router', label: '路由与任务分发', hint: '建议 low，优先快速判断是否回应及使用什么能力' },
   { id: 'bot_chat', name: 'Chat', label: '自然语言回复', hint: '建议 high，为组织回答和核实依据留更多思考空间' },
@@ -22,7 +25,7 @@ const reasoning = [
 const protocols = [{ title: 'JSON 动作（兼容）', value: 'json' }, { title: '原生 tool_calls', value: 'native' }]
 const option = (value: string) => ({ title: value, value })
 const card = (colors: PaletteTokens) => ({
-  padding: 16, gap: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
+  padding: 18, gap: 14, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
 })
 const input = (colors: PaletteTokens) => ({
   paddingHorizontal: 10, height: 32, fontSize: 13, color: colors.text, placeholderColor: colors.muted,
@@ -122,9 +125,9 @@ function RoleCard(props: {
 }
 
 function ProviderCard(props: {
-  provider: Provider, usage: string, colors: PaletteTokens, update: (changes: Partial<Provider>) => void, remove: () => void,
+  provider: Provider, usage: string, latency?: number, open: boolean, toggle: () => void, colors: PaletteTokens, update: (changes: Partial<Provider>) => void, remove: () => void,
 }) {
-  const expanded = signal(false), reveal = signal(false), probing = signal(false)
+  const reveal = signal(false), probing = signal(false)
   const model = signal(''), available = signal<string[]>([]), error = signal('')
   let disposed = false
   cleanup(() => { disposed = true })
@@ -156,78 +159,103 @@ function ProviderCard(props: {
     error.set('')
     props.update(changes)
   }
-  function expand() { expanded.set(!expanded()); reveal.set(false) }
+  function expand() { props.toggle(); reveal.set(false) }
+  const strength = computed(() => props.latency == null ? 0 : props.latency < 300 ? 4 : props.latency < 700 ? 3 : props.latency < 1500 ? 2 : 1)
   return (
-    <View role="group" accessibilityLabel={props.provider.name} style={{ ...card(props.colors), padding: 12 }}>
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Button expanded={expanded()} onPress={expand} accessibilityLabel={props.provider.name} style={{ flex: 1, minWidth: 100, gap: 6 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: props.provider.present ? props.colors.ok : props.colors.muted }} />
-            <Text style={{ fontSize: 14, fontWeight: '600', color: props.colors.text }}>{props.provider.name}</Text>
-            <Text style={{ fontSize: 12, color: props.colors.secondary }}>OpenAI Chat</Text>
-            <Text style={{ fontSize: 12, color: props.colors.primary }}>{props.usage}</Text>
+    <View role="group" accessibilityLabel={props.provider.name} style={{ ...card(props.colors), flexGrow: 1, minWidth: 0, flexBasis: 342 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: props.provider.logo ? '#fff' : props.colors.primarySoft,
+          alignItems: 'center', justifyContent: 'center' }}>
+          <If when={props.provider.logo} else={<Text style={{ fontSize: 18, color: props.colors.primary, fontWeight: '700' }}>
+            {props.provider.name.slice(0, 1).toUpperCase()}</Text>}>
+            {url => <Mark src={url()} style={{ width: 26, height: 26 }} />}
+          </If>
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <Text style={{ fontSize: 16, numberOfLines: 1, fontWeight: '700', color: props.colors.text }}>{props.provider.name}</Text>
+          <Text style={{ fontSize: 12, color: props.colors.secondary }}>
+            {'OpenAI 兼容 · ' + (props.provider.key ? '密钥待保存' : props.provider.present ? '已配置密钥' : '未设密钥')}
+          </Text>
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3 }}>
+            <Each of={[1, 2, 3, 4]}>{n => <View style={{ width: 4, height: n() * 4, borderRadius: 2,
+              backgroundColor: n() <= strength() ? props.colors.primary : props.colors.border }} />}</Each>
           </View>
-          <Text style={{ fontSize: 12, numberOfLines: 1, color: props.colors.secondary }}>{props.provider.url || '未配置端点地址'}</Text>
-        </Button>
-        <Action colors={props.colors} label={expanded() ? '收起' : '编辑'} run={expand} />
+          <Text style={{ fontSize: 11, color: props.colors.secondary }}>{props.latency == null ? '未测速' : props.latency + ' ms'}</Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', flexGrow: 1, alignItems: 'flex-start' }}>
+        <Each of={props.provider.models} key={id => id}>
+          {id => <Text style={{ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 16, maxWidth: '100%', numberOfLines: 1,
+            color: props.colors.primary, backgroundColor: props.colors.primarySoft, fontSize: 12 }}>{id()}</Text>}
+        </Each>
+        <If when={!props.provider.models.length}><Text style={{ fontSize: 13, color: props.colors.muted }}>尚未添加模型</Text></If>
+      </View>
+      <Text style={{ fontSize: 12, color: props.colors.secondary }}>{props.usage || '暂无角色引用'}</Text>
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        <Action colors={props.colors} label="配置与模型" run={expand} />
         <Action colors={props.colors} label="删除" danger run={props.remove} />
       </View>
-      <If when={expanded()}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-          <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0, gap: 5 }}>
-            <Text style={{ fontSize: 12, color: props.colors.secondary }}>标识名称</Text>
-            <Input disabled value={props.provider.name} accessibilityLabel="标识名称" style={input(props.colors)} />
-          </View>
-          <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }}>
-            <Picker label="接口协议" colors={props.colors} items={[{ title: 'OpenAI Chat Completions', value: 'openai_chat' }]}
-              value="openai_chat" choose={() => {}} />
-          </View>
-          <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0, gap: 5 }}>
-            <Text style={{ fontSize: 12, color: props.colors.secondary }}>Base URL</Text>
-            <Input value={props.provider.url} accessibilityLabel="Base URL" onChange={({ value }) => endpoint({ url: value })}
-              placeholder="https://api.example.com/v1" style={input(props.colors)} />
-          </View>
-          <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0, gap: 5 }}>
-            <Text style={{ fontSize: 12, color: props.colors.secondary }}>API Key / 环境变量</Text>
-            <View style={{ flexDirection: 'row', gap: 5 }}>
-              <Input masked={!reveal()} autoComplete="new-password" value={props.provider.key} accessibilityLabel="API Key / 环境变量"
-                onChange={({ value }) => endpoint({ key: value })} style={{ ...input(props.colors), flex: 1, minWidth: 0 }}
-                placeholder={props.provider.present ? '已配置，留空保持不变' : 'sk-... 或环境变量名'} />
-              <Action colors={props.colors} label={reveal() ? '隐藏' : '显示'} run={() => reveal.set(!reveal())} />
+      <If when={props.open}>
+        <Drawer colors={props.colors} title={'配置与模型 · ' + props.provider.name} close={expand}>
+          <Text style={{ fontSize: 13, color: props.colors.secondary }}>关闭后保留草稿，点击页面顶部的「保存配置」生效。思考强度按核心角色设置。</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0, gap: 5 }}>
+              <Text style={{ fontSize: 12, color: props.colors.secondary }}>标识名称</Text>
+              <Input disabled value={props.provider.name} accessibilityLabel="标识名称" style={input(props.colors)} />
+            </View>
+            <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0 }}>
+              <Picker label="接口协议" colors={props.colors} items={[{ title: 'OpenAI Chat Completions', value: 'openai_chat' }]}
+                value="openai_chat" choose={() => {}} />
+            </View>
+            <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0, gap: 5 }}>
+              <Text style={{ fontSize: 12, color: props.colors.secondary }}>Base URL</Text>
+              <Input value={props.provider.url} accessibilityLabel="Base URL" onChange={({ value }) => endpoint({ url: value })}
+                placeholder="https://api.example.com/v1" style={input(props.colors)} />
+            </View>
+            <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0, gap: 5 }}>
+              <Text style={{ fontSize: 12, color: props.colors.secondary }}>API Key / 环境变量</Text>
+              <View style={{ flexDirection: 'row', gap: 5 }}>
+                <Input masked={!reveal()} autoComplete="new-password" value={props.provider.key} accessibilityLabel="API Key / 环境变量"
+                  onChange={({ value }) => endpoint({ key: value })} style={{ ...input(props.colors), flex: 1, minWidth: 0 }}
+                  placeholder={props.provider.present ? '已配置，留空保持不变' : 'sk-... 或环境变量名'} />
+                <Action colors={props.colors} label={reveal() ? '隐藏' : '显示'} run={() => reveal.set(!reveal())} />
+              </View>
             </View>
           </View>
-        </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <Text style={{ fontSize: 13, color: props.colors.text }}>{'可用模型（' + props.provider.models.length + '）'}</Text>
-          <Input accessibilityLabel="输入模型 ID" placeholder="输入模型 ID" value={model()}
-            style={{ ...input(props.colors), width: 180 }} onChange={({ value }) => model.set(value)} onSubmit={add} />
-          <Action colors={props.colors} label="添加" run={add} />
-          <Action colors={props.colors} label="探测远端模型" disabled={probing() || !props.provider.url} run={probe} />
-        </View>
-        <If when={error()}><Text role="alert" style={{ fontSize: 13, color: props.colors.danger }}>{error()}</Text></If>
-        <If when={available().length}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <Text style={{ fontSize: 13, color: props.colors.text }}>{'可用模型（' + props.provider.models.length + '）'}</Text>
+            <Input accessibilityLabel="输入模型 ID" placeholder="输入模型 ID" value={model()}
+              style={{ ...input(props.colors), width: 180 }} onChange={({ value }) => model.set(value)} onSubmit={add} />
+            <Action colors={props.colors} label="添加" run={add} />
+            <Action colors={props.colors} label={probing() ? '获取中…' : '获取模型列表'} disabled={probing() || !props.provider.url} run={probe} />
+          </View>
+          <If when={error()}><Text role="alert" style={{ fontSize: 13, color: props.colors.danger }}>{error()}</Text></If>
+          <If when={available().length}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              <Each of={available()} key={id => id}>
+                {id => (
+                  <Button accessibilityLabel={id()} selected={props.provider.models.includes(id())} onPress={() => toggle(id())}
+                    style={{ backgroundColor: props.provider.models.includes(id()) ? props.colors.primarySoft : props.colors.surfaceSoft,
+                      padding: 8, borderRadius: 8, maxWidth: '100%' }}>
+                    <Text style={{ fontSize: 12, color: props.colors.text }}>{id()}</Text>
+                  </Button>
+                )}
+              </Each>
+            </View>
+          </If>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            <Each of={available()} key={id => id}>
+            <Each of={props.provider.models} key={id => id}>
               {id => (
-                <Button accessibilityLabel={id()} selected={props.provider.models.includes(id())} onPress={() => toggle(id())}
-                  style={{ backgroundColor: props.provider.models.includes(id()) ? props.colors.primarySoft : props.colors.surfaceSoft,
-                    padding: 8, borderRadius: 8, maxWidth: '100%' }}>
-                  <Text style={{ fontSize: 12, color: props.colors.text }}>{id()}</Text>
+                <Button accessibilityLabel={'移除 ' + id()} onPress={() => toggle(id())}
+                  style={{ padding: 8, borderRadius: 8, backgroundColor: props.colors.primarySoft, maxWidth: '100%' }}>
+                  <Text style={{ fontSize: 12, color: props.colors.primary }}>{id() + ' ×'}</Text>
                 </Button>
               )}
             </Each>
           </View>
-        </If>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          <Each of={props.provider.models} key={id => id}>
-            {id => (
-              <Button accessibilityLabel={'移除 ' + id()} onPress={() => toggle(id())}
-                style={{ padding: 8, borderRadius: 8, backgroundColor: props.colors.primarySoft, maxWidth: '100%' }}>
-                <Text style={{ fontSize: 12, color: props.colors.primary }}>{id() + ' ×'}</Text>
-              </Button>
-            )}
-          </Each>
-        </View>
+        </Drawer>
       </If>
     </View>
   )
@@ -242,6 +270,7 @@ export function Models(props: PageProps) {
   const dirty = computed(() => loaded() && saved() !== JSON.stringify(draft()))
   const failed = computed(() => !loaded() && !loading() && !!message())
   const results = signal<Record<string, TestResult>>({})
+  const editing = signal(''), adding = signal(false), routing = signal(false)
   const name = signal(''), addError = signal(''), removing = signal('')
   let revision = 0, disposed = false
   cleanup(() => { disposed = true })
@@ -272,6 +301,8 @@ export function Models(props: PageProps) {
     addError.set('')
     change({ ...draft(), providers: [...draft().providers, { name: id, url: '', key: '', present: false, models: [] }] })
     name.set('')
+    adding.set(false)
+    editing.set(id)
   }
   function updateProvider(id: string, patch: Partial<Provider>) {
     change({ ...draft(), providers: draft().providers.map(p => p.name === id ? { ...p, ...patch } : p) })
@@ -345,7 +376,7 @@ export function Models(props: PageProps) {
       if (!issue && data.effort !== expected.effort) issue = '实际测试的思考强度与所选配置不一致'
       if (!issue && data.protocol !== expected.protocol) issue = '实际测试的工具协议与所选配置不一致'
       const text = issue || [data.model, expected.effort, data.latency + 'ms'].filter(Boolean).join(' · ')
-      results.set({ ...results(), [role]: { text, ok: !issue } })
+      results.set({ ...results(), [role]: { text, ok: !issue, latency: issue ? undefined : data.latency } })
     } catch {
       if (!disposed && version === revision) results.set({ ...results(), [role]: { text: '请求失败' } })
     }
@@ -367,41 +398,82 @@ export function Models(props: PageProps) {
           <View style={{ height: 320, borderRadius: 12, backgroundColor: colors().surface }} />
         </If>
         <If when={loaded()}>
-          <View style={card(colors())}>
+          <View role="region" accessibilityLabel="角色模型路由" style={card(colors())}>
             <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }}>
               <Text role="header" accessibilityLevel={2} style={{ color: colors().text, fontWeight: '600', fontSize: 15 }}>角色模型路由</Text>
-              <Action colors={colors()} label="决策 low / 回复 high" disabled={locked()} run={recommend} />
+              <Action colors={colors()} label={routing() ? '收起路由' : '调整路由'} run={() => routing.set(!routing())} />
             </View>
-            <View style={{ flexDirection: windowSize().width < 1024 ? 'column' : 'row', gap: 16 }}>
-              <Each of={roles} key={role => role.id}>
-                {role => (
-                  <RoleCard role={role()} colors={colors()} binding={draft().roles[role().id]} providers={draft().providers}
-                    result={results()[role().id]} locked={locked()} test={() => test(role().id)}
-                    update={patch => configure(role().id, patch)} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              <Each of={roles} key={r => r.id}>
+                {r => (
+                  <Button accessibilityLabel={'编辑 ' + r().name + ' 路由'} onPress={() => routing.set(true)}
+                    hoverStyle={{ backgroundColor: colors().primarySoft }}
+                    style={{ minWidth: 0, flexGrow: 1, flexBasis: 135, gap: 7, borderRadius: 14, padding: 13,
+                      borderWidth: 1, borderColor: colors().border, backgroundColor: colors().surface }}>
+                    <Text style={{ fontSize: 14, color: colors().primary, fontWeight: '700' }}>{r().name}</Text>
+                    <Text style={{ fontSize: 13, color: colors().text, numberOfLines: 1 }}>{draft().roles[r().id].model || '未绑定'}</Text>
+                    <Text style={{ fontSize: 11, color: colors().secondary, numberOfLines: 1 }}>
+                      {(draft().roles[r().id].provider || '未选服务商') + ' · ' + (draft().roles[r().id].effort || '默认')}
+                    </Text>
+                  </Button>
                 )}
               </Each>
+              <Each of={later} key="index">
+                {label => <View style={{ flexGrow: 1, flexBasis: 135, minWidth: 0, gap: 9, padding: 13,
+                  borderRadius: 14, backgroundColor: colors().surfaceSoft }}>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: colors().secondary }}>{label()}</Text>
+                  <Text style={{ fontSize: 12, color: colors().secondary }}>独立路由未接入</Text>
+                </View>}
+              </Each>
             </View>
-          </View>
-          <View style={card(colors())}>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text role="header" accessibilityLevel={2} style={{ color: colors().text, fontWeight: '600', fontSize: 15 }}>服务端点 (Providers)</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <Input value={name()} accessibilityLabel="输入新服务商标识" placeholder="输入新服务商标识"
-                  onChange={({ value }) => name.set(value)} onSubmit={addProvider} style={{ ...input(colors()), width: 190 }} />
-                <Action colors={colors()} label="新增服务商" run={addProvider} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <Action colors={colors()} label="插件管理 ↗" run={() => host.post('app.navigate', { url: '/plugins' })} />
+              <Text style={{ fontSize: 12, color: colors().secondary }}>插件继承未接入 · 生图凭据由插件管理</Text>
+            </View>
+            <If when={routing()}>
+              <View style={{ alignSelf: 'flex-start' }}>
+                <Action colors={colors()} label="决策 low / 回复 high" disabled={locked()} run={recommend} />
               </View>
+              <View style={{ flexDirection: windowSize().width < 1024 ? 'column' : 'row', gap: 16 }}>
+                <Each of={roles} key={role => role.id}>
+                  {role => (
+                    <RoleCard role={role()} colors={colors()} binding={draft().roles[role().id]} providers={draft().providers}
+                      result={results()[role().id]} locked={locked()} test={() => test(role().id)}
+                      update={patch => configure(role().id, patch)} />
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
+          <View style={{ gap: 16 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text role="header" accessibilityLevel={2} style={{ color: colors().text, fontWeight: '600', fontSize: 16 }}>模型服务商</Text>
+              <Action colors={colors()} label="新增服务商" run={() => { adding.set(true); addError.set('') }} />
             </View>
-            <If when={addError()}><Text role="alert" style={{ color: colors().danger, fontSize: 13 }}>{addError()}</Text></If>
+            <If when={adding()}>
+              <Drawer title="新增服务商" colors={colors()} close={() => adding.set(false)} done="取消">
+                <Text style={{ fontSize: 13, color: colors().secondary }}>使用 OpenAI Chat Completions 兼容接口，创建后继续填写地址与密钥。</Text>
+                <Input value={name()} accessibilityLabel="输入新服务商标识" placeholder="如 deepseek 或 openai"
+                  onChange={({ value }) => name.set(value)} onSubmit={addProvider} style={input(colors())} />
+                <Action colors={colors()} label="继续配置" run={addProvider} />
+                <If when={addError()}><Text role="alert" style={{ color: colors().danger, fontSize: 13 }}>{addError()}</Text></If>
+              </Drawer>
+            </If>
             <If when={!draft().providers.length}>
               <Text style={{ fontSize: 14, padding: 18, color: colors().muted }}>尚未添加模型服务商</Text>
             </If>
-            <Each of={draft().providers} key={provider => provider.name}>
-              {p => (
-                <ProviderCard colors={colors()} provider={p()} remove={() => removing.set(p().name)}
-                  usage={roles.filter(r => draft().roles[r.id].provider === p().name).map(r => r.name).join(' · ')}
-                  update={patch => updateProvider(p().name, patch)} />
-              )}
-            </Each>
+            <View role="region" accessibilityLabel="服务商列表" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+              <Each of={draft().providers} key={provider => provider.name}>
+                {p => (
+                  <ProviderCard colors={colors()} provider={p()} open={editing() === p().name}
+                    toggle={() => editing.set(editing() === p().name ? '' : p().name)}
+                    latency={roles.filter(r => draft().roles[r.id].provider === p().name).map(r => results()[r.id]?.latency).find(ms => ms != null)}
+                    remove={() => removing.set(p().name)}
+                    usage={roles.filter(r => draft().roles[r.id].provider === p().name).map(r => r.name).join(' · ')}
+                    update={patch => updateProvider(p().name, patch)} />
+                )}
+              </Each>
+            </View>
           </View>
         </If>
         <Dialog open={!!removing()} accessibilityLabel="操作确认" onOpenChange={({ open }) => { if (!open) removing.set('') }}

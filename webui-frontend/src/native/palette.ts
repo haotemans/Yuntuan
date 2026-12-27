@@ -16,9 +16,11 @@ export interface PaletteTokens {
   text: string
   secondary: string
   muted: string
+  onPrimary: string
   primary: string
   primarySoft: string
   ok: string
+  peak: string
   danger: string
   dangerSoft: string
 }
@@ -41,6 +43,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
     gradient: 'linear-gradient(135deg, #1d4ed8 0%, #3b82f6 52%, #dc2626 100%)',
     swatch: ['#1d4ed8', '#ffffff', '#dc2626'],
     light: {
+      onPrimary: '#ffffff',
       background: '#f5f7fa',
       surface: '#ffffff',
       surfaceSoft: '#f1f5f9',
@@ -51,10 +54,12 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#1d4ed8',
       primarySoft: 'rgba(29, 78, 216, 0.09)',
       ok: '#1d4ed8',
+      peak: '#dc2626',
       danger: '#dc2626',
       dangerSoft: 'rgba(220, 38, 38, 0.09)',
     },
     dark: {
+      onPrimary: '#07111f',
       background: '#0b0f17',
       surface: '#111827',
       surfaceSoft: '#1e293b',
@@ -65,6 +70,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#3b82f6',
       primarySoft: 'rgba(59, 130, 246, 0.16)',
       ok: '#3b82f6',
+      peak: '#ef4444',
       danger: '#ef4444',
       dangerSoft: 'rgba(239, 68, 68, 0.16)',
     },
@@ -76,6 +82,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
     gradient: 'linear-gradient(120deg, #1e40af 0%, #f8fafc 50%, #e11d48 100%)',
     swatch: ['#1e40af', '#f8fafc', '#e11d48'],
     light: {
+      onPrimary: '#ffffff',
       background: '#f6f8fc',
       surface: '#f8fafc',
       surfaceSoft: '#eef2ff',
@@ -86,10 +93,12 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#1e40af',
       primarySoft: 'rgba(30, 64, 175, 0.09)',
       ok: '#1e40af',
+      peak: '#e11d48',
       danger: '#e11d48',
       dangerSoft: 'rgba(225, 29, 72, 0.09)',
     },
     dark: {
+      onPrimary: '#07111f',
       background: '#0a0f1c',
       surface: '#11192c',
       surfaceSoft: '#1c2842',
@@ -100,6 +109,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#60a5fa',
       primarySoft: 'rgba(96, 165, 250, 0.16)',
       ok: '#60a5fa',
+      peak: '#fb7185',
       danger: '#fb7185',
       dangerSoft: 'rgba(251, 113, 133, 0.16)',
     },
@@ -111,6 +121,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
     gradient: 'linear-gradient(135deg, #111827 0%, #64748b 55%, #e2e8f0 100%)',
     swatch: ['#111827', '#ffffff', '#64748b'],
     light: {
+      onPrimary: '#ffffff',
       background: '#f6f6f7',
       surface: '#ffffff',
       surfaceSoft: '#f0f1f3',
@@ -121,10 +132,12 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#111827',
       primarySoft: 'rgba(17, 24, 39, 0.08)',
       ok: '#374151',
+      peak: '#64748b',
       danger: '#dc2626',
       dangerSoft: 'rgba(220, 38, 38, 0.09)',
     },
     dark: {
+      onPrimary: '#07111f',
       background: '#09090b',
       surface: '#141417',
       surfaceSoft: '#222227',
@@ -135,6 +148,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#f4f4f5',
       primarySoft: 'rgba(244, 244, 245, 0.14)',
       ok: '#d4d4d8',
+      peak: '#f87171',
       danger: '#f87171',
       dangerSoft: 'rgba(248, 113, 113, 0.16)',
     },
@@ -146,6 +160,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
     gradient: 'linear-gradient(135deg, #0f766e 0%, #14b8a6 52%, #0284c7 100%)',
     swatch: ['#0f766e', '#f8fcfb', '#14b8a6'],
     light: {
+      onPrimary: '#ffffff',
       background: '#f4f9f8',
       surface: '#f8fcfb',
       surfaceSoft: '#ebf5f3',
@@ -156,10 +171,12 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#0f766e',
       primarySoft: 'rgba(15, 118, 110, 0.10)',
       ok: '#0f766e',
+      peak: '#14b8a6',
       danger: '#dc2626',
       dangerSoft: 'rgba(220, 38, 38, 0.09)',
     },
     dark: {
+      onPrimary: '#07111f',
       background: '#071312',
       surface: '#0d1e1c',
       surfaceSoft: '#162f2c',
@@ -170,6 +187,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#2dd4bf',
       primarySoft: 'rgba(45, 212, 191, 0.16)',
       ok: '#2dd4bf',
+      peak: '#f87171',
       danger: '#f87171',
       dangerSoft: 'rgba(248, 113, 113, 0.16)',
     },
@@ -181,6 +199,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
     gradient: 'linear-gradient(135deg, #b45309 0%, #f59e0b 52%, #dc2626 100%)',
     swatch: ['#b45309', '#fffcf7', '#f59e0b'],
     light: {
+      onPrimary: '#ffffff',
       background: '#faf7f2',
       surface: '#fffcf7',
       surfaceSoft: '#f5efe6',
@@ -191,10 +210,12 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#b45309',
       primarySoft: 'rgba(180, 83, 9, 0.10)',
       ok: '#b45309',
+      peak: '#f59e0b',
       danger: '#dc2626',
       dangerSoft: 'rgba(220, 38, 38, 0.09)',
     },
     dark: {
+      onPrimary: '#07111f',
       background: '#130f0b',
       surface: '#1d1711',
       surfaceSoft: '#2b2219',
@@ -205,6 +226,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#f59e0b',
       primarySoft: 'rgba(245, 158, 11, 0.18)',
       ok: '#f59e0b',
+      peak: '#f87171',
       danger: '#f87171',
       dangerSoft: 'rgba(248, 113, 113, 0.16)',
     },
@@ -216,6 +238,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
     gradient: 'linear-gradient(135deg, #3730a3 0%, #6366f1 52%, #ec4899 100%)',
     swatch: ['#4f46e5', '#ffffff', '#ec4899'],
     light: {
+      onPrimary: '#ffffff',
       background: '#f6f6fc',
       surface: '#ffffff',
       surfaceSoft: '#eef0fb',
@@ -226,10 +249,12 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#4f46e5',
       primarySoft: 'rgba(79, 70, 229, 0.10)',
       ok: '#4f46e5',
+      peak: '#ec4899',
       danger: '#e11d48',
       dangerSoft: 'rgba(225, 29, 72, 0.10)',
     },
     dark: {
+      onPrimary: '#07111f',
       background: '#0b0a18',
       surface: '#131226',
       surfaceSoft: '#1f1d3a',
@@ -240,6 +265,7 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
       primary: '#818cf8',
       primarySoft: 'rgba(129, 140, 248, 0.18)',
       ok: '#818cf8',
+      peak: '#fb7185',
       danger: '#fb7185',
       dangerSoft: 'rgba(251, 113, 133, 0.16)',
     },

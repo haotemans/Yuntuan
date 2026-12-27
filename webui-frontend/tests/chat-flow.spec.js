@@ -389,3 +389,30 @@ test('chat shares workspace themes and a single keyboard reachable page heading'
   await page.emulateMedia({colorScheme:'light'})
   await expect(page.getByRole('main', { name: '聊天工作台' })).toHaveCSS('background-color','rgb(255, 255, 255)')
 })
+
+test('external observation isolates private and group events and preserves the WebChat draft', async ({ page }) => {
+  const state = await setup(page)
+  await page.route('**/api/memories/conversations?*', route => {
+    const platform = new URL(route.request().url()).searchParams.get('platform')
+    return route.fulfill({ json: { conversations: platform === 'onebot' ? [{ id: '42', chat_type: 'group', label: '群聊 42' }] : [] } })
+  })
+  await page.route('**/api/events?*', route => route.fulfill({ json: { events: [
+    { kind: 'MessageReceived', id: 2, ts: NOW, payload: { msg_id: 22, chat_type: 'private', chat_id: '42', text: '私聊不可见' } },
+    { kind: 'MessageReceived', id: 1, ts: NOW, payload: { msg_id: 21, chat_type: 'group', chat_id: '42', text: '群内发言' } },
+  ] } }))
+  await page.goto('/chat')
+  await page.getByLabel('消息输入框').fill('保留草稿')
+  await page.getByRole('button', { name: 'OneBot 11', exact: true }).click()
+  await page.getByRole('button', { name: 'OneBot 11 群聊 42' }).click()
+  const watch = page.getByRole('dialog', { name: '群聊 42' })
+  await expect(watch).toContainText('群内发言')
+  await expect(watch).not.toContainText('私聊不可见')
+  await expect(watch.getByRole('textbox')).toHaveCount(0)
+  state.socket.send(JSON.stringify({ kind: 'DecisionMade', chat_type: 'group', chat_id: '42', sender_name: '小李',
+    action: 'reply', elapsed_ms: 184, anchor_msg_id: 21 }))
+  await expect(watch).toContainText('回应 · 184 ms')
+  await expect(watch).toContainText('小李')
+  await watch.getByRole('button', { name: '关闭' }).click()
+  await expect(page.getByLabel('消息输入框')).toHaveValue('保留草稿')
+  expect(state.sends).toHaveLength(0)
+})

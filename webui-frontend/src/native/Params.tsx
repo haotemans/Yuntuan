@@ -1,8 +1,12 @@
-import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
+import { cleanup, computed, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
 import { Button, Input, NumberInput, Select } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { sections, validField, type Field, type Setting } from './runtime-fields'
+
+const Range = nativeComponent<{
+  setting: { label: string, value: number, min: number, max: number, step: number, disabled: boolean }
+}, { slide: { value: number } }>('yuntuan.SettingRange', { props: ['setting'], events: ['slide'] })
 
 type Policy = {
   group_interval_secs: number, periodic_concurrency: number, max_batch_messages: number,
@@ -102,7 +106,15 @@ function SettingRow(props: { field: ReturnType<typeof entry>, colors: PaletteTok
     <View style={{ flexDirection: compact() ? 'column' : 'row', gap: compact() ? 6 : 10,
       flexWrap: 'wrap', alignItems: compact() ? 'stretch' : 'center' }}>
       <Text style={{ fontSize: 13, color: props.colors.secondary, width: compact() ? '100%' : 150 }}>{label}</Text>
-      {control()}
+      <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignItems: compact() ? 'stretch' : 'flex-end', gap: 5 }}>
+        {control()}
+        <If when={typeof field.fallback === 'number'}>
+          <Range setting={{ label: label + '滑块', min: field.min!, max: field.max!, step: field.step || 1,
+            disabled: props.saving, value: Number(field.value() ?? field.fallback) }}
+            onSlide={event => field.value.set(event.value)}
+            style={{ width: compact() ? '100%' : 160, maxWidth: '100%', height: 22 }} />
+        </If>
+      </View>
     </View>
   )
 }
@@ -118,6 +130,12 @@ export function Params(props: PageProps) {
   const columns = [sections.slice(0, 4), sections.slice(4)].map(group =>
     group.map(s => ({ title: s.title, fields: s.fields.map(entry) })))
   const fields = columns.flat().flatMap(section => section.fields)
+  const rhythm = computed(() => [
+    { name: '批次收集', value: status().policy ? status().policy!.group_interval_secs + ' 秒' : '—' },
+    { name: '并发', value: status().policy ? status().policy!.periodic_concurrency + ' 路' : '—' },
+    { name: '上下文', value: String(fields.find(f => f.key === 'context.k')?.value() ?? '—') + ' 条' },
+    { name: '频控窗口', value: String(fields.find(f => f.key === 'prefilter.window_secs')?.value() ?? '—') + ' 秒' },
+  ])
   const initial: Values = {}
   let disposed = false
   cleanup(() => { disposed = true })
@@ -189,6 +207,18 @@ export function Params(props: PageProps) {
       notice={notice()} tone={ok() ? 'ok' : 'danger'}
       actions={loadError() ? [{ label: '重新加载', onPress: load }] :
         [{ label: '保存运行参数', primary: true, disabled: loading() || saving(), onPress: save }]}>
+      <If when={!loading() && !loadError()}>
+        <View role="region" accessibilityLabel="调度节奏" style={{ padding: 16, borderWidth: 1, borderColor: colors().border,
+          backgroundColor: colors().surface, borderRadius: 18, flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+          <Each of={rhythm()} key={r => r.name}>
+            {r => <View style={{ flexGrow: 1, flexBasis: 118, minWidth: 0, gap: 6, paddingHorizontal: 12,
+              borderLeftWidth: 3, borderColor: colors().primary }}>
+              <Text style={{ fontSize: 12, color: colors().secondary }}>{r().name}</Text>
+              <Text style={{ fontSize: 20, fontWeight: '700', color: colors().text }}>{r().value}</Text>
+            </View>}
+          </Each>
+        </View>
+      </If>
       <View style={{ gap: 16, flexDirection: windowSize().width < 1024 ? 'column' : 'row' }}>
         <If when={loading()}>
           <Text role="status" style={{ padding: 16, color: colors().muted, fontSize: 14 }}>正在读取运行参数…</Text>
@@ -199,8 +229,8 @@ export function Params(props: PageProps) {
               <View style={{ gap: 16, minWidth: 0, flexBasis: windowSize().width < 1024 ? undefined : 0, flexGrow: 1 }}>
                 <Each of={column()} key={section => section.title}>
                   {section => (
-                    <View role="group" accessibilityLabel={section().title} style={{ padding: 16, gap: 12,
-                      borderWidth: 1, borderColor: colors().border, backgroundColor: colors().surface, borderRadius: 12 }}>
+                    <View role="group" web={{ element: 'section' }} accessibilityLabel={section().title} style={{ padding: 16, gap: 12,
+                      borderWidth: 1, borderColor: colors().border, backgroundColor: colors().surface, borderRadius: 18 }}>
                       <Text role="header" accessibilityLevel={2} style={{ fontSize: 15, color: colors().text,
                         fontWeight: '600', marginBottom: 4 }}>{section().title}</Text>
                       <If when={section().fields[0].key === 'sandbox.enabled'}>

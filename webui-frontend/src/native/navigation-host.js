@@ -347,6 +347,29 @@ function overlays(ctx) {
 }
 
 export function registerNavigation(player) {
+  player.registerComponent('yuntuan.ProviderMark', () => {
+    const element = node('img', 'yt-provider-mark')
+    element.alt = ''
+    return { element, setProp(key, value) { if (key === 'src' && value) element.src = value }, destroy() {} }
+  })
+  player.registerComponent('yuntuan.SettingRange', ctx => {
+    const element = node('input', 'yt-setting-range')
+    element.type = 'range'
+    element.oninput = () => ctx.emit('slide', { value: element.valueAsNumber })
+    return {
+      element,
+      setProp(key, value) {
+        if (key !== 'setting' || !value) return
+        element.setAttribute('aria-label', value.label)
+        element.min = value.min
+        element.max = value.max
+        element.step = value.step
+        element.value = value.value
+        element.disabled = value.disabled
+      },
+      destroy() { element.oninput = null },
+    }
+  })
   player.registerComponent('yuntuan.NavigationIcon', navigationIcon)
   player.registerComponent('yuntuan.NavigationOverlays', overlays)
 }

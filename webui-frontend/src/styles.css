@@ -60,9 +60,9 @@
   --yt-jk-punc: #475569;
 
   /* 统一无衬线字体栈（标题、正文、徽章与数字保持一致，数字开启 tabular-nums） */
-  --yt-font: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  --yt-font: 'Google Sans', 'Plus Jakarta Sans', 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
   --yt-mono: var(--yt-font);
-  --yt-code-font: 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Code', Menlo, Monaco, Consolas, monospace;
+  --yt-code-font: var(--yt-font);
 }
 
 html.dark {
@@ -304,6 +304,7 @@ html.dark[data-theme-preset="nebula-indigo"] {
 body {
   margin: 0;
   font-family: var(--yt-font);
+  font-variant-numeric: tabular-nums;
   font-size: 14px;
   line-height: 1.55;
   background: var(--yt-bg);
@@ -395,4 +396,80 @@ pre {
 }
 @media (forced-colors: active) {
   :focus-visible { outline-color:Highlight; }
+}
+
+/* The Web target adds light washes and motion to the semantic NSH surfaces.
+   Keep high-frequency rows, the graph and chat messages out of the animation. */
+:root {
+  --yt-ease: cubic-bezier(.22, 1, .36, 1);
+  --yt-tint: var(--yt-primary);
+}
+main:not([aria-label="聊天工作台"]) {
+  background-image: var(--yt-ambient-bg);
+  min-height: 100%;
+}
+main :is(button,[role="button"],[role="tab"]), nav a {
+  transition: background-color .18s var(--yt-ease), border-color .18s var(--yt-ease), box-shadow .18s var(--yt-ease);
+  touch-action: manipulation;
+}
+main :is(button,[role="button"]):active:not([aria-disabled="true"]) { opacity: .82; }
+main :is([aria-label="角色模型路由"], [aria-label="人设名片"], [aria-label="调度节奏"], [aria-label="身份授权"],
+    [aria-label="运行维护"], [aria-label="插件连接"], [aria-label="OneBot 11"], [aria-label="QQ 官方机器人"],
+    [aria-label="资源与模型消耗"], [aria-label="Token 消耗热力图"], [aria-label="实时事件流"]),
+main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"], [aria-label="运行指标"]) > [role="group"],
+main section[role="group"], main article[aria-label]:has(button[aria-label^="进入 "],button[aria-label^="查看"]) {
+  box-shadow: var(--yt-card-shadow);
+  background-image: linear-gradient(150deg, color-mix(in srgb, var(--yt-tint) 8%, transparent), transparent 54%),
+    linear-gradient(337deg, color-mix(in srgb, var(--yt-tint) 4%, transparent), transparent 44%);
+  transition: box-shadow .3s var(--yt-ease);
+}
+main :is([aria-label="QQ 官方机器人"], [aria-label="运行维护"]),
+main [aria-label="运行指标"] > [role="group"]:nth-child(3n) { --yt-tint: var(--yt-danger); }
+main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:nth-child(3n+2),
+main section[role="group"]:nth-child(3n+2) { --yt-tint: #0d9488; }
+main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:nth-child(3n),
+main section[role="group"]:nth-child(3n) { --yt-tint: #d97706; }
+main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"], [aria-label="运行指标"]) > [role="group"]:hover,
+main article[aria-label]:has(button[aria-label^="进入 "],button[aria-label^="查看"]):hover { box-shadow: var(--yt-card-shadow-hover); }
+main [aria-label="运行指标"] > [role="group"]::after {
+  content: '';
+  position: absolute;
+  inset: 0 16px auto auto;
+  width: 26px;
+  height: 3px;
+  background: var(--yt-tint);
+  border-radius: 0 0 4px 4px;
+  pointer-events: none;
+}
+.yt-setting-range { cursor: pointer; accent-color: var(--yt-primary); margin: 0; padding: 0; }
+.yt-provider-mark { display: block; object-fit: contain; }
+[aria-label="工作区顶栏"], [aria-label="聊天操作"] {
+  background-color: var(--yt-header-bg) !important;
+  backdrop-filter: blur(16px) saturate(125%);
+  white-space: nowrap;
+}
+[aria-label="工作区顶栏"] :is(button,[role="button"]) { white-space: nowrap !important; }
+[aria-label="聊天操作"] { border-bottom: 1px solid var(--yt-card-border); }
+aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border); background-image: var(--yt-ambient-bg); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes yt-reveal {
+    from { opacity: .35; translate: 0 6px; }
+    to { opacity: 1; translate: none; }
+  }
+  @keyframes yt-slide {
+    from { translate: 24px 0; opacity: .6; }
+    to { translate: none; opacity: 1; }
+  }
+  main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"], [aria-label="运行指标"]) > [role="group"],
+  main :is([aria-label="人设名片"], [aria-label="调度节奏"], [aria-label="角色模型路由"]) {
+    animation: yt-reveal .38s var(--yt-ease) backwards;
+  }
+  main :is([aria-label="服务商列表"], [aria-label="运行指标"]) > [role="group"]:nth-child(2) { animation-delay: 45ms; }
+  main :is([aria-label="服务商列表"], [aria-label="运行指标"]) > [role="group"]:nth-child(n+3) { animation-delay: 90ms; }
+  [role="dialog"]:is([aria-label*="接入设置"], [aria-label*="配置与模型"], [aria-label="新增服务商"], [aria-label="连接与凭据"], [aria-label^="配置 "]) {
+    animation: yt-slide .29s var(--yt-ease);
+  }
+}
+@media (forced-colors: active) {
+  main, main * { background-image: none !important; }
 }

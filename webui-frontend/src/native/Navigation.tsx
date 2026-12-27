@@ -190,7 +190,7 @@ export function Header(props: HeaderProps) {
           <Brand compact colors={colors()} navigate={props.onNavigate} />
         </If>
         <If when={!props.compact}>
-          <Text style={{ fontSize: 13, color: colors().muted, numberOfLines: 1 }}>
+          <Text style={{ fontSize: 13, color: colors().muted, numberOfLines: 1, flexShrink: 1 }}>
             {(props.domain !== props.page && (!channel() || width() > 780) ? props.domain + '  /  ' : '') + (channel() ? channel() + '  /  ' : '')}
           </Text>
           <Text style={{ fontSize: 13, fontWeight: '600', color: colors().text, numberOfLines: 1 }}>{props.page}</Text>
@@ -215,7 +215,7 @@ export function Header(props: HeaderProps) {
           <Text style={{ fontSize: 12, color: props.connected ? colors().danger : colors().muted }}>{props.connected ? '实时在线' : '重连中'}</Text>
         </View>
       </If>
-      <If when={width() > 780 && props.mood}>
+      <If when={width() > 880 && props.mood}>
         <Text style={{ maxWidth: 130, numberOfLines: 1, fontSize: 12, paddingHorizontal: 10,
           paddingVertical: 5, borderRadius: 16, color: colors().secondary, backgroundColor: colors().surfaceSoft }}>{'状态  ' + props.mood}</Text>
       </If>
@@ -223,7 +223,7 @@ export function Header(props: HeaderProps) {
         hoverStyle={{ backgroundColor: colors().surfaceSoft }} style={{ ...button(), flexDirection: 'row', gap: 7,
           paddingHorizontal: 8, borderWidth: 1, borderColor: colors().border }}>
         <Icon name="theme" color={colors().primary} style={{ width: 16, height: 16 }} />
-        <If when={width() > 960}>
+        <If when={width() > 1050}>
           <Text style={{ fontSize: 12, color: colors().secondary }}>{active().name}</Text>
         </If>
       </Button>

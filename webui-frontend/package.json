@@ -18,6 +18,7 @@
     "test:trace": "playwright test trace-flow.spec.js"
   },
   "dependencies": {
+    "@lobehub/icons-static-svg": "1.107.0",
     "@preact/signals-core": "1.15.0",
     "axios": "1.20.0",
     "vis-network": "10.1.2"

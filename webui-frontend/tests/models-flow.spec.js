@@ -17,6 +17,8 @@ test('nightly portrait defaults are visible and save with runtime settings', asy
   await expect(limit).toHaveValue('10')
   await expect(gap).toHaveValue('60')
   await expect(conversations).toHaveValue('20')
+  await card.getByRole('slider', { name: '每晚会话批次上限滑块' }).press('ArrowRight')
+  await expect(conversations).toHaveValue('21')
   await conversations.fill('12')
   await page.getByRole('button',{name:'保存运行参数'}).click()
   await expect.poll(()=>saved?.consolidation.portrait_daily_limit).toBe(10)
@@ -64,6 +66,7 @@ async function openModels(page, { saveError = false, staleReadback = false, test
       }
       return route.fulfill({ json: { ok: true, applied: ['LLM Provider 重建热应用'] } })
     }
+    if (path === '/api/llm/models') return route.fulfill({ json: { models: ['new-remote'] } })
     if (path === '/api/llm/test') {
       const binding = stored.roles[request.postDataJSON().role]
       const model = binding.model
@@ -75,7 +78,7 @@ async function openModels(page, { saveError = false, staleReadback = false, test
   })
   await page.goto('/models')
   const card = page.getByRole('group', { name: 'Chat', exact: true })
-  if (!loadGate && !loadError) await expect(card.getByRole('button', { name: '保存并测试' })).toBeEnabled()
+  if (!loadGate && !loadError) await page.getByRole('button', { name: '调整路由' }).click()
   return { card, calls, stored: () => stored }
 }
 
@@ -89,6 +92,7 @@ test('slow configuration shows loading instead of empty providers or unbound rol
   await expect(page.getByRole('button', { name: '保存配置', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '切换主题' }).click()
   release()
+  await page.getByRole('button', { name: '调整路由' }).click()
   await expect(card.getByRole('button', { name: '保存并测试' })).toBeEnabled()
   await expect(page.getByRole('status')).toHaveCount(0)
 })
@@ -99,6 +103,7 @@ test('failed configuration loads can be retried without showing an empty editor'
   await expect(page.getByRole('group', { name: /^(Chat|Agent|Router)$/ })).toHaveCount(0)
   await expect(page.getByText('尚未添加模型服务商')).toHaveCount(0)
   await page.getByRole('button', { name: '重新加载', exact: true }).click()
+  await page.getByRole('button', { name: '调整路由' }).click()
   await expect(card.getByRole('button', { name: '保存并测试' })).toBeEnabled()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
@@ -117,6 +122,7 @@ test('recommended reasoning persists independently per role and is used by save 
   expect(stored().roles.bot_chat.reasoning_effort).toBe('high')
   expect(stored().roles.agent_exec.reasoning_effort).toBeUndefined()
   await page.reload()
+  await page.getByRole('button', { name: '调整路由' }).click()
   await expect(card.getByRole('combobox', { name: '思考强度' })).toContainText('high')
   await expect(decision.getByRole('combobox', { name: '思考强度' })).toContainText('low')
   await expect(page.getByText('有未保存更改')).toHaveCount(0)
@@ -150,6 +156,7 @@ test('save and test uses the selected model and survives page reload', async ({ 
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(card.getByRole('combobox', { name: '模型 ID' })).toContainText('kimi-k3')
   await page.reload()
+  await page.getByRole('button', { name: '调整路由' }).click()
   await expect(card.getByRole('combobox', { name: '模型 ID' })).toContainText('kimi-k3')
   await expect(page.getByText('有未保存更改')).toHaveCount(0)
 })
@@ -201,6 +208,7 @@ test('Agent tool protocol saves independently and survives reload', async ({ pag
   expect(stored().roles.bot_chat.tool_protocol).toBeUndefined()
   expect(stored().roles.decision.tool_protocol).toBeUndefined()
   await page.reload()
+  await page.getByRole('button', { name: '调整路由' }).click()
   await expect(agent.getByRole('combobox', { name: '工具协议' })).toContainText('原生 tool_calls')
   await expect(page.getByText('有未保存更改')).toHaveCount(0)
   await expect(agent.getByText(/连通测试不验证工具执行/)).toBeVisible()
@@ -261,6 +269,7 @@ test('MCP service cards retain masked keys across toggles and explicit edits', a
   })
   await page.goto('/mcp')
   await expect(page.getByRole('heading', { name: 'MCP 服务', level: 1 })).toBeVisible()
+  await expect(page.getByText('ping', { exact: true })).toBeVisible()
   const toggle = page.getByRole('switch', { name: '启用 cloud' })
   const save = page.getByRole('button', { name: '保存配置', exact: true })
   await expect(toggle).toBeChecked()
@@ -287,4 +296,41 @@ test('MCP service cards retain masked keys across toggles and explicit edits', a
   expect(writes[1].servers[0].env).toEqual({ REPLACE: 'test-only' })
   expect(writes[1].preserve_env_keys).toEqual({ cloud: ['KEEP'] })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('model cards reveal credentials only in a drawer and feed fetched models back to roles', async ({ page }) => {
+  const { card, calls } = await openModels(page)
+  await expect(page.getByText('独立路由未接入')).toHaveCount(3)
+  await expect(page.getByLabel('Base URL', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '配置与模型', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '配置与模型 · newapi' })
+  await expect(dialog.getByLabel('API Key / 环境变量', { exact: true })).toHaveAttribute('type', 'password')
+  await dialog.getByRole('button', { name: '获取模型列表' }).click()
+  await dialog.getByRole('button', { name: 'new-remote', exact: true }).click()
+  await dialog.getByRole('button', { name: '关闭' }).click()
+  await selectModel(page, card, 'new-remote')
+  expect(calls).toEqual(['read'])
+  await card.getByRole('button', { name: '保存并测试' }).click()
+  await expect(card.getByText('new-remote · 42ms')).toBeVisible()
+})
+
+test('six themes keep the model board and header within a narrow viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openModels(page)
+  await page.getByRole('button', { name: '收起路由' }).click()
+  await page.screenshot({ path: '../data/artifacts/admin-layout-models-mobile.png' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.screenshot({ path: '../data/artifacts/admin-layout-models-desktop.png' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const id of ['tricolor-silk','obsidian-mono','celadon-jade','amber-paper','nebula-indigo','cobalt-crimson']) {
+    await page.getByRole('button', { name: '主题风格' }).click()
+    await page.locator('[data-preset-id="' + id + '"]').click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme-preset', id)
+    for (let i = 0; i < 2; i++) {
+      await page.getByRole('button', { name: '切换主题' }).click()
+      for (const region of [page.getByRole('main'), page.getByLabel('工作区顶栏'), page.getByLabel('服务商列表')]) {
+        await expect.poll(() => region.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      }
+    }
+  }
 })

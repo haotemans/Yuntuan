@@ -1,4 +1,5 @@
-import { computed, signal, Text, View } from 'nsh'
+import { Drawer } from './Drawer'
+import { computed, host, signal, Text, View } from 'nsh'
 import { Button, NumberInput } from 'nsh/base'
 import type { ConfigField, Plugin, Value } from '../plugin-ui'
 import { Action, Picker, Toggle } from './OpsControls'
@@ -52,7 +53,7 @@ export function draft(plugin: Plugin) {
     const allowed_chats = scope() === 'all' ? null : [...new Set(chats().split(/[\s,，]+/).filter(Boolean))]
     return { ...latest.settings, ...constraints, config, allowed_chats }
   }
-  return { fields, limits, dirty, serialize, scope, chats }
+  return { pluginName: plugin.name, fields, limits, dirty, serialize, scope, chats }
 }
 
 type NumericProps = Theme & {
@@ -70,9 +71,34 @@ function Numeric(props: NumericProps) {
   )
 }
 
+function dimension(ratio: string, index: number) {
+  const values = ratio.split(':').map(Number)
+  if (values.length !== 2 || !values.every(n => n > 0)) return 22
+  return Math.round(28 * values[index] / Math.max(...values))
+}
+
 function Setting(props: Theme & { field: ReturnType<typeof entry>, disabled: boolean }) {
   const f = () => props.field
   function control() {
+    if (f().key === 'default_ratio' && f().kind === 'choice' && f().options?.length) return (
+      <View role="group" accessibilityLabel={f().label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Each of={f().options || []} key={item => item.value}>
+          {item => (
+            <Button accessibilityLabel={item().label} disabled={props.disabled} selected={item().value === f().value()}
+              onPress={() => f().value.set(item().value)} style={{ paddingVertical: 10, paddingHorizontal: 12, minWidth: 70,
+                alignItems: 'center', gap: 6, borderRadius: 14, borderWidth: 1,
+                borderColor: item().value === f().value() ? props.colors.primary : props.colors.border,
+                backgroundColor: item().value === f().value() ? props.colors.primarySoft : props.colors.surface }}>
+              <View style={{ height: 28, justifyContent: 'center' }}>
+                <View style={{ width: dimension(item().value, 0), height: dimension(item().value, 1), borderRadius: 4,
+                  borderWidth: 1, borderColor: props.colors.primary, backgroundColor: props.colors.primarySoft }} />
+              </View>
+              <Text style={{ fontSize: 12, color: props.colors.text }}>{item().label}</Text>
+            </Button>
+          )}
+        </Each>
+      </View>
+    )
     if (f().kind === 'choice') return (
       <Picker label={f().label} colors={props.colors} placeholder="请选择" disabled={props.disabled}
         items={(f().options || []).map(option => ({ title: option.label, value: option.value }))}
@@ -118,7 +144,9 @@ export function PluginConfig(props: Theme & {
   draft: ReturnType<typeof draft>, disabled: boolean, updating: boolean, feedback: string,
   undo: () => void, save: () => void,
 }) {
-  const expanded = signal(false)
+  const expanded = signal(false), editing = signal(false)
+  const credential = (f: ConfigField) => !!f.secret || f.key === 'base_url' || f.key === 'api_base'
+  const credentials = computed(() => props.draft.fields.filter(credential))
   const dirty = computed(() => props.draft.dirty())
   return (
     <View style={surface(props.colors)}>
@@ -127,7 +155,30 @@ export function PluginConfig(props: Theme & {
         <If when={dirty()}><Text style={{ color: props.colors.primary, fontSize: 13 }}>未保存</Text></If>
       </View>
       <View style={{ width: '100%', maxWidth: 750, gap: 14 }}>
-        <Each of={props.draft.fields} key={f => f.key}>
+        <If when={credentials().length}>
+          <View role="group" accessibilityLabel="插件连接" style={{ borderRadius: 14, padding: 14, gap: 10, backgroundColor: props.colors.surfaceSoft }}>
+            <Label strong colors={props.colors} text={props.draft.pluginName === 'nai-image' ? 'NovelAI · 生图服务' : '独立连接'} />
+            <Label colors={props.colors} muted text={credentials().some(f => f.secret && f.has_value) ? '已保存凭据' : '尚无已保存的密钥'} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <Action label="连接与凭据" colors={props.colors} onPress={() => editing.set(true)} />
+              <If when={props.draft.pluginName === 'nai-image'}>
+                <Action label="模型服务 ↗" colors={props.colors} onPress={() => host.post('app.navigate', { url: '/models' })} disabled={dirty()} />
+              </If>
+            </View>
+            <If when={props.draft.pluginName === 'nai-image'}>
+              <Label colors={props.colors} muted text="尚未接入核心模型继承，请在此维护生图服务的地址和凭据。" />
+            </If>
+          </View>
+        </If>
+        <If when={editing()}>
+          <Drawer title="连接与凭据" colors={props.colors} close={() => editing.set(false)}>
+            <Label colors={props.colors} muted text="完成后回到插件设置，点击「保存并应用」。" />
+            <Each of={credentials()} key={f => f.key}>
+              {item => <Setting field={item()} colors={props.colors} disabled={props.disabled} />}
+            </Each>
+          </Drawer>
+        </If>
+        <Each of={props.draft.fields.filter(f => !credential(f))} key={f => f.key}>
           {item => <Setting field={item()} colors={props.colors} disabled={props.disabled} />}
         </Each>
         <Button expanded={expanded()} onPress={() => expanded.set(!expanded())} accessibilityLabel="调用限制及适用会话"
