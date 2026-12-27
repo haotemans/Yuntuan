@@ -8,7 +8,7 @@
 
 ## 实际行为
 
-管理页面使用六套明暗配色、统一无衬线字体和等宽数字。面板和服务卡使用浅渐变，减少动态效果时关闭入场动画。窄屏收起导航栏，顶栏保留命令、主题和账户按钮。[配置抽屉](../../../webui-frontend/src/native/Drawer.tsx) 将敏感字段与概览隔开，各页面分别说明草稿与保存方式。
+管理页面使用六套明暗配色、统一无衬线字体和等宽数字。面板和服务卡仅在外层容器绘制浅色径向渐变和阴影，颜色从两角向内淡出。标题与卡片即使同名，标题也保持透明。减少动态效果时关闭入场动画。窄屏收起导航栏，顶栏保留命令、主题和账户按钮。[配置抽屉](../../../webui-frontend/src/native/Drawer.tsx) 将敏感字段与概览隔开，各页面分别说明草稿与保存方式。
 
 面板使用 [Native Shell 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0) 的 Web 目标。[应用入口](../../../webui-frontend/App.tsx) 根据会话和 [路由表](../../../webui-frontend/src/native/routes.ts) 选择页面，工作区控制导航、抽屉和页面生命周期。21 个页面组件均由 NSH 定义，记忆库和关系图谱的渠道入口共用一个组件。数据页、配置页和运维页使用统一的原生页头、操作、滚动与反馈区域。决策追踪的队列指标和筛选、任务筛选、插件分类和搜索等在 NSH 中处理。详见[聊天页](../adapter-webchat/web-chat.md)及下列分组入口。
 
@@ -171,4 +171,4 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 
 每版每页汇总 144 次从浏览器接收事件到正文进入视口后下一动画帧的 P50 和 P95。另取 6 轮资源指标的中位数，包括负载期间 Chromium 进程组 CPU（单核满载为 100%）、静置并回收后进程组 PSS（不可用时整组改用 RSS）、页面 V8 堆与 DOM 节点数。这组结果仅代表模拟负载下的浏览器开销，不能衡量服务端、QQ 网络、模型生成或实体屏幕延迟。
 
-浏览器回归在 GitHub Actions 执行：`dashboard-flow.spec.js` 覆盖 1440/960/390 宽度、跳转焦点、路由标题、导航语义、系统主题与显式偏好、强制颜色和减少动画；`trace-flow.spec.js` 覆盖长标识、暗色主题、JSON 内容及模拟剪贴板失败/成功；`chat-flow.spec.js` 覆盖共享主题、单一主标题与键盘入口，并保留模型选择、t/s、上下文和抽屉流程。`modern-workspace-screenshots`、`admin-layout-screenshots`、`chat-ui-screenshots` 是模拟 API 的界面证据，不代表真实模型或 QQ 发送验收。
+浏览器回归在 GitHub Actions 执行：`dashboard-flow.spec.js` 覆盖 1440/960/390 宽度、跳转焦点、路由标题、导航语义、系统主题与显式偏好、强制颜色和减少动画；`trace-flow.spec.js` 覆盖渠道卡片的亮暗主题与标题透明度、长标识、JSON 内容及模拟剪贴板失败/成功；`chat-flow.spec.js` 覆盖共享主题、单一主标题与键盘入口，并保留模型选择、t/s、上下文和抽屉流程。`modern-workspace-screenshots`、`admin-layout-screenshots`、`chat-ui-screenshots` 是模拟 API 的界面证据，不代表真实模型或 QQ 发送验收。
