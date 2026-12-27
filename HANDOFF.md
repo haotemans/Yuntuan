@@ -19,7 +19,7 @@
   - 通过。结果为 `OK: 7 modules, 33 features, 192 primary source files, canonical links and ownership verified`。
 - `git diff --check -- AGENTS.md`
   - 通过，未发现空白错误。
-- 已创建提交 `8c928f8`，提交信息为 `docs: add Codex handoff rules to AGENTS`。
+- 当前分支已创建提交 `9638668`，提交信息为 `docs: add Codex handoff rules to AGENTS`。该提交由原提交 `8c928f8` 安全移植而来。
 - 当前未运行编译、单元测试或浏览器测试，因为本次改动只涉及 Markdown 文档。
 - 工作区仍有其他与本任务无关的已修改和未跟踪文件，未将它们加入本次提交。
 
