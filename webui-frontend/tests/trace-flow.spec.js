@@ -108,6 +108,8 @@ test('channel overview and tabs keep each platform’s data and search isolated'
   for (const value of ['—', '5', '17 / 0', '6', '12']) {
     await expect(card.getByText(value, { exact: true })).toBeVisible()
   }
+  await checkChannelSurface(card, 'OneBot 11')
+  await card.screenshot({ path: '../data/artifacts/admin-layout-channel-light.png' })
   await expect(card.getByRole('button', { name: '进入 OneBot 11关系图谱' })).toBeVisible()
   await card.getByRole('button', { name: '进入 OneBot 11记忆库' }).click()
   await expect(page.getByRole('button', { name: /^查看画像 / })).toContainText('onebot')
@@ -327,6 +329,14 @@ test('parameters display server policy without saving read-only fields', async (
   expect(writes[0].config.pipeline).toEqual({ per_chat_queue_cap: 32, self_msg_ids_cap: 512, decision_cost_per_min_init: 30 })
 })
 
+async function checkChannelSurface(card, name) {
+  const title = card.getByRole('heading', { name, exact: true })
+  await expect(card).toHaveCSS('background-image', /radial-gradient/)
+  await expect(title).toHaveCSS('background-image', 'none')
+  await expect(title).toHaveCSS('box-shadow', 'none')
+  await expect(title).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+}
+
 test('native channel cards stay readable on mobile and retry a partial failure without duplicate reads', async ({page}) => {
   await page.setViewportSize({width:390,height:844})
   await setup(page)
@@ -355,6 +365,9 @@ test('native channel cards stay readable on mobile and retry a partial failure w
   expect((await qq.boundingBox()).y).toBeGreaterThanOrEqual(first.y + first.height)
   await page.getByRole('button',{name:'切换主题',exact:true}).click()
   await expect(page.locator('html')).toContainClass('dark')
+  await checkChannelSurface(onebot, 'OneBot 11')
+  await checkChannelSurface(qq, 'QQ 官方机器人')
+  await onebot.screenshot({ path: '../data/artifacts/admin-layout-channel-dark.png' })
   expect(reads).toBe(2)
   await page.getByRole('button',{name:'刷新',exact:true}).click()
   await expect.poll(() => reads).toBe(3)

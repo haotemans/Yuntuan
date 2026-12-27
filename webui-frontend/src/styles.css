@@ -413,17 +413,26 @@ main :is(button,[role="button"],[role="tab"]), nav a {
   touch-action: manipulation;
 }
 main :is(button,[role="button"]):active:not([aria-disabled="true"]) { opacity: .82; }
-main :is([aria-label="角色模型路由"], [aria-label="人设名片"], [aria-label="调度节奏"], [aria-label="身份授权"],
-    [aria-label="运行维护"], [aria-label="插件连接"], [aria-label="OneBot 11"], [aria-label="QQ 官方机器人"],
+/* NSH headings can share their card's aria-label. Paint only the card surface. */
+main :is([role="region"], section, article):is([aria-label="角色模型路由"], [aria-label="人设名片"],
+    [aria-label="调度节奏"], [aria-label="身份授权"], [aria-label="运行维护"],
+    [aria-label="OneBot 11"], [aria-label="QQ 官方机器人"],
     [aria-label="资源与模型消耗"], [aria-label="Token 消耗热力图"], [aria-label="实时事件流"]),
+main [role="group"]:is([aria-label="插件连接"], [aria-label="生图模型继承"]),
 main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"], [aria-label="运行指标"]) > [role="group"],
 main section[role="group"], main article[aria-label]:has(button[aria-label^="进入 "],button[aria-label^="查看"]) {
   box-shadow: var(--yt-card-shadow);
-  background-image: linear-gradient(150deg, color-mix(in srgb, var(--yt-tint) 8%, transparent), transparent 54%),
-    linear-gradient(337deg, color-mix(in srgb, var(--yt-tint) 4%, transparent), transparent 44%);
+  background-image:
+    radial-gradient(ellipse 105% 110% at top left,
+      color-mix(in srgb, var(--yt-tint) 5%, transparent),
+      color-mix(in srgb, var(--yt-tint) 2.5%, transparent) 38%,
+      color-mix(in srgb, var(--yt-tint) .6%, transparent) 72%, transparent),
+    radial-gradient(ellipse 94% 105% at bottom right,
+      color-mix(in srgb, var(--yt-end-tint, var(--yt-tint)) 3%, transparent),
+      color-mix(in srgb, var(--yt-end-tint, var(--yt-tint)) 1%, transparent) 52%, transparent);
   transition: box-shadow .3s var(--yt-ease);
 }
-main :is([aria-label="QQ 官方机器人"], [aria-label="运行维护"]),
+main :is([role="region"], section, article):is([aria-label="QQ 官方机器人"], [aria-label="运行维护"]),
 main [aria-label="运行指标"] > [role="group"]:nth-child(3n) { --yt-tint: var(--yt-danger); }
 main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:nth-child(3n+2),
 main section[role="group"]:nth-child(3n+2) { --yt-tint: #0d9488; }
@@ -461,7 +470,7 @@ aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border)
     to { translate: none; opacity: 1; }
   }
   main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"], [aria-label="运行指标"]) > [role="group"],
-  main :is([aria-label="人设名片"], [aria-label="调度节奏"], [aria-label="角色模型路由"]) {
+  main :is([role="region"], section):is([aria-label="人设名片"], [aria-label="调度节奏"], [aria-label="角色模型路由"]) {
     animation: yt-reveal .38s var(--yt-ease) backwards;
   }
   main :is([aria-label="服务商列表"], [aria-label="运行指标"]) > [role="group"]:nth-child(2) { animation-delay: 45ms; }
@@ -474,9 +483,8 @@ aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border)
   main, main * { background-image: none !important; }
 }
 
-main [aria-label="角色模型路由"], main [aria-label="人设名片"] {
-  background-image: linear-gradient(135deg, color-mix(in srgb, var(--yt-primary) 8%, transparent), transparent 52%,
-    color-mix(in srgb, var(--yt-peak) 8%, transparent));
+main :is([role="region"], section):is([aria-label="角色模型路由"], [aria-label="人设名片"]) {
+  --yt-end-tint: var(--yt-peak);
 }
 main [aria-label="角色模型路由"] [aria-label="插件管理 ↗"] {
   border-radius: 18px !important;
