@@ -406,6 +406,35 @@ messages追加decision_error TEXT。pending/deciding之后可以进入failed，�
 
 新增tool_contracts(name,definition_json,updated_at)与tool_invocation_records(invocation_id,task_id,revision,call_id,protocol,definition_json,status,error_json,elapsed_ms)，仅追加元数据，旧调用结果不换格式。后者引用task_invocations和tasks，并按任务/版本/调用编号唯一。结果状态及恢复含义见[任务功能](../features/core/tasks.md#v18-统一工具执行接口)，迁移见[存储](../features/core/storage.md)。
 
+## V20：任务成果、浏览器会话与归档设计提案
+
+以下是 [ADR-0020](../adr/0020-task-artifacts-browser-archive.md) 的逻辑模型，**尚未对应数据库迁移**。它用于约束后续实现，不能把设计字段当作当前 SQLite 已存在的表。
+
+### 成果登记
+
+建议新增 `artifacts` 元数据表，文件体位于 `data/artifacts/tasks/<task_id>/<artifact_id>/content`。一个成果只登记一个稳定 ID；转换结果通过 `parent_artifact_id` 形成版本链，不覆盖原件。
+
+| 字段 | 用途 |
+| --- | --- |
+| `artifact_id` | 不透明、不可复用的成果 ID |
+| `task_id` / `task_revision` | 任务归属和版本，输入附件可为空 |
+| `kind` | 输入、处理中间件、最终输出或归档引用 |
+| `storage_key` | 受控相对键，不保存可执行的宿主路径 |
+| `original_name` / `media_type` | 用户名称和检测后的内容类型 |
+| `size_bytes` / `sha256` | Runtime 校验后的大小和哈希 |
+| `parent_artifact_id` / `created_by` | 版本来源和受控创建来源 |
+| `state` / `expires_at` | 文件生命周期和清理时间 |
+
+建议另设 `artifact_deliveries` 记录每个成果的渠道投递回执。它与 `task_outbox` 解耦，至少区分 `ready`、`queued`、`sent`、`delivery_unknown`、`expired` 和 `deleted`，不能用任务的 `finished` 代替投递成功。
+
+### 归档索引
+
+建议新增 `task_archives` 元数据表并保留 `data/archive/tasks/<task_id>.json` 的不可变快照。索引保存任务版本、请求者、会话范围、终态、摘要来源、成果 ID 列表、归档 schema 版本和快照哈希。归档不复制成果文件，不把自然语言摘要当作事实来源。首期检索按任务 ID、请求者、会话、日期、状态和有界关键词完成，权限仍复用原会话范围。
+
+### 兼容与迁移
+
+现有 `task_outbox.artifacts` JSON、插件专属 `artifacts` 目录和沙箱命名卷保持可读。迁移先复制并登记成果，再逐步把新任务改为传递 ID；旧路径不能直接暴露给模型，也不能在没有投递回执的情况下自动清理。
+
 
 ### V19 人物整理覆盖与诊断
 

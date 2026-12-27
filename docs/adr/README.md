@@ -24,6 +24,8 @@ ADR 保存重要取舍与原因。`accepted` 表示接受该决定，不表示�
 | [0016](0016-protocol-target-before-quote-author.md) | 协议确认的请求对象与引用作者分开 | 窄范围纠正other误判，不扩大执行授权 |
 | [0017](0017-owned-meme-participation.md) | 专属图包、文字配图及已发送语境 | 补充ADR-0015/0016，不扩大生图与任务授权 |
 | [0018](0018-lightweight-agent-runtime.md) | Docker部署的轻量通用Agent、工作记忆与任务交接 | accepted；目标设计待实现，细化ADR-0012 |
+| [0019](0019-official-skills-and-service-connectors.md) | 官方 Skill 与服务连接统一扩展设计 | 已确认架构；真实授权和长时调度待完成 |
+| [0020](0020-task-artifacts-browser-archive.md) | 任务成果、浏览器会话与任务归档 | 设计提案，待确认；细化ADR-0018 |
 
 编号保持稳定，修订和取代关系遵循[治理协议](../governance.md)。
 
@@ -32,5 +34,3 @@ ADR 保存重要取舍与原因。`accepted` 表示接受该决定，不表示�
 - 2026-11-13：新增ADR-0018目标设计入口，区分设计接受与实现验收。
 
 - 2026-10-09：补充索引与状态解释，保留既有编号及 ADR-0005 的预留状态。
-
-- [ADR-0019：官方 Skill 与服务连接统一扩展设计](0019-official-skills-and-service-connectors.md)
