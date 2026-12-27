@@ -522,7 +522,7 @@ export function Models(props: PageProps) {
             </View>
           </View>
         </If>
-        <Dialog open={!!removing()} accessibilityLabel="操作确认" onOpenChange={({ open }) => { if (!open) removing.set('') }}
+        <Dialog open={!!removing()} animation="fade" accessibilityLabel="操作确认" onOpenChange={({ open }) => { if (!open) removing.set('') }}
           backdropStyle={{ backgroundColor: 'rgba(15,23,42,.32)' }}
           style={{ width: Math.min(380, windowSize().width - 24), gap: 16, padding: 18, borderRadius: 14, backgroundColor: colors().surface }}>
           <View style={{ gap: 8 }}>

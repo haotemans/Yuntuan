@@ -438,12 +438,12 @@ main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [rol
 main section[role="group"]:nth-child(3n) { --yt-tint: #d97706; }
 main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"]:hover,
 main article[aria-label]:has(button[aria-label^="进入 "],button[aria-label^="查看"]):hover { box-shadow: var(--yt-card-shadow-hover); }
-/* The NSH dialog layer starts at the viewport origin. Keep confirmations
-   centered independently of the scrolled panel, leaving side drawers alone. */
-[role="dialog"]:is([aria-label="操作确认"], [aria-label="回滚人设"], [aria-label="确认删除守护"], [aria-label="编辑会话范围"]) {
-  position: fixed !important;
+/* NSH's full-viewport modal contains the backdrop followed by the content.
+   Center only that content so the backdrop still covers the entire screen. */
+[role="dialog"]:is([aria-label="操作确认"], [aria-label="回滚人设"], [aria-label="确认删除守护"], [aria-label="编辑会话范围"]) > :last-child {
+  position: absolute !important;
   inset: 50% auto auto 50% !important;
-  translate: -50% -50%;
+  translate: -50% -50% !important;
   margin: 0 !important;
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 24px);
