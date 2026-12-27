@@ -116,7 +116,7 @@ function Timeline(props: Theme & { row: Row, detail: Detail, busy: boolean, act:
           <If when={canControl(props.row, props.detail)}>
             <Action colors={props.colors} disabled={props.busy} label={resume() ? '继续' : '暂停'}
               onPress={() => props.act(resume() ? 'resume' : 'pause')} />
-            <Action colors={props.colors} danger disabled={props.busy} label="取消任务" onPress={() => props.act('cancel')} />
+            <Action colors={props.colors} disabled={props.busy} label="取消任务" onPress={() => props.act('cancel')} />
           </If>
         </View>
       </If>
@@ -139,16 +139,10 @@ function Timeline(props: Theme & { row: Row, detail: Detail, busy: boolean, act:
       <If when={!props.detail.events.length}><Label muted colors={props.colors} text="暂无执行事件" /></If>
       <Each of={props.detail.events}>
         {event => (
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ alignItems: 'center', paddingTop: 5 }}>
-              <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: props.colors.primary }} />
-              <View style={{ flex: 1, width: 1, backgroundColor: props.colors.border }} />
-            </View>
-            <View style={{ gap: 4, flex: 1, minWidth: 0 }}>
-              <Label strong colors={props.colors} text={event().title} />
-              <If when={event().body}><Label colors={props.colors} text={event().body} /></If>
-              <Label muted colors={props.colors} text={event().date} />
-            </View>
+          <View style={{ gap: 4, minWidth: 0 }}>
+            <Label strong colors={props.colors} text={event().title} />
+            <If when={event().body}><Label colors={props.colors} text={event().body} /></If>
+            <Label muted colors={props.colors} text={event().date} />
           </View>
         )}
       </Each>

@@ -1,5 +1,6 @@
 import { cleanup, computed, host, Scroll, signal, Text, View, windowSize } from 'nsh'
-import { Button, Dialog, Link, Popover } from 'nsh/base'
+import { CenteredDialog } from './Modal'
+import { Button, Link, Popover } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { Action, Field } from './ProfileFields'
@@ -296,15 +297,14 @@ export function Management(props: PageProps) {
           )}
         </Each>
       </View>
-      <Dialog open={!!confirm()} accessibilityLabel="操作确认" onOpenChange={event => { if (!event.open) confirm.set('') }}
-        backdropStyle={{ backgroundColor: 'rgba(15,23,42,.34)' }} style={{ ...card(), width: Math.min(380, windowSize().width - 24) }}>
+      <CenteredDialog open={!!confirm()} label="操作确认" colors={colors()} close={() => confirm.set('')}>
         <Text style={body()}>{confirm() === 'official' ? '确认用这 ' + keys().length + ' 个身份替换官方主人列表？重启后生效。'
           : '重启会短暂中断机器人服务，未完成的外部操作需核实。完成后请重新登录管理页。'}</Text>
         <View style={{ ...row, justifyContent: 'flex-end' }}>
           <Action colors={colors()} label="取消" onPress={() => confirm.set('')} />
           <Action colors={colors()} label={confirm() === 'official' ? '确认保存' : '重启云团'} primary onPress={accept} />
         </View>
-      </Dialog>
+      </CenteredDialog>
     </Panel>
   )
 }

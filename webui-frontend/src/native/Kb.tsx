@@ -7,15 +7,12 @@ type Status = {
   docs: number
 }
 
-function Metric(props: { label: string, value: string, color: string, dark: boolean, preset?: string }) {
+function Metric(props: { label: string, value: string, dark: boolean, preset?: string }) {
   const colors = computed(() => palette(props.dark, props.preset))
   return (
     <View style={{ flexGrow: 1, padding: 18, gap: 16, backgroundColor: colors().surface,
       borderWidth: 1, borderColor: colors().border, borderRadius: 12 }}>
-      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: props.color }} />
-        <Text style={{ fontSize: 13, color: colors().secondary }}>{props.label}</Text>
-      </View>
+      <Text style={{ fontSize: 13, color: colors().secondary }}>{props.label}</Text>
       <Text style={{ fontSize: 26, fontWeight: '600', color: colors().text }}>{props.value}</Text>
     </View>
   )
@@ -59,9 +56,9 @@ export default function Kb(props: { dark: boolean, preset?: string }) {
           <Text role="alert" style={{ fontSize: 14, color: colors().danger }}>读取知识库状态失败，请刷新重试。</Text>
         </If>
         <View style={{ flexDirection: windowSize().width < 640 ? 'column' : 'row', maxWidth: 640, gap: 16 }}>
-          <Metric preset={props.preset} dark={props.dark} label="引擎状态" color={status()?.enabled ? colors().ok : colors().muted}
+          <Metric preset={props.preset} dark={props.dark} label="引擎状态"
             value={status() ? (status()?.enabled ? '已启用' : '未启用') : '—'} />
-          <Metric preset={props.preset} dark={props.dark} label="文档索引数" color={colors().primary} value={String(status()?.docs ?? '—')} />
+          <Metric preset={props.preset} dark={props.dark} label="文档索引数" value={String(status()?.docs ?? '—')} />
         </View>
       </View>
     </Scroll>

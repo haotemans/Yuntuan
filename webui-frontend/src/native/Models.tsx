@@ -1,7 +1,8 @@
 import { Icon } from './Navigation'
 import { Drawer } from './Drawer'
 import { cleanup, computed, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
-import { Button, Dialog, Input, Select } from 'nsh/base'
+import { CenteredDialog } from './Modal'
+import { Button, Input, Select } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 
@@ -168,7 +169,6 @@ function ProviderCard(props: {
     props.update(changes)
   }
   function expand() { props.toggle(); reveal.set(false) }
-  const strength = computed(() => props.latency == null ? 0 : props.latency < 300 ? 4 : props.latency < 700 ? 3 : props.latency < 1500 ? 2 : 1)
   return (
     <View role="group" accessibilityLabel={props.provider.name} style={{ ...card(props.colors), flexGrow: 1, minWidth: 0, flexBasis: 330, maxWidth: 550 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -185,13 +185,7 @@ function ProviderCard(props: {
             {(props.provider.images.length ? (props.provider.imageProtocol === 'nai' ? 'NAI 生图' : 'OpenAI Images') : 'OpenAI 兼容') + ' · ' + (props.provider.key ? '密钥待保存' : props.provider.present ? '已配置密钥' : '未设密钥')}
           </Text>
         </View>
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3 }}>
-            <Each of={[1, 2, 3, 4]}>{n => <View style={{ width: 4, height: n() * 4, borderRadius: 2,
-              backgroundColor: n() <= strength() ? props.colors.primary : props.colors.border }} />}</Each>
-          </View>
-          <Text style={{ fontSize: 11, color: props.colors.secondary }}>{props.latency == null ? '未测速' : props.latency + ' ms'}</Text>
-        </View>
+        <Text style={{ fontSize: 11, color: props.colors.secondary }}>{props.latency == null ? '未测速' : props.latency + ' ms'}</Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', flexGrow: 1, alignItems: 'flex-start' }}>
         <Each of={props.provider.models} key={id => id}>
@@ -522,9 +516,7 @@ export function Models(props: PageProps) {
             </View>
           </View>
         </If>
-        <Dialog open={!!removing()} animation="fade" accessibilityLabel="操作确认" onOpenChange={({ open }) => { if (!open) removing.set('') }}
-          backdropStyle={{ backgroundColor: 'rgba(15,23,42,.32)' }}
-          style={{ width: Math.min(380, windowSize().width - 24), gap: 16, padding: 18, borderRadius: 14, backgroundColor: colors().surface }}>
+        <CenteredDialog open={!!removing()} label="操作确认" colors={colors()} close={() => removing.set('')}>
           <View style={{ gap: 8 }}>
             <Text role="header" accessibilityLevel={2} style={{ fontSize: 17, fontWeight: '600', color: colors().text }}>删除服务商？</Text>
             <Text style={{ fontSize: 14, color: colors().secondary }}>{'将移除「' + removing() + '」。保存配置后生效。'}</Text>
@@ -533,7 +525,7 @@ export function Models(props: PageProps) {
             <Action colors={colors()} label="取消" tone="muted" run={() => removing.set('')} />
             <Action colors={colors()} label="确认删除" tone="solid" run={removeProvider} />
           </View>
-        </Dialog>
+        </CenteredDialog>
       </View>
     </Panel>
   )

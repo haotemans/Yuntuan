@@ -46,7 +46,6 @@ function ChannelCard(props: Theme & {
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, paddingVertical: 5,
           borderRadius: 14, backgroundColor: props.colors.surfaceSoft }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tone() }} />
           <Text style={{ fontSize: 12, color: tone() }}>{STATUS_LABELS[state()] || '状态未知'}</Text>
         </View>
       </View>

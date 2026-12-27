@@ -66,6 +66,7 @@ export function galleryImage(ctx) {
   element.onclick = () => {
     if (!url || dialog) return
     const preview = document.createElement('dialog')
+    preview.className = 'yt-meme-preview'
     dialog = preview
     preview.setAttribute('aria-label', image.alt)
     const close = document.createElement('button')
@@ -73,7 +74,7 @@ export function galleryImage(ctx) {
     close.textContent = '关闭'
     close.onclick = () => preview.close()
     const original = image.cloneNode()
-    original.style.cssText = 'max-width:90vw;max-height:80vh;display:block;object-fit:contain'
+    original.removeAttribute('style')
     preview.append(close, original)
     preview.onclose = () => { preview.remove(); dialog = undefined }
     document.body.append(preview)

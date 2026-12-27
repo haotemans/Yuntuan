@@ -1,3 +1,4 @@
+import { expectCentered } from './modal-geometry.js'
 import { expect, test } from '@playwright/test'
 
 test('nightly portrait defaults are visible and save with runtime settings', async ({ page }) => {
@@ -361,19 +362,11 @@ test('provider confirmation stays centered after scrolling and resizing without 
   await remove.click()
   const modal = page.getByRole('dialog', { name: '操作确认' })
   const panel = modal.locator(':scope > :last-child')
-  const backdrop = modal.locator(':scope > :first-child')
   await expect(panel).toContainText('newapi')
   await expect(panel.getByRole('button', { name: '取消' })).toBeVisible()
   for (const [width, height] of [[1272, 668], [390, 844], [320, 480]]) {
     await page.setViewportSize({ width, height })
-    await expect.poll(async () => {
-      const rect = await panel.boundingBox()
-      const shade = await backdrop.boundingBox()
-      if (!rect || !shade || rect.height > height - 24) return Infinity
-      return Math.max(Math.abs(rect.x + rect.width / 2 - width / 2), Math.abs(rect.y + rect.height / 2 - height / 2),
-        Math.abs(rect.width - Math.min(380, width - 24)), Math.abs(shade.x), Math.abs(shade.y),
-        Math.abs(shade.width - width), Math.abs(shade.height - height))
-    }).toBeLessThan(3)
+    await expectCentered(page)
     await expect(modal.getByRole('button', { name: '确认删除' })).toBeInViewport({ ratio: 1 })
     await expect(panel).toHaveCSS('opacity', '1')
     await page.screenshot({ path: '../data/artifacts/admin-layout-provider-confirm-' + width + '.png', animations: 'disabled' })

@@ -1,3 +1,4 @@
+import { expectCentered } from './modal-geometry.js'
 import { expect, test } from '@playwright/test'
 
 const now = Date.now()
@@ -169,6 +170,7 @@ test('backup action updates the archive metrics and refresh recovers from a list
   expect(writes).toEqual([{ ...config, backup: expect.objectContaining({ keep_days: 30, custom: true }) }])
   const restore = page.getByRole('button', { name: '恢复', exact: true })
   await restore.click()
+  await expectCentered(page)
   await page.getByRole('button', { name: '取消' }).click()
   await expect(page.getByRole('dialog', { name: '操作确认' })).toBeHidden()
   expect(restores).toHaveLength(0)

@@ -76,8 +76,8 @@ function ChannelForm(props: {
       </If>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <Text style={{ ...muted(), fontSize: 12, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 3,
-          color: id === 'onebot' ? props.colors.primary : props.colors.danger,
-          backgroundColor: id === 'onebot' ? props.colors.primarySoft : props.colors.dangerSoft }}>
+          color: props.colors.primary,
+          backgroundColor: props.colors.primarySoft }}>
           {id === 'onebot' ? 'OneBot · 反向 WS' : 'QQ · 官方网关'}
         </Text>
         <Text style={muted()}>{props.form?.hasSecret ? '凭据已配置' : '凭据未配置'}</Text>

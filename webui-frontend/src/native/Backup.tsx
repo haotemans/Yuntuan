@@ -1,5 +1,6 @@
 import { cleanup, computed, signal, Text, View, windowSize } from 'nsh'
-import { Dialog, Input } from 'nsh/base'
+import { CenteredDialog } from './Modal'
+import { Input } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 import { Action, Metrics, Toggle, request } from './OpsControls'
@@ -131,10 +132,10 @@ export function Backup(props: PageProps) {
       ]}>
       <View style={{ gap: 16 }}>
         <Metrics page={props} label="备份概况" cards={[
-          { label: '自动备份状态', value: enabled() ? '已启用' : '未启用', tint: enabled() ? colors().ok : colors().muted },
+          { label: '自动备份状态', value: enabled() ? '已启用' : '未启用' },
           { label: '本地归档数量', value: String(archives().length) },
-          { label: '归档总体积', value: total(), tint: colors().secondary },
-          { label: '最近备份时间', value: age(archives()[0]?.time), tint: colors().ok },
+          { label: '归档总体积', value: total() },
+          { label: '最近备份时间', value: age(archives()[0]?.time) },
         ]} />
         <View style={{ flexDirection: stacked() ? 'column' : 'row', gap: 16, alignItems: stacked() ? 'stretch' : 'flex-start' }}>
           <View style={{ ...card(colors()), ...(stacked() ? {} : { flex: 1 }) }}>
@@ -182,7 +183,7 @@ export function Backup(props: PageProps) {
                   </View>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     <Action label="下载" colors={colors()} disabled={busy()} onPress={() => archiveAction(row().name, false)} />
-                    <Action label="恢复" danger colors={colors()} disabled={busy()} onPress={() => restoring.set(row().name)} />
+                    <Action label="恢复" colors={colors()} disabled={busy()} onPress={() => restoring.set(row().name)} />
                   </View>
                 </View>
               )}
@@ -196,15 +197,13 @@ export function Backup(props: PageProps) {
             </If>
           </View>
         </View>
-        <Dialog open={!!restoring()} accessibilityLabel="操作确认" onOpenChange={({ open }) => { if (!open) restoring.set('') }}
-          backdropStyle={{ backgroundColor: 'rgba(15, 23, 42, 0.34)' }}
-          style={{ width: Math.min(380, windowSize().width - 24), padding: 18, gap: 16, borderRadius: 14, backgroundColor: colors().surface }}>
+        <CenteredDialog open={!!restoring()} label="操作确认" colors={colors()} close={() => restoring.set('')}>
           <Text style={{ color: colors().text, fontSize: 14 }}>{'确认将 ' + restoring() + ' 标记为待恢复归档？（需重启服务完成恢复）'}</Text>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
             <Action colors={colors()} label="取消" onPress={() => restoring.set('')} />
             <Action colors={colors()} label="确认" primary onPress={() => archiveAction(restoring(), true)} />
           </View>
-        </Dialog>
+        </CenteredDialog>
       </View>
     </Panel>
   )

@@ -109,9 +109,7 @@ function Sidebar(props: {
               <Button selected={row().id === props.state.activeId} accessibilityLabel={row().title} accessibilityHint={row().preview}
                 onPress={() => choose(row().id)} hoverStyle={{ backgroundColor: props.colors.surfaceSoft }}
                 selectedStyle={{ backgroundColor: props.colors.primarySoft }}
-                style={{ flexDirection: 'row', gap: 9, alignItems: 'center', height: 40, borderRadius: 8, paddingRight: 12 }}>
-                <View style={{ width: 3, height: 22, borderRadius: 2,
-                  backgroundColor: row().id === props.state.activeId ? props.colors.primary : 'transparent' }} />
+                style={{ flexDirection: 'row', gap: 9, alignItems: 'center', height: 40, borderRadius: 8, paddingHorizontal: 12 }}>
                 <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 13,
                   fontWeight: row().id === props.state.activeId ? '600' : '400',
                   color: row().id === props.state.activeId ? props.colors.primary : props.colors.text }}>{row().title}</Text>

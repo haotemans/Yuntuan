@@ -147,7 +147,7 @@ function Setting(props: Theme & { field: ReturnType<typeof entry>, disabled: boo
             <View role="checkbox" accessibilityLabel={'清除密钥 ' + f().label}
               accessibilityState={{ checked: f().clear(), disabled: props.disabled }}
               onPress={() => { if (!props.disabled) f().clear.set(!f().clear()) }}>
-              <Text style={{ color: f().clear() ? props.colors.danger : props.colors.secondary, fontSize: 13 }}>
+              <Text style={{ color: props.colors.secondary, fontSize: 13 }}>
                 {f().clear() ? '☑ 清除密钥' : '☐ 清除密钥'}
               </Text>
             </View>

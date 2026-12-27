@@ -1,3 +1,4 @@
+import { expectCentered } from './modal-geometry.js'
 import { expect, test } from '@playwright/test'
 
 test('runtime extension upload, failed probe, toggle and mobile layout',async({page})=>{
@@ -387,6 +388,16 @@ test('edits only the selected capability scope and keeps the draft on rejection'
   await page.getByText('Skills / Tools',{exact:true}).click()
   const edit=page.getByRole('button',{name:'编辑工具 nai-image.generate 的会话范围'})
   await edit.click()
+  await expectCentered(page, '编辑会话范围', 470)
+  await page.screenshot({ path: '../data/artifacts/admin-layout-scope.png', animations: 'disabled' })
+  const desktop = page.viewportSize()
+  await page.setViewportSize({ width: 390, height: 300 })
+  await expectCentered(page, '编辑会话范围', 470)
+  const submit = page.getByRole('button', { name: '保存范围' })
+  await submit.scrollIntoViewIfNeeded()
+  await expect(submit).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize(desktop)
+  await expectCentered(page, '编辑会话范围', 470)
   const input=page.getByRole('textbox',{name:'会话 ID',exact:true})
   await expect(input).toHaveValue('group:42')
   const save=page.getByRole('button',{name:'保存范围'})
@@ -455,6 +466,7 @@ test('quark share watcher uses the shared persistent schedule API',async ({page}
   await expect(page.getByRole('switch',{name:'启用守护 1'})).toHaveAttribute('aria-checked','false')
   const remove=page.getByRole('button',{name:'删除',exact:true})
   await remove.click()
+  await expectCentered(page, '确认删除守护', 400)
   await page.getByRole('button',{name:'取消',exact:true}).click()
   await expect(page.getByRole('dialog')).toBeHidden()
   expect(state.watches).toHaveLength(1)

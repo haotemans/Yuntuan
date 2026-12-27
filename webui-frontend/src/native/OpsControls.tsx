@@ -11,13 +11,13 @@ export async function request<T>(action: string, args: Record<string, unknown> =
 
 type Theme = { colors: PaletteTokens }
 export function Action(props: Theme & {
-  label: string, onPress: () => void, disabled?: boolean, primary?: boolean, danger?: boolean,
+  label: string, onPress: () => void, disabled?: boolean, primary?: boolean,
 }) {
   return (
     <Button accessibilityLabel={props.label} onPress={props.onPress} disabled={!!props.disabled}
       style={{ paddingHorizontal: 12, height: 32, justifyContent: 'center', borderRadius: 8,
         opacity: props.disabled ? .5 : 1, backgroundColor: props.primary ? props.colors.primary : props.colors.surfaceSoft }}>
-      <Text style={{ fontSize: 13, color: props.primary ? props.colors.onPrimary : props.danger ? props.colors.danger : props.colors.text }}>
+      <Text style={{ fontSize: 13, color: props.primary ? props.colors.onPrimary : props.colors.text }}>
         {props.label}
       </Text>
     </Button>
@@ -37,7 +37,7 @@ export function Toggle(props: Theme & { label: string, checked: boolean, disable
   )
 }
 
-type Metric = { label: string, value: string, tint?: string }
+type Metric = { label: string, value: string }
 export function Metrics(props: { page: PageProps, label: string, cards: Metric[] }) {
   const colors = computed(() => palette(props.page.dark, props.page.preset))
   const compact = computed(() => windowSize().width < 900)
@@ -51,10 +51,7 @@ export function Metrics(props: { page: PageProps, label: string, cards: Metric[]
             borderWidth: 1, borderRadius: 12, borderColor: colors().border, backgroundColor: colors().surface,
             padding: compact() ? 14 : 18,
           }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ backgroundColor: item().tint || colors().primary, width: 7, height: 7, borderRadius: 4 }} />
-              <Text style={{ fontSize: 13, color: colors().secondary }}>{item().label}</Text>
-            </View>
+            <Text style={{ fontSize: 13, color: colors().secondary }}>{item().label}</Text>
             <Text style={{ fontSize: compact() ? 18 : 22, color: colors().text, fontWeight: '600' }}>{item().value}</Text>
           </View>
         )}
