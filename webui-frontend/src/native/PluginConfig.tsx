@@ -170,8 +170,8 @@ export function PluginConfig(props: Theme & {
             </If>
           </View>
         </If>
-        <If when={editing()}>
-          <Drawer title="连接与凭据" colors={props.colors} close={() => editing.set(false)}>
+        <If when={credentials().length}>
+          <Drawer open={editing()} title="连接与凭据" colors={props.colors} close={() => editing.set(false)}>
             <Label colors={props.colors} muted text="完成后回到插件设置，点击「保存并应用」。" />
             <Each of={credentials()} key={f => f.key}>
               {item => <Setting field={item()} colors={props.colors} disabled={props.disabled} />}

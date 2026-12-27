@@ -297,7 +297,7 @@ test('media renders images and video without exposing the session token to remot
   expect(remote.every(url=>!url.includes('token='))).toBe(true)
 })
 
-test('focused chat uses one sidebar, a centered reading column and both themes', async ({page}) => {
+test('desktop chat uses the shared rail, one session sidebar, a centered reading column and both themes', async ({page}) => {
   const state = await setup(page, { sessions: [session(), session({chat_id:'web-chat_private_old',title:'一起梳理新的想法'})] })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -309,14 +309,15 @@ test('focused chat uses one sidebar, a centered reading column and both themes',
   await page.setViewportSize({width:1440,height:900})
   await page.goto('/chat')
   await expect(page.getByRole('article',{name:'云团的回复'})).toBeVisible()
-  await expect(page.getByRole('banner', { name: '工作区顶栏' })).toHaveCount(0)
-  await expect(page.getByRole('navigation',{name:'主导航'})).toHaveCount(0)
+  await expect(page.getByLabel('工作区顶栏', { exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation',{name:'主导航'}).getByRole('link')).toHaveCount(5)
+  await expect(page.getByRole('group', { name: '页面导航' })).toHaveCount(0)
   await expect(page.getByRole('dialog', { name: '会话信息' })).toHaveCount(0)
   await expect(page.getByLabel('查看生成统计')).toContainText('24.8 t/s')
   await expect.poll(() => page.evaluate(() => {
     const icon = document.querySelector('link[rel="apple-touch-icon"]')?.href
     const logo = document.querySelector('.yt-brand-logo')
-    return !!icon && logo?.currentSrc === icon && logo.naturalWidth === 180 && logo.clientWidth === 30
+    return !!icon && logo?.currentSrc === icon && logo.naturalWidth === 180 && logo.clientWidth === 28
   })).toBe(true)
   const reading = await page.locator('.chat-stream-inner').boundingBox()
   const composer = await page.getByRole('group', { name: '消息编辑区' }).boundingBox()

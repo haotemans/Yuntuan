@@ -304,7 +304,7 @@ test('model cards reveal credentials only in a drawer and feed fetched models ba
   await expect(page.getByLabel('Base URL', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '配置与模型', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '配置与模型 · newapi' })
-  await expect(dialog.getByLabel('API Key / 环境变量', { exact: true })).toHaveAttribute('type', 'password')
+  await expect(dialog.locator('input[aria-label="API Key / 环境变量"]')).toHaveAttribute('type', 'password')
   await dialog.getByRole('button', { name: '获取模型列表' }).click()
   await dialog.getByRole('button', { name: 'new-remote', exact: true }).click()
   await dialog.getByRole('button', { name: '关闭' }).click()

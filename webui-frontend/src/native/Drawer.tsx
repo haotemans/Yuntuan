@@ -3,10 +3,10 @@ import { Dialog, Button } from 'nsh/base'
 import type { PaletteTokens } from './palette'
 
 export function Drawer(props: {
-  colors: PaletteTokens, title: string, close: () => void, children: JSX.Element, done?: string,
+  open?: boolean, colors: PaletteTokens, title: string, close: () => void, children: JSX.Element, done?: string,
 }) {
   return (
-    <Dialog open accessibilityLabel={props.title} onOpenChange={e => { if (!e.open) props.close() }}
+    <Dialog open={props.open !== false} accessibilityLabel={props.title} onOpenChange={e => { if (!e.open) props.close() }}
       backdropStyle={{ backgroundColor: 'rgba(15,23,42,.32)' }}
       style={{ position: 'absolute', top: 0, right: 0, width: Math.min(490, windowSize().width),
         height: windowSize().height, backgroundColor: props.colors.surface }}>

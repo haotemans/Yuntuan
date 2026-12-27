@@ -29,9 +29,9 @@ export type AppState = {
 
 type Navigate = { navigate: { url: string, expand?: boolean } }
 
-function Page(props: { route: Route, url: string, dark: boolean, preset?: string, collapsed: boolean, channels?: Overview }) {
+function Page(props: { connected: boolean, route: Route, url: string, dark: boolean, preset?: string, collapsed: boolean, channels?: Overview }) {
   if (props.route.view === 'Dashboard') return <Dashboard dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
-  if (props.route.view === 'Chat') return <Chat dark={props.dark} preset={props.preset} />
+  if (props.route.view === 'Chat') return <Chat connected={props.connected} dark={props.dark} preset={props.preset} />
   if (props.route.view === 'PlatformHub') return <PlatformHub initial={props.channels} dark={props.dark} preset={props.preset} />
   if (props.route.view === 'Kb') return <Kb dark={props.dark} preset={props.preset} />
   if (props.route.view === 'Memories') return <Memories view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
@@ -84,9 +84,9 @@ export default function Workspace(props: { state: AppState, route: Route }) {
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: colors().background }}>
-      <If when={!chat() && !compact()}>
+      <If when={!compact()}>
         <NavRail dark={props.state.dark} preset={props.state.preset} menu={props.route.menu} url={props.state.url} domain={currentDomain().id}
-          drawer={false} collapsed={props.state.collapsed}
+          drawer={false} collapsed={chat() || props.state.collapsed}
           onNavigate={navigate} />
       </If>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -104,7 +104,7 @@ export default function Workspace(props: { state: AppState, route: Route }) {
             A new screen destroys the old view and its subscriptions. */}
         <Each of={screens()} key={item => item.key}>
           {route => (
-            <Page route={route().route} collapsed={props.state.collapsed} channels={props.state.channels} dark={props.state.dark} preset={props.state.preset}
+            <Page connected={props.state.connected} route={route().route} collapsed={props.state.collapsed} channels={props.state.channels} dark={props.state.dark} preset={props.state.preset}
               url={route().url} />
           )}
         </Each>

@@ -473,3 +473,11 @@ aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border)
 @media (forced-colors: active) {
   main, main * { background-image: none !important; }
 }
+
+main [aria-label="角色模型路由"], main [aria-label="人设名片"] {
+  background-image: linear-gradient(135deg, color-mix(in srgb, var(--yt-primary) 8%, transparent), transparent 52%,
+    color-mix(in srgb, var(--yt-peak) 8%, transparent));
+}
+main [aria-label="角色模型路由"] [aria-label="插件管理 ↗"] {
+  border-radius: 18px !important;
+}

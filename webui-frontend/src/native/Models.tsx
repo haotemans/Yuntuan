@@ -1,3 +1,4 @@
+import { Icon } from './Navigation'
 import { Drawer } from './Drawer'
 import { cleanup, computed, host, nativeComponent, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog, Input, Select } from 'nsh/base'
@@ -13,11 +14,11 @@ type TestResult = { latency?: number, running?: boolean, ok?: boolean, text?: st
 type TestResponse = { ok: boolean, model: string, effort: string, protocol: string, error: string, latency: number }
 
 const Mark = nativeComponent<{ src: string }>('yuntuan.ProviderMark', { props: ['src'] })
-const later = ['Memory', 'Vision', 'Embedding']
+const later = [{ name: 'Memory', icon: 'memories' }, { name: 'Vision', icon: 'meme' }, { name: 'Embedding', icon: 'models' }]
 const roles = [
-  { id: 'decision', name: 'Router', label: '路由与任务分发', hint: '建议 low，优先快速判断是否回应及使用什么能力' },
-  { id: 'bot_chat', name: 'Chat', label: '自然语言回复', hint: '建议 high，为组织回答和核实依据留更多思考空间' },
-  { id: 'agent_exec', name: 'Agent', label: '工具与多步执行', hint: '按任务复杂度选择，留空沿用服务商设置' },
+  { id: 'decision', name: 'Router', icon: 'relations', label: '路由与任务分发', hint: '建议 low，优先快速判断是否回应及使用什么能力' },
+  { id: 'bot_chat', name: 'Chat', icon: 'chat', label: '自然语言回复', hint: '建议 high，为组织回答和核实依据留更多思考空间' },
+  { id: 'agent_exec', name: 'Agent', icon: 'spark', label: '工具与多步执行', hint: '按任务复杂度选择，留空沿用服务商设置' },
 ]
 const reasoning = [
   { title: 'low · 轻量思考', value: 'low' }, { title: 'medium · 平衡', value: 'medium' }, { title: 'high · 深入思考', value: 'high' },
@@ -162,7 +163,7 @@ function ProviderCard(props: {
   function expand() { props.toggle(); reveal.set(false) }
   const strength = computed(() => props.latency == null ? 0 : props.latency < 300 ? 4 : props.latency < 700 ? 3 : props.latency < 1500 ? 2 : 1)
   return (
-    <View role="group" accessibilityLabel={props.provider.name} style={{ ...card(props.colors), flexGrow: 1, minWidth: 0, flexBasis: 342 }}>
+    <View role="group" accessibilityLabel={props.provider.name} style={{ ...card(props.colors), flexGrow: 1, minWidth: 0, flexBasis: 330, maxWidth: 550 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: props.provider.logo ? '#fff' : props.colors.primarySoft,
           alignItems: 'center', justifyContent: 'center' }}>
@@ -410,10 +411,18 @@ export function Models(props: PageProps) {
                     hoverStyle={{ backgroundColor: colors().primarySoft }}
                     style={{ minWidth: 0, flexGrow: 1, flexBasis: 135, gap: 7, borderRadius: 14, padding: 13,
                       borderWidth: 1, borderColor: colors().border, backgroundColor: colors().surface }}>
-                    <Text style={{ fontSize: 14, color: colors().primary, fontWeight: '700' }}>{r().name}</Text>
-                    <Text style={{ fontSize: 13, color: colors().text, numberOfLines: 1 }}>{draft().roles[r().id].model || '未绑定'}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                      <View style={{ padding: 5, borderRadius: 8, backgroundColor: colors().primarySoft }}>
+                        <Icon name={r().icon} color={colors().primary} style={{ width: 15, height: 15 }} />
+                      </View>
+                      <Text style={{ fontSize: 14, color: colors().text, fontWeight: '700' }}>{r().name}</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 6, borderRadius: 16, backgroundColor: colors().surfaceSoft, paddingVertical: 6, paddingHorizontal: 10 }}>
+                      <Text style={{ fontSize: 12, flex: 1, color: colors().text, numberOfLines: 1 }}>{draft().roles[r().id].model || '未绑定'}</Text>
+                      <Text style={{ fontSize: 12, color: colors().primary }}>⌄</Text>
+                    </View>
                     <Text style={{ fontSize: 11, color: colors().secondary, numberOfLines: 1 }}>
-                      {(draft().roles[r().id].provider || '未选服务商') + ' · ' + (draft().roles[r().id].effort || '默认')}
+                      {(draft().roles[r().id].provider || '未选服务商') + ' · 思考 ' + (draft().roles[r().id].effort || '默认')}
                     </Text>
                   </Button>
                 )}
@@ -421,7 +430,10 @@ export function Models(props: PageProps) {
               <Each of={later} key="index">
                 {label => <View style={{ flexGrow: 1, flexBasis: 135, minWidth: 0, gap: 9, padding: 13,
                   borderRadius: 14, backgroundColor: colors().surfaceSoft }}>
-                  <Text style={{ fontSize: 14, fontWeight: '600', color: colors().secondary }}>{label()}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                    <Icon name={label().icon} color={colors().muted} style={{ width: 16, height: 16 }} />
+                    <Text style={{ fontSize: 14, fontWeight: '600', color: colors().secondary }}>{label().name}</Text>
+                  </View>
                   <Text style={{ fontSize: 12, color: colors().secondary }}>独立路由未接入</Text>
                 </View>}
               </Each>
