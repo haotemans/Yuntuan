@@ -9,6 +9,11 @@ type Example = { question: string, answer: string }
 type Draft = { content: string, reply_examples?: Example[] }
 type Version = { version_no: number, active: boolean, note: string, time: string, content_len: number, reply_examples_count: number }
 type Line = { text: string, tag: string }
+type Experience = {
+  key: string, text: string, enabled: boolean, shared: boolean, observations: number,
+  corrections: number, channels: number, time: string,
+}
+type Review = { status: 'completed' | 'caught_up' | 'deferred', inspected: number, learned: number }
 function compare(a: string, b: string) {
   const left = a.split('\n'), right = b.split('\n')
   const result: Line[] = []
@@ -38,6 +43,10 @@ export function Personality(props: PageProps) {
   const sample = signal(0)
   const preview = computed(() => examples()[sample()] || examples()[0])
   const active = computed(() => versions().find(v => v.active))
+  const experiences = signal<Experience[]>([]), expanded = signal(false)
+  const experienceBusy = signal(false), reviewing = signal(false)
+  const experienceStatus = signal(''), experienceError = signal(false)
+  const visible = computed(() => expanded() ? experiences() : experiences().slice(0, 2))
   let loaded = false, disposed = false, request = 0
   cleanup(() => { disposed = true; request++ })
 
@@ -49,6 +58,36 @@ export function Personality(props: PageProps) {
   function report(text: string, success = false) {
     ok.set(success)
     message.set(text)
+  }
+  async function loadExperience(change?: Experience | 'review') {
+    if (experienceBusy()) return
+    experienceBusy.set(true)
+    reviewing.set(change === 'review')
+    experienceError.set(false)
+    experienceStatus.set('')
+    try {
+      if (change === 'review') {
+        const review = await call<Review>('personality.review', {}, '复盘失败，请稍后重试')
+        experienceStatus.set(review.status === 'completed'
+          ? '已复盘 ' + review.inspected + ' 次互动，新增 ' + review.learned + ' 条经验'
+          : review.status === 'caught_up' ? '暂无可复盘的新反馈' : '本次未复盘，请稍后或明天再试')
+      } else if (change) {
+        await call('personality.toggleExperience', { key: change.key, enabled: !change.enabled }, '经验设置保存失败')
+        experienceStatus.set(change.enabled ? '已暂停这类经验，历史记录保留' : '已恢复这类经验')
+      }
+      const data = await call<{ items: Experience[] }>('personality.experience', {}, '读取经验失败')
+      experiences.set(data.items)
+    } catch (error) {
+      if (!disposed) {
+        experienceError.set(true)
+        experienceStatus.set((error as Error).message)
+      }
+    } finally {
+      if (!disposed) {
+        reviewing.set(false)
+        experienceBusy.set(false)
+      }
+    }
   }
   async function perform(action: () => Promise<void>) {
     if (busy()) return
@@ -111,9 +150,10 @@ export function Personality(props: PageProps) {
     } catch (error) { if (id === request) report((error as Error).message || '加载版本对比失败') }
   }
   perform(() => refresh())
+  loadExperience()
   return (
     <Panel page={props} title="人设设置" subtitle={versions().length + ' 个版本'}
-      actions={[{ label: '刷新', disabled: busy(), onPress: () => perform(() => refresh()) }]}>
+      actions={[{ label: '刷新', disabled: busy(), onPress: () => { perform(() => refresh()); loadExperience() } }]}>
       <View role="region" accessibilityLabel="人设名片" style={{ ...card(), flexDirection: wide() ? 'row' : 'column', gap: 22 }}>
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 12 }}>
           <View style={row}>
@@ -147,6 +187,41 @@ export function Personality(props: PageProps) {
           <Text style={{ ...help(), maxWidth: '92%', alignSelf: 'flex-start', backgroundColor: colors().primarySoft,
             color: colors().text, padding: 11, borderRadius: 14, numberOfLines: 4 }}>{preview()?.answer || '这里会同步显示你填写的云团回复。'}</Text>
         </View>
+      </View>
+      <View role="region" accessibilityLabel="云团的经验" style={card()}>
+        <View style={{ ...row, justifyContent: 'space-between' }}>
+          <Text role="header" accessibilityLevel={2} style={heading()}>云团的经验</Text>
+          <Action colors={colors()} label={reviewing() ? '复盘中…' : '复盘一次'}
+            disabled={experienceBusy()} onPress={() => loadExperience('review')} />
+        </View>
+        <Text style={help()}>核心人设保持不变。云团从提问者的反馈中学习，两个渠道都印证过的做法可以通用，具体经历留在原会话。</Text>
+        <If when={!experiences().length && !experienceBusy() && !experienceError()}>
+          <Text style={help()}>还没有积累经验。夜间自动复盘，也可以手动使用一次会话归纳额度。</Text>
+        </If>
+        <If when={experienceStatus()}>
+          <Text role="status" style={{ ...help(), color: experienceError() ? colors().danger : colors().secondary }}>{experienceStatus()}</Text>
+        </If>
+        <Each of={visible()} key={entry => entry.key}>
+          {entry => (
+            <View style={{ ...row, padding: 12, gap: 12, borderRadius: 12, backgroundColor: colors().surfaceSoft }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+                <Text style={{ fontSize: 14, lineHeight: 21, color: entry().enabled ? colors().text : colors().secondary }}>{entry().text}</Text>
+                <Text style={help()}>{(entry().enabled ? entry().shared ? '跨渠道通用' : '仅原会话' : '已暂停') +
+                  ' · ' + entry().channels + ' 个渠道 · ' + entry().observations + ' 次反馈（' +
+                  entry().corrections + ' 次纠正） · ' + entry().time}</Text>
+              </View>
+              <Action colors={colors()} label={entry().enabled ? '暂停' : '恢复'}
+                name={(entry().enabled ? '暂停经验 ' : '恢复经验 ') + entry().text}
+                disabled={experienceBusy()} onPress={() => loadExperience(entry())} />
+            </View>
+          )}
+        </Each>
+        <If when={experiences().length > 2}>
+          <View style={row}>
+            <Action colors={colors()} label={expanded() ? '收起经验' : '查看全部 ' + experiences().length + ' 类经验'}
+              onPress={() => expanded.set(!expanded())} />
+          </View>
+        </If>
       </View>
       <View style={{ flexDirection: wide() ? 'row' : 'column', gap: 16 }}>
         <View style={{ width: wide() ? '49%' : '100%', gap: 16 }}>

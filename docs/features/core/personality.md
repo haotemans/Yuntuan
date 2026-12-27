@@ -8,6 +8,10 @@
 
 ## 实际行为
 
+「云团的经验」独立于版本编辑器。它展示已学到的做法、适用范围、渠道数、反馈与纠正次数及更新时间。暂停某类做法会让后续回复忽略该类已有和新增经验，恢复后重新参与召回。复盘、暂停和刷新均保留草稿，不创建人格版本。来源限制和学习规则见[云团自己的经验](memory.md#云团自己的经验)。
+
+管理员会话保护 `GET /api/personality/experience`、同路径的 `POST`（`key` 和 `enabled`）以及 `POST /api/personality/experience/review`。查看仅返回按类别汇总的做法和计数，不返回原话、标识或私聊复盘。点击「复盘一次」才手动领取一个批次，沿用夜间额度。响应区分完成、没有新反馈和暂缓，未配置 Decision 返回 503。浏览器请求由 [profile-api.js](../../../webui-frontend/src/native/profile-api.js) 处理。
+
 人设名片展示生效版本、提示词长度和回复示例数。语气预览直接读取正在编辑的问答，可切换示例，不调用模型。模板和版本仍使用原有提示词及示例字段。
 
 - WebUI 允许查看默认人格、创建包含回复示例的新版本，以及切换为历史内容的回滚版本。
@@ -19,6 +23,8 @@
 - 版本化与回复风格契约参见[ADR-0002](../../adr/0002-static-personality-prompt.md)和[回复示例工作记录](../../changes/personality-reply-examples.md)。
 
 ## 面板交互
+
+[面板能力清单](../../../webui-frontend/nsh.json)分别登记 `personality.experience`、`personality.toggleExperience` 和 `personality.review`，沿用现有管理员认证。浏览器回归通过打包后的页面操作这些入口。
 
 版本对比用行首符号标识增删，删除行使用浅色背景。回滚前在窗口中央确认目标版本。
 
@@ -33,6 +39,7 @@ NSH 控制提示词、最多 20 组问答、版本列表和回滚确认。刷新
 ## 验证入口
 
 - [`webui-frontend/tests/personality-flow.spec.js`](../../../webui-frontend/tests/personality-flow.spec.js)
+- [`crates/webui/tests/pages_api.rs`](../../../crates/webui/tests/pages_api.rs)
 - [`crates/core/tests/bot_context.rs`](../../../crates/core/tests/bot_context.rs)
 
 维护规则：修改上列源码的功能行为时，同一 PR 更新本页；新增、删除或迁移模块时同步更新 `catalog.json`。测试入口只代表可追踪的验证位置，不代表本次执行通过。

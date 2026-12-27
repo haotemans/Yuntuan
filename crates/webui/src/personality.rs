@@ -11,6 +11,7 @@ use sqlx::Row;
 use std::time::{SystemTime, UNIX_EPOCH};
 use yuantuan_core::db::params;
 use yuantuan_core::db::SqliteExt;
+use yuantuan_core::memory::experience;
 use yuantuan_core::personality::{self, ReplyExample};
 
 pub async fn defaults() -> Json<Value> {
@@ -18,6 +19,73 @@ pub async fn defaults() -> Json<Value> {
         "content": personality::DEFAULT_PERSONA,
         "reply_examples": personality::default_reply_examples(),
     }))
+}
+
+pub async fn experience_list(
+    State(state): State<AppState>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let mut conn = state.open_db().await.map_err(|_| err("无法打开经验库"))?;
+    let items = experience::overview(&mut conn)
+        .await
+        .map_err(|_| err("读取经验失败"))?;
+    Ok(Json(json!({ "items": items })))
+}
+
+#[derive(Deserialize)]
+pub struct ExperienceSetting {
+    key: String,
+    enabled: bool,
+}
+
+pub async fn experience_toggle(
+    State(state): State<AppState>,
+    Json(body): Json<ExperienceSetting>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let mut conn = state.open_db().await.map_err(|_| err("无法打开经验库"))?;
+    if !experience::set_enabled(&mut conn, &body.key, body.enabled)
+        .await
+        .map_err(|_| err("经验设置保存失败"))?
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"未知的经验类别"})),
+        ));
+    }
+    Ok(Json(json!({"ok":true})))
+}
+
+/// Reading the panel never calls a model. Manual and nightly reviews share
+/// the same evidence checks, serialized gateway, cursor and quota.
+pub async fn review(
+    State(state): State<AppState>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let gateway = state
+        .extras
+        .llm_slot
+        .read()
+        .unwrap()
+        .clone()
+        .filter(|g| g.role(yuantuan_core::llm::Role::Decision).is_some())
+        .ok_or_else(|| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error":"未配置 Decision 模型"})),
+            )
+        })?;
+    let cfg = crate::config_api::read_toml_as_json(&state.extras.config_path)
+        .ok_or_else(|| err("读取归纳配置失败"))?;
+    let options: yuantuan_core::consolidation::ConsolidationCfg = serde_json::from_value(
+        cfg.get("consolidation")
+            .cloned()
+            .unwrap_or_else(|| json!({})),
+    )
+    .map_err(|_| err("归纳配置无效"))?;
+    options.validate().map_err(|_| err("归纳配置无效"))?;
+    let result =
+        experience::review_next(&state.db_path, &gateway, options.conversation_daily_limit)
+            .await
+            .map_err(|_| err("复盘失败，已保留原有经验，可稍后重试"))?;
+    Ok(Json(json!(result)))
 }
 
 pub async fn list(State(state): State<AppState>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {

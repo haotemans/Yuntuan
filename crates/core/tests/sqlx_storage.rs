@@ -33,6 +33,38 @@ impl TestDb {
 }
 
 #[tokio::test]
+async fn experience_upgrade_preserves_persona_and_conversation_boundaries() {
+    let rig = TestDb::new().await;
+    let mut c = db::connect(&rig.path).await.unwrap();
+    sqlx::raw_sql(
+        "DROP TRIGGER self_experience_source_changed;
+         DROP TABLE self_experiences;
+         DROP TABLE self_experience_paused;
+         PRAGMA user_version=30;
+         INSERT INTO personality_versions(version_no,content,reply_examples,created_by,created_at,active)
+            VALUES(5,'保留我的人设','[]','admin',123,1);
+         INSERT INTO memory_progress(stage,owner_id,chat_type,cursor) VALUES('conversation','g','group',52);",
+    )
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    db::migrate(&mut c).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    let kept: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT version_no FROM personality_versions WHERE active=1 AND content='保留我的人设'),
+                (SELECT cursor FROM memory_progress WHERE stage='conversation' AND owner_id='g'),
+                (SELECT COUNT(*) FROM self_experiences),
+                (SELECT COUNT(*) FROM self_experience_paused)",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(kept, (5, 52, 0, 0));
+    drop(c);
+    rig.cleanup().await;
+}
+
+#[tokio::test]
 async fn quote_index_upgrade_preserves_opaque_keys_without_inventing_replies() {
     let rig = TestDb::new().await;
     let mut c = db::connect(&rig.path).await.unwrap();
@@ -238,7 +270,7 @@ async fn backup_restores_a_consistent_snapshot_during_concurrent_writes() {
         .fetch_one(&mut *c)
         .await
         .unwrap();
-    assert_eq!((integrity.as_str(), version), ("ok", 30));
+    assert_eq!((integrity.as_str(), version), ("ok", 31));
     let image_source: (i64, String) = sqlx::query_as(
         "SELECT m.msg_id,i.observation FROM message_images i JOIN messages m ON m.msg_id=i.msg_id",
     )
