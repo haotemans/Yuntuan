@@ -58,6 +58,22 @@ impl Plugin for NaiImage {
     fn config_fields(&self) -> Vec<ConfigField> {
         vec![
             ConfigField {
+                key: "model_ref",
+                label: "主生图模型",
+                kind: ConfigKind::String,
+                default: json!(""),
+                secret: false,
+                options: vec![],
+            },
+            ConfigField {
+                key: "fallback_ref",
+                label: "备用生图模型",
+                kind: ConfigKind::String,
+                default: json!(""),
+                secret: false,
+                options: vec![],
+            },
+            ConfigField {
                 key: "api_key",
                 label: "NAI API Key",
                 kind: ConfigKind::String,
@@ -131,8 +147,31 @@ impl Plugin for NaiImage {
         ]
     }
 
+    fn normalize_config(&self, config: &mut Value) {
+        if binding(config, "model_ref").is_some() {
+            if let Some(fields) = config.as_object_mut() {
+                for key in ["base_url", "api_key", "default_model", "model_45_id", "model_5_id", "openai_compat"] {
+                    fields.remove(key);
+                }
+            }
+        }
+    }
+
     fn validate_config(&self, config: &Value) -> Result<()> {
         validate_config(&self.config_fields(), config)?;
+        let primary = binding(config, "model_ref");
+        let fallback = binding(config, "fallback_ref");
+        anyhow::ensure!(fallback.is_none() || primary.is_some(), "请先选择主生图模型");
+        anyhow::ensure!(fallback.is_none() || fallback != primary, "主模型和备用模型不能相同");
+        for reference in [primary, fallback].into_iter().flatten() {
+            anyhow::ensure!(
+                reference.split_once("::").is_some_and(|(p, m)| !p.is_empty() && !m.is_empty()),
+                "生图模型引用无效"
+            );
+        }
+        if primary.is_some() {
+            return Ok(());
+        }
         if config
             .get("api_key")
             .and_then(Value::as_str)
@@ -173,7 +212,9 @@ impl Plugin for NaiImage {
     }
 
     async fn start(&self, ctx: PluginContext, config: Value) -> Result<Capabilities> {
+        let primary = binding(&config, "model_ref");
         let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(310))
             .build()
             .context("创建 NAI HTTP 客户端失败")?;
@@ -191,10 +232,11 @@ impl Plugin for NaiImage {
                 .trim()
                 .trim_end_matches('/')
                 .to_string(),
-            default_model: config["default_model"]
-                .as_str()
-                .unwrap_or(MODEL_45_ALIAS)
-                .to_string(),
+            managed: primary.is_some(),
+            backup_alias: binding(&config, "fallback_ref").map(image_alias),
+            default_model: primary.map(image_alias)
+                .or_else(|| config["default_model"].as_str())
+                .unwrap_or(MODEL_45_ALIAS).to_string(),
             default_ratio: config["default_ratio"]
                 .as_str()
                 .unwrap_or("1:1")
@@ -216,7 +258,22 @@ impl Plugin for NaiImage {
     }
 }
 
+fn binding<'a>(config: &'a Value, key: &str) -> Option<&'a str> {
+    config[key].as_str().filter(|s| !s.is_empty())
+}
+
+fn image_alias(reference: &str) -> &'static str {
+    let id = reference.split_once("::").map_or(reference, |(_, id)| id);
+    if id.starts_with("nai-diffusion-5") || id == MODEL_5_ALIAS {
+        MODEL_5_ALIAS
+    } else {
+        MODEL_45_ALIAS
+    }
+}
+
 struct Generator {
+    managed: bool,
+    backup_alias: Option<&'static str>,
     host: Arc<dyn HostServices>,
     client: reqwest::Client,
     api_key: String,
@@ -229,6 +286,40 @@ struct Generator {
 }
 
 impl Generator {
+    fn requested_default(&self) -> &str {
+        if self.managed { "" } else { &self.default_model }
+    }
+
+    fn resolve(&self, requested: &str) -> Result<ImageModel> {
+        if self.managed {
+            // Only fail over before dispatch. A timeout may already have consumed quota.
+            if requested.is_empty() || requested == self.default_model {
+                return self.host.image_model(false).or_else(|error| {
+                    if self.backup_alias.is_some_and(|alias| requested.is_empty() || alias == requested) {
+                        self.host.image_model(true)
+                    } else {
+                        Err(error)
+                    }
+                });
+            }
+            if self.backup_alias == Some(requested) {
+                return self.host.image_model(true);
+            }
+            bail!("指定版本未绑定，请在插件设置中选择对应的主模型或备用模型");
+        }
+        if self.api_key.is_empty() {
+            bail!("请在模型服务中添加生图模型，再到琼华插件设置中选择主模型");
+        }
+        let id = resolve_model_id(requested, &self.model_45_id, &self.model_5_id)
+            .context("不支持的模型，可用 nai4.5、nai5")?;
+        Ok(ImageModel {
+            model: id.to_owned(),
+            base_url: self.base_url.clone(),
+            api_key: self.api_key.clone(),
+            openai_compat: self.openai_compat,
+        })
+    }
+
     async fn generate(
         &self,
         ctx: &ToolCtx,
@@ -236,11 +327,8 @@ impl Generator {
         ratio: &str,
         model: &str,
     ) -> Result<ToolOutput> {
-        if self.api_key.is_empty() {
-            bail!("请先在插件面板的“NAI 生图”设置中填写 API Key");
-        }
-        let model_id = resolve_model_id(model, &self.model_45_id, &self.model_5_id)
-            .ok_or_else(|| anyhow::anyhow!("不支持模型 {model}；可用模型：nai4.5、nai5"))?;
+        let target = self.resolve(model)?;
+        let model = if self.managed { image_alias(&target.model) } else { model };
         let prompt = prompt.trim();
         if prompt.is_empty() || prompt.chars().count() > 4000 {
             bail!("提示词不能为空且不能超过 4000 个字符");
@@ -251,12 +339,12 @@ impl Generator {
             )
         })?;
 
-        let model_name = model_name(model).expect("model alias was checked above");
+        let model_name = if self.managed { target.model.as_str() } else { model_name(model).unwrap_or(model) };
         let prepared = prompt::optimize(self.host.as_ref(), ctx, prompt, model).await?;
         let final_prompt = with_fixed_quality(&prepared.prompt);
         let seed = random_seed();
         let (path, elapsed_ms) = self
-            .request_image(&final_prompt, model_id, width, height, seed)
+            .request_image(&final_prompt, &target, width, height, seed)
             .await?;
         let summary = format!(
             "{model_name} · {ratio} · {} 位画师混合",
@@ -268,7 +356,7 @@ impl Generator {
                 .count()
         );
         let rendered = format!("\n提示词：\n{final_prompt}");
-        let data = if self.openai_compat {
+        let data = if target.openai_compat {
             json!({
                 "rendered": rendered,
                 "mention_sender": true,
@@ -304,16 +392,16 @@ impl Generator {
     async fn request_image(
         &self,
         prompt: &str,
-        model_id: &str,
+        target: &ImageModel,
         width: u32,
         height: u32,
         seed: i64,
     ) -> Result<(PathBuf, u64)> {
         let (url, body) = build_image_request(
-            &self.base_url,
-            self.openai_compat,
+            &target.base_url,
+            target.openai_compat,
             prompt,
-            model_id,
+            &target.model,
             width,
             height,
             seed,
@@ -322,7 +410,7 @@ impl Generator {
         let response = self
             .client
             .post(url)
-            .bearer_auth(&self.api_key)
+            .bearer_auth(&target.api_key)
             .json(&body)
             .send()
             .await
@@ -343,8 +431,11 @@ impl Generator {
             response_bytes.extend_from_slice(&chunk);
         }
         if !status.is_success() {
+            if self.managed {
+                bail!("生图服务返回 HTTP {status}，请检查模型服务配置或配额");
+            }
             let message = String::from_utf8_lossy(&response_bytes);
-            let safe = redact(&message, &self.api_key);
+            let safe = redact(&message, &target.api_key);
             bail!("NAI HTTP {status}: {safe}");
         }
         let response_json: Value =
@@ -495,7 +586,7 @@ impl Tool for Generator {
         let model = args
             .get("model")
             .and_then(Value::as_str)
-            .unwrap_or(&self.default_model);
+            .unwrap_or(self.requested_default());
         self.generate(ctx, prompt, ratio, model).await
     }
 }
@@ -534,7 +625,7 @@ impl Skill for Generator {
             || user_text == "-r"
         {
             let (model, ratio, prompt) =
-                parse_command(user_text, &self.default_model, &self.default_ratio)?;
+                parse_command(user_text, self.requested_default(), &self.default_ratio)?;
             return self.generate(ctx, &prompt, &ratio, &model).await;
         }
         let prompt = slot_text(&slots, &["prompt", "user_text"]).context("缺少图片描述 prompt")?;
@@ -545,7 +636,7 @@ impl Skill for Generator {
         let model = slots
             .get("model")
             .and_then(Value::as_str)
-            .unwrap_or(&self.default_model);
+            .unwrap_or(self.requested_default());
         self.generate(ctx, prompt, ratio, model).await
     }
 }
@@ -751,6 +842,85 @@ fn redact(text: &str, api_key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inherited_models_replace_legacy_settings_without_copying_credentials() {
+        let mut config = json!({
+            "api_key":"old-key", "base_url":"https://old.invalid", "openai_compat":true,
+            "default_model":"nai4.5", "model_45_id":"old", "model_5_id":"old",
+            "model_ref":"art::nai-diffusion-5-curated", "default_ratio":"2:3"
+        });
+        NaiImage.normalize_config(&mut config);
+        assert_eq!(config, json!({"model_ref":"art::nai-diffusion-5-curated","default_ratio":"2:3"}));
+        NaiImage.validate_config(&config).unwrap();
+        config["fallback_ref"] = json!("art::nai-diffusion-5-curated");
+        assert!(NaiImage.validate_config(&config).is_err());
+        config["model_ref"] = json!("");
+        assert!(NaiImage.validate_config(&config).is_err());
+    }
+
+    struct ManagedHost(String);
+
+    #[async_trait]
+    impl HostServices for ManagedHost {
+        fn image_model(&self, fallback: bool) -> Result<ImageModel> {
+            if !fallback {
+                bail!("主模型已移除");
+            }
+            Ok(ImageModel {
+                base_url: self.0.clone(),
+                api_key: "sk-mock-slot".into(),
+                model: MODEL_5_ID.into(),
+                openai_compat: true,
+            })
+        }
+        async fn chat(&self, ctx: &ToolCtx, system: &str, user: &str) -> Result<String> {
+            OptimizerHost.chat(ctx, system, user).await
+        }
+        async fn read_data(&self, _key: &str) -> Result<Option<Value>> { Ok(None) }
+        async fn write_data(&self, _key: &str, _value: Value) -> Result<()> { Ok(()) }
+        fn log(&self, _message: &str) {}
+    }
+
+    #[tokio::test]
+    async fn managed_generation_uses_bound_fallback_without_leaking_or_retrying() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = ManagedHost(format!("http://{}", listener.local_addr().unwrap()));
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            loop {
+                let mut buf = [0; 2048];
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0 && request.len() < 65536);
+                request.extend_from_slice(&buf[..n]);
+                if let Some((headers, body)) = String::from_utf8_lossy(&request).split_once("\r\n\r\n") {
+                    if let Ok(value) = serde_json::from_str::<Value>(body) {
+                        assert!(headers.starts_with("POST /v1/images/generations "));
+                        assert!(headers.to_lowercase().contains("authorization: bearer sk-mock-slot"));
+                        assert_eq!(value["model"], MODEL_5_ID);
+                        break;
+                    }
+                }
+            }
+            socket.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\nConnection: close\r\n\r\nsk-mock-slot").await.unwrap();
+        });
+        let caps = NaiImage.start(PluginContext { host: Arc::new(host) }, json!({
+            "model_ref":"primary::nai-diffusion-4-5-full", "fallback_ref":"other::nai-diffusion-5-curated"
+        })).await.unwrap();
+        let ctx = ToolCtx { task_id: None, chat_id: "test".into(), chat_type: "private".into(),
+            sender_pid: "test".into(), locale: None };
+        let skill = &caps.skills[0];
+        let explicit = skill.invoke(&ctx, json!({"user_text":"-m nai4.5 sunset"})).await;
+        assert!(explicit.err().unwrap().to_string().contains("主模型已移除"));
+        let result = tokio::time::timeout(Duration::from_secs(5),
+            skill.invoke(&ctx, json!({"prompt":"sunset"}))).await.unwrap();
+        let error = result.err().unwrap().to_string();
+        assert!(error.contains("401"), "{error}");
+        assert!(!error.contains("sk-mock-slot"));
+        server.await.unwrap();
+    }
 
     struct OptimizerHost;
 

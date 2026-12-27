@@ -91,8 +91,10 @@ async function readModels() {
   const { data } = await api.get('/config')
   const { provider = {}, roles = {} } = data.providers || {}
   return {
+    bindings: data.nai_bindings || [],
     providers: Object.entries(provider).map(([name, p]) => ({
       name, logo: providerMark(name, p.base_url), url: p.base_url || '', key: '', present: !!p.api_key_present, models: p.models || [],
+      images: p.image_models || [], imageProtocol: p.image_protocol || 'nai',
     })),
     roles: Object.fromEntries(roleNames.map(name => {
       const role = roles[name] || {}
@@ -105,7 +107,7 @@ async function readModels() {
 function routing(draft, withKeys) {
   const provider = Object.fromEntries([...draft.providers].sort((a, b) => a.name.localeCompare(b.name))
     .map(p => [p.name, {
-      base_url: p.url, models: p.models, ...(withKeys ? { api_key_env: p.key } : {}),
+      base_url: p.url, models: p.models, image_models: p.images, image_protocol: p.imageProtocol, ...(withKeys ? { api_key_env: p.key } : {}),
     }]))
   const roles = {}
   for (const name of roleNames) {

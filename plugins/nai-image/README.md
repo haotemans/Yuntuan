@@ -2,13 +2,15 @@
 
 NAI 生图与提示词优化。名字出自《诗经·齐风·著》“尚之以琼华乎而。”，插件 ID 仍为 `nai-image`。
 
-云团原生插件，支持 NAI 4.5 和 NAI 5。默认模型 ID 分别为 `nai-diffusion-4-5-full` 与 `nai-diffusion-5-curated`，都可以在插件配置里调整。
+云团原生插件，支持 NAI 4.5 和 NAI 5。默认模型 ID 分别为 `nai-diffusion-4-5-full` 与 `nai-diffusion-5-curated`，可以在模型服务中添加。
 
 ## 配置
 
-打开“插件管理”，点开“NAI 生图”卡片，在详情里的配置区域填写 API Key。可以设置 API 地址、默认模型、默认画幅比例，以及两种模型的 API model ID。API 地址既可以填 `https://nai.rinko.ai`，也可以填 `https://nai.rinko.ai/v1`，插件会自动补齐 `/v1`，不会产生重复路径。
+1. 在「配置 → 模型服务」打开服务商的「配置与模型」，填写 API 地址与密钥或环境变量名，选择「生图模型」。可使用站点根地址或以 `/v1` 结尾的地址。
+2. 选择 NAI 网关 `/v1/nai/generate-image` 或 OpenAI Images `/v1/images/generations`，添加模型后保存。两者均需返回含 Base64 图片的 JSON，OpenAI 兼容模式会发送 `nai` 参数块。
+3. 在「插件管理 → 琼华 → 配置与用法」选择主模型，可选备用模型，设置画幅并保存。插件只保存引用，换钥后下次调用读取新配置。旧版独立配置在首次绑定前仍可用，绑定时清除旧密钥和地址。
 
-默认使用 NAI 原生接口 `/v1/nai/generate-image`。启用“使用 OpenAI Images 接口”后改用 `/v1/images/generations`，并在请求中发送 NAI `nai` 参数块，兼容参考项目使用的接口形式。
+主模型在发起请求前无法解析时才切换备用。指定 `-m` 时只选对应版本的绑定。以 `nai-diffusion-5` 开头或名为 `nai5` 的 ID 使用 NAI 5 提示词，其余使用 NAI 4.5。要保留两种版本的命令，请将它们分别设为主模型和备用模型。
 
 固定参数为 28 步、`k_euler_ancestral`、scale 5、`karras`；固定质量词为 `masterpiece, best quality`，负面词使用参考项目中的 NAI 默认负面词。生图前用宿主 BotChat 优化中文或英文提示词，NAI 5 会参考 QuickTagCloud 社区精选标签。用户指定画师时保留其画师和权重；没有指定则随机挑选一整组精选画师串，保留组合及权重。模型优化最多等待 45 秒；失败、拒绝、格式错误或输出仍含未翻译中文时明确报错并停止，不调用生图 API。
 

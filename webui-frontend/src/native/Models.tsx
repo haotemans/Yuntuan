@@ -7,9 +7,9 @@ import { palette, type PaletteTokens } from './palette'
 
 type Item = { title: string, value: string }
 type Binding = { provider: string, model: string, effort: string, protocol: string }
-type Provider = { logo?: string, name: string, url: string, key: string, present: boolean, models: string[] }
+type Provider = { logo?: string, name: string, url: string, key: string, present: boolean, models: string[], images: string[], imageProtocol: string }
 type Draft = { roles: Record<string, Binding>, providers: Provider[] }
-type Response = Draft & { applied?: string[], error?: string }
+type Response = Draft & { bindings?: string[], applied?: string[], error?: string }
 type TestResult = { latency?: number, running?: boolean, ok?: boolean, text?: string }
 type TestResponse = { ok: boolean, model: string, effort: string, protocol: string, error: string, latency: number }
 
@@ -132,13 +132,20 @@ function ProviderCard(props: {
   const model = signal(''), available = signal<string[]>([]), error = signal('')
   let disposed = false
   cleanup(() => { disposed = true })
+  const imageMode = signal(false)
+  const selected = computed(() => imageMode() ? props.provider.images : props.provider.models)
+  function switchMode(image: boolean) {
+    imageMode.set(image)
+    model.set('')
+  }
   function toggle(id: string) {
-    const selected = props.provider.models
-    props.update({ models: selected.includes(id) ? selected.filter(m => m !== id) : [...selected, id] })
+    const ids = selected()
+    const next = ids.includes(id) ? ids.filter(m => m !== id) : [...ids, id]
+    props.update(imageMode() ? { images: next } : { models: next })
   }
   function add() {
     const id = model().trim()
-    if (id && !props.provider.models.includes(id)) toggle(id)
+    if (id && !selected().includes(id)) toggle(id)
     model.set('')
   }
   async function probe() {
@@ -175,7 +182,7 @@ function ProviderCard(props: {
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <Text style={{ fontSize: 16, numberOfLines: 1, fontWeight: '700', color: props.colors.text }}>{props.provider.name}</Text>
           <Text style={{ fontSize: 12, color: props.colors.secondary }}>
-            {'OpenAI 兼容 · ' + (props.provider.key ? '密钥待保存' : props.provider.present ? '已配置密钥' : '未设密钥')}
+            {(props.provider.images.length ? (props.provider.imageProtocol === 'nai' ? 'NAI 生图' : 'OpenAI Images') : 'OpenAI 兼容') + ' · ' + (props.provider.key ? '密钥待保存' : props.provider.present ? '已配置密钥' : '未设密钥')}
           </Text>
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
@@ -191,7 +198,11 @@ function ProviderCard(props: {
           {id => <Text style={{ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 16, maxWidth: '100%', numberOfLines: 1,
             color: props.colors.primary, backgroundColor: props.colors.primarySoft, fontSize: 12 }}>{id()}</Text>}
         </Each>
-        <If when={!props.provider.models.length}><Text style={{ fontSize: 13, color: props.colors.muted }}>尚未添加模型</Text></If>
+        <Each of={props.provider.images} key={id => id}>
+          {id => <Text style={{ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 16, maxWidth: '100%', numberOfLines: 1,
+            color: props.colors.text, backgroundColor: props.colors.surfaceSoft, fontSize: 12 }}>{'生图 · ' + id()}</Text>}
+        </Each>
+        <If when={!props.provider.models.length && !props.provider.images.length}><Text style={{ fontSize: 13, color: props.colors.muted }}>尚未添加模型</Text></If>
       </View>
       <Text style={{ fontSize: 12, color: props.colors.secondary }}>{props.usage || '暂无角色引用'}</Text>
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'space-between' }}>
@@ -226,8 +237,23 @@ function ProviderCard(props: {
             </View>
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <Text style={{ fontSize: 13, color: props.colors.text }}>{'可用模型（' + props.provider.models.length + '）'}</Text>
-            <Input accessibilityLabel="输入模型 ID" placeholder="输入模型 ID" value={model()}
+            <Action colors={props.colors} label={'对话模型 · ' + props.provider.models.length} run={() => switchMode(false)} disabled={!imageMode()} />
+            <Action colors={props.colors} label={'生图模型 · ' + props.provider.images.length} run={() => switchMode(true)} disabled={imageMode()} />
+          </View>
+          <If when={imageMode()}>
+            <View style={{ gap: 8 }}>
+              <Picker colors={props.colors} label="生图接口" items={[{ title: 'NAI · /v1/nai/generate-image', value: 'nai' },
+                { title: 'OpenAI Images · /v1/images/generations', value: 'openai' }]}
+                value={props.provider.imageProtocol} choose={imageProtocol => props.update({ imageProtocol })} />
+              <Text style={{ fontSize: 12, color: props.colors.secondary }}>使用上方地址与密钥，需支持 JSON 返回 Base64 图片。保存后可在琼华插件中选择。</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Action colors={props.colors} label="添加 NAI 4.5" disabled={selected().includes('nai-diffusion-4-5-full')} run={() => toggle('nai-diffusion-4-5-full')} />
+                <Action colors={props.colors} label="添加 NAI 5" disabled={selected().includes('nai-diffusion-5-curated')} run={() => toggle('nai-diffusion-5-curated')} />
+              </View>
+            </View>
+          </If>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <Input accessibilityLabel="输入模型 ID" placeholder={imageMode() ? '输入生图模型 ID' : '输入模型 ID'} value={model()}
               style={{ ...input(props.colors), width: 180 }} onChange={({ value }) => model.set(value)} onSubmit={add} />
             <Action colors={props.colors} label="添加" run={add} />
             <Action colors={props.colors} label={probing() ? '获取中…' : '获取模型列表'} disabled={probing() || !props.provider.url} run={probe} />
@@ -237,8 +263,8 @@ function ProviderCard(props: {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               <Each of={available()} key={id => id}>
                 {id => (
-                  <Button accessibilityLabel={id()} selected={props.provider.models.includes(id())} onPress={() => toggle(id())}
-                    style={{ backgroundColor: props.provider.models.includes(id()) ? props.colors.primarySoft : props.colors.surfaceSoft,
+                  <Button accessibilityLabel={id()} selected={selected().includes(id())} onPress={() => toggle(id())}
+                    style={{ backgroundColor: selected().includes(id()) ? props.colors.primarySoft : props.colors.surfaceSoft,
                       padding: 8, borderRadius: 8, maxWidth: '100%' }}>
                     <Text style={{ fontSize: 12, color: props.colors.text }}>{id()}</Text>
                   </Button>
@@ -247,7 +273,7 @@ function ProviderCard(props: {
             </View>
           </If>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            <Each of={props.provider.models} key={id => id}>
+            <Each of={selected()} key={id => id}>
               {id => (
                 <Button accessibilityLabel={'移除 ' + id()} onPress={() => toggle(id())}
                   style={{ padding: 8, borderRadius: 8, backgroundColor: props.colors.primarySoft, maxWidth: '100%' }}>
@@ -270,6 +296,8 @@ export function Models(props: PageProps) {
   const message = signal(''), ok = signal(false), saved = signal('')
   const dirty = computed(() => loaded() && saved() !== JSON.stringify(draft()))
   const failed = computed(() => !loaded() && !loading() && !!message())
+  const bindings = signal<string[]>([])
+  const missing = computed(() => bindings().filter(ref => !draft().providers.some(p => p.images.some(id => p.name + '::' + id === ref))))
   const results = signal<Record<string, TestResult>>({})
   const editing = signal(''), adding = signal(false), routing = signal(false)
   const name = signal(''), addError = signal(''), removing = signal('')
@@ -283,6 +311,7 @@ export function Models(props: PageProps) {
     draft.set(next)
   }
   function accept(data: Response) {
+    bindings.set(data.bindings || [])
     const next = { providers: data.providers, roles: data.roles }
     saved.set(JSON.stringify(next))
     change(next)
@@ -300,7 +329,7 @@ export function Models(props: PageProps) {
     if (!id) { addError.set('请先输入服务商标识名称（如 openai 或 deepseek）'); return }
     if (draft().providers.some(p => p.name === id)) { addError.set('服务商已存在'); return }
     addError.set('')
-    change({ ...draft(), providers: [...draft().providers, { name: id, url: '', key: '', present: false, models: [] }] })
+    change({ ...draft(), providers: [...draft().providers, { name: id, url: '', key: '', present: false, models: [], images: [], imageProtocol: 'nai' }] })
     name.set('')
     adding.set(false)
     editing.set(id)
@@ -439,8 +468,13 @@ export function Models(props: PageProps) {
               </Each>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <Action colors={colors()} label="插件管理 ↗" run={() => host.post('app.navigate', { url: '/plugins' })} />
-              <Text style={{ fontSize: 12, color: colors().secondary }}>插件继承未接入 · 生图凭据由插件管理</Text>
+              <Action colors={colors()} label="琼华 · 生图设置 ↗" disabled={dirty()} run={() => host.post('app.navigate', { url: '/plugins/nai-image?tab=config' })} />
+              <Text style={{ fontSize: 12, color: colors().secondary }}>
+                {bindings().length ? '主模型 · ' + bindings().join('   备用 · ') : '尚未绑定 · 在「配置与模型」中添加生图模型后保存'}
+              </Text>
+              <If when={missing().length}>
+                <Text style={{ fontSize: 12, color: colors().danger }}>{'插件引用的生图模型缺失 · ' + missing().join('、')}</Text>
+              </If>
             </View>
             <If when={routing()}>
               <View style={{ alignSelf: 'flex-start' }}>
@@ -481,7 +515,7 @@ export function Models(props: PageProps) {
                     toggle={() => editing.set(editing() === p().name ? '' : p().name)}
                     latency={roles.filter(r => draft().roles[r.id].provider === p().name).map(r => results()[r.id]?.latency).find(ms => ms != null)}
                     remove={() => removing.set(p().name)}
-                    usage={roles.filter(r => draft().roles[r.id].provider === p().name).map(r => r.name).join(' · ')}
+                    usage={roles.filter(r => draft().roles[r.id].provider === p().name).map(r => r.name).concat(bindings().some(ref => ref.startsWith(p().name + '::')) ? ['琼华'] : []).join(' · ')}
                     update={patch => updateProvider(p().name, patch)} />
                 )}
               </Each>

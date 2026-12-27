@@ -70,6 +70,45 @@ struct ProviderCfg {
     #[allow(dead_code)]
     #[serde(default)]
     models: Vec<String>,
+    #[serde(default)]
+    image_models: Vec<String>,
+    #[serde(default)]
+    image_protocol: ImageProtocol,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ImageProtocol {
+    #[default]
+    Nai,
+    Openai,
+}
+
+impl ProviderCfg {
+    fn validate_images(&self, name: &str) -> Result<()> {
+        if self.image_models.is_empty() {
+            return Ok(());
+        }
+        if name.is_empty() || name.trim() != name || name.contains("::")
+            || self.image_models.iter().any(|id| {
+                id.is_empty() || id.len() > 128
+                    || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._/".contains(&b))
+            })
+        {
+            bail!("生图服务商名称或模型 ID 无效");
+        }
+        let url = reqwest::Url::parse(&self.base_url).context("生图 API 地址无效")?;
+        let local = url.scheme() == "http"
+            && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+        if (url.scheme() != "https" && !local) || url.host().is_none()
+            || !url.username().is_empty() || url.password().is_some()
+            || url.query().is_some() || url.fragment().is_some()
+            || self.base_url.trim() != self.base_url
+        {
+            bail!("生图服务仅允许 HTTPS 或本机 HTTP 地址，不能包含凭据、查询参数或片段");
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -266,10 +305,50 @@ struct ProviderRuntime {
     base_url: String,
     api_key: Option<String>,
     models: Vec<String>,
+    image_models: Vec<String>,
+    image_protocol: ImageProtocol,
     available: bool,
 }
 
+impl ProviderRuntime {
+    fn image_key(&self) -> Option<&str> {
+        self.api_key.as_deref().map(str::trim)
+            .filter(|k| !k.is_empty() && k.len() <= 8192 && !k.contains(['\r', '\n']))
+    }
+}
+
 impl LlmGateway {
+    pub(crate) fn image_catalog(&self) -> Vec<Value> {
+        let mut models = Vec::new();
+        for (name, p) in &self.providers {
+            for id in &p.image_models {
+                let reference = format!("{name}::{id}");
+                let ready = p.image_key().is_some();
+                models.push(json!({
+                    "reference": reference, "provider": name, "model": id, "ready": ready,
+                    "protocol": p.image_protocol,
+                }));
+            }
+        }
+        models.sort_by(|a, b| a["reference"].as_str().cmp(&b["reference"].as_str()));
+        models
+    }
+
+    pub(crate) fn image_model(&self, reference: &str) -> Result<yuantuan_plugin_api::ImageModel> {
+        let (name, model) = reference.split_once("::").context("生图模型引用无效")?;
+        let p = self.providers.get(name)
+            .filter(|p| p.image_models.iter().any(|id| id == model))
+            .context("生图模型已移除或未在模型服务中启用")?;
+        let key = p.image_key()
+            .context("请在模型服务中配置有效的生图密钥")?;
+        Ok(yuantuan_plugin_api::ImageModel {
+            model: model.to_owned(),
+            base_url: p.base_url.clone(),
+            api_key: key.to_owned(),
+            openai_compat: matches!(p.image_protocol, ImageProtocol::Openai),
+        })
+    }
+
     /// 解析 providers.toml；任一 provider 缺 base_url 或 roles 引用了不存在的 provider 都会报错
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
@@ -321,6 +400,7 @@ impl LlmGateway {
         // 同时落一份原始 provider 凭据，供「获取可用模型」按名查找
         let mut providers = HashMap::new();
         for (name, p) in &file.provider {
+            p.validate_images(name)?;
             let api_key = if p.api_key_env.is_empty() {
                 None
             } else {
@@ -332,6 +412,8 @@ impl LlmGateway {
                     base_url: p.base_url.trim_end_matches('/').to_string(),
                     available: p.api_key_env.is_empty() || api_key.is_some(),
                     models: p.models.clone(),
+                    image_models: p.image_models.clone(),
+                    image_protocol: p.image_protocol,
                     api_key,
                 },
             );
@@ -1015,6 +1097,42 @@ pub const DEFAULT_PROVIDERS_TEMPLATE: &str = r#"# 云团 LLM Provider 配置（�
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_catalog_is_scoped_masked_and_follows_provider_reload() {
+        let path = std::env::temp_dir().join(format!("yt-image-{}.toml", rand::random::<u64>()));
+        let load = |url: &str, key: &str| {
+            std::fs::write(&path, format!(r#"
+                [provider.art]
+                base_url = "{url}"
+                api_key_env = "{key}"
+                models = ["chat"]
+                image_models = ["paint"]
+                image_protocol = "openai"
+            "#)).unwrap();
+            LlmGateway::load(&path)
+        };
+        for key in ["sk-old-test", "sk-new-test"] {
+            let gateway = load("https://art.invalid/v1/", key).unwrap();
+            let image = gateway.image_model("art::paint").unwrap();
+            assert_eq!(image.api_key, key);
+            assert_eq!(image.base_url, "https://art.invalid/v1");
+            assert!(image.openai_compat);
+            assert!(gateway.image_model("art::chat").is_err());
+            assert!(gateway.image_model("other::paint").is_err());
+            assert_eq!(gateway.model_catalog().len(), 1);
+            let catalog = gateway.image_catalog();
+            assert_eq!(catalog, vec![json!({"provider":"art","model":"paint",
+                "reference":"art::paint","ready":true,"protocol":"openai"})]);
+        }
+        let missing = load("https://art.invalid", "").unwrap();
+        assert_eq!(missing.image_catalog()[0]["ready"], false);
+        assert!(missing.image_model("art::paint").is_err());
+        for url in ["http://art.invalid", "https://secret@art.invalid", "https://art.invalid/?token=x"] {
+            assert!(load(url, "sk-test").is_err());
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
 
     #[tokio::test]
     async fn reasoning_is_role_specific_in_runtime_and_connection_test_and_optional_for_legacy() {

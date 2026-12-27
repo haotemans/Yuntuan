@@ -207,10 +207,22 @@ impl ServiceRegistry {
     }
 }
 
+/// Request-local credentials for a trusted image adapter. Never serialize or log this value.
+pub struct ImageModel {
+    pub model: String,
+    pub base_url: String,
+    pub api_key: String,
+    pub openai_compat: bool,
+}
+
 /// Host services are scoped to one plugin. Call context is supplied by the host.
 /// Native Rust code is trusted code: this interface is not an OS sandbox.
 #[async_trait]
 pub trait HostServices: Send + Sync {
+    /// Resolve only a configured slot. Callers cannot choose a provider or endpoint.
+    fn image_model(&self, _fallback: bool) -> Result<ImageModel> {
+        bail!("此插件未接入生图模型服务")
+    }
     /// Application-owned persistent data root for trusted native connector components.
     fn data_directory(&self) -> Option<std::path::PathBuf> {
         None
@@ -337,6 +349,8 @@ pub trait Plugin: Send + Sync {
     fn config_fields(&self) -> Vec<ConfigField> {
         vec![]
     }
+    /// Drop superseded options after defaults and omitted secrets have been restored.
+    fn normalize_config(&self, _config: &mut Value) {}
     fn validate_config(&self, config: &Value) -> Result<()> {
         validate_config(&self.config_fields(), config)
     }

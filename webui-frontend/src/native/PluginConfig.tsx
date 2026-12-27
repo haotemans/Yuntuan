@@ -6,6 +6,7 @@ import { Action, Picker, Toggle } from './OpsControls'
 import { Field } from './ProfileFields'
 import { Label, surface, type Theme } from './DataControls'
 
+const legacyConnection = ['base_url', 'api_key', 'default_model', 'model_45_id', 'model_5_id', 'openai_compat']
 export const scopes = [{ title: '全部会话', value: 'all' }, { title: '仅指定会话', value: 'selected' }]
 
 function entry(field: ConfigField, plugin: Plugin) {
@@ -18,6 +19,12 @@ function entry(field: ConfigField, plugin: Plugin) {
 export function draft(plugin: Plugin) {
   const settings = plugin.settings
   const fields = (plugin.config_fields || []).map(field => entry(field, plugin))
+  const primary = plugin.name === 'nai-image' ? fields.find(f => f.key === 'model_ref') : undefined
+  const backup = primary && fields.find(f => f.key === 'fallback_ref')
+  const legacy = !!primary && fields.some(f => f.key === 'api_key' && f.has_value)
+  const hideLegacy = () => !!primary && (!!primary.value() || !legacy)
+  const visible = (f: ConfigField) => !primary || (f.key !== 'model_ref' && f.key !== 'fallback_ref' &&
+    !(hideLegacy() && legacyConnection.includes(f.key)))
   const limits = [
     { key: 'timeout_ms', label: '超时（秒）', scale: 1000, initial: settings?.timeout_ms ?? 30000, min: .1, max: 360 },
     { key: 'max_concurrency', label: '最大并发数', scale: 1, initial: settings?.max_concurrency ?? 1, min: 1, max: 16 },
@@ -42,6 +49,17 @@ export function draft(plugin: Plugin) {
         config[f.key] = value
       }
     }
+    if (primary) {
+      if (primary.value() && backup?.value() === primary.value()) throw Error('请选择不同的主模型和备用模型')
+      if (!primary.value() && (backup?.value() || primary.initial)) throw Error('请选择主生图模型')
+      for (const slot of [primary, backup]) {
+        if (slot && slot.value() && slot.value() !== slot.initial &&
+          !latest.image_models?.some(model => model.reference === slot.value() && model.ready)) {
+          throw Error('请先在模型服务中配置该生图模型和密钥')
+        }
+      }
+      if (hideLegacy()) for (const key of legacyConnection) delete config[key]
+    }
     const constraints: Record<string, number> = {}
     for (const l of limits) {
       const value = l.value()
@@ -53,7 +71,7 @@ export function draft(plugin: Plugin) {
     const allowed_chats = scope() === 'all' ? null : [...new Set(chats().split(/[\s,，]+/).filter(Boolean))]
     return { ...latest.settings, ...constraints, config, allowed_chats }
   }
-  return { pluginName: plugin.name, fields, limits, dirty, serialize, scope, chats }
+  return { pluginName: plugin.name, images: plugin.image_models || [], primary, backup, legacy, visible, fields, limits, dirty, serialize, scope, chats }
 }
 
 type NumericProps = Theme & {
@@ -140,13 +158,53 @@ function Setting(props: Theme & { field: ReturnType<typeof entry>, disabled: boo
   )
 }
 
+function ImageBinding(props: Theme & { draft: ReturnType<typeof draft>, disabled: boolean }) {
+  const slots = computed(() => props.draft.fields.filter(f => f.key === 'model_ref' || f.key === 'fallback_ref'))
+  const options = computed(() => props.draft.images.map(m => ({
+    title: m.provider + ' · ' + m.model + (m.ready ? '' : '（缺密钥）'), value: m.reference,
+  })))
+  function status(value: Value) {
+    const m = props.draft.images.find(item => item.reference === value)
+    if (!m) return '引用已失效 · ' + value
+    return m.provider + ' · ' + (m.protocol === 'openai' ? 'OpenAI Images' : 'NAI') +
+      (m.ready ? ' · 已继承密钥' : ' · 密钥不可用')
+  }
+  return (
+    <View role="group" accessibilityLabel="生图模型继承" style={{ borderRadius: 14, padding: 14, gap: 12, backgroundColor: props.colors.surfaceSoft }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
+        <Label strong colors={props.colors} text="生图模型 · 继承模型服务" />
+        <Action label="模型服务 ↗" colors={props.colors} onPress={() => host.post('app.navigate', { url: '/models' })} disabled={props.draft.dirty()} />
+      </View>
+      <If when={!options().length}>
+        <Label colors={props.colors} text="尚无可选模型，请在模型服务的「配置与模型」中添加生图模型并保存。" />
+      </If>
+      <Each of={slots()} key={f => f.key}>
+        {slot => (
+          <View style={{ gap: 6 }}>
+            <Label colors={props.colors} text={slot().label} />
+            <Picker colors={props.colors} label={slot().label} placeholder={slot().key === 'model_ref' ? '选择主模型' : '不使用备用模型'}
+              items={options()} value={String(slot().value() || '')}
+              disabled={props.disabled || (slot().key === 'fallback_ref' && !props.draft.primary?.value())}
+              clearable={slot().key === 'fallback_ref'} onChange={v => slot().value.set(v)} />
+            <If when={slot().value()}><Label colors={props.colors} muted text={status(slot().value())} /></If>
+          </View>
+        )}
+      </Each>
+      <Label colors={props.colors} muted text="地址与密钥跟随模型服务。主模型在发起请求前不可用时才切换备用模型，发送后不自动重试。" />
+      <If when={props.draft.legacy}>
+        <Label colors={props.colors} text={props.draft.primary?.value() ? '保存后将清除插件内的旧地址和密钥。' : '当前仍使用插件旧配置，选择主模型并保存即可切换。'} />
+      </If>
+    </View>
+  )
+}
+
 export function PluginConfig(props: Theme & {
   draft: ReturnType<typeof draft>, disabled: boolean, updating: boolean, feedback: string,
   undo: () => void, save: () => void,
 }) {
   const expanded = signal(false), editing = signal(false)
   const credential = (f: ConfigField) => !!f.secret || f.key === 'base_url' || f.key === 'api_base'
-  const credentials = computed(() => props.draft.fields.filter(credential))
+  const credentials = computed(() => props.draft.fields.filter(f => props.draft.visible(f) && credential(f)))
   const dirty = computed(() => props.draft.dirty())
   return (
     <View style={surface(props.colors)}>
@@ -155,19 +213,19 @@ export function PluginConfig(props: Theme & {
         <If when={dirty()}><Text style={{ color: props.colors.primary, fontSize: 13 }}>未保存</Text></If>
       </View>
       <View style={{ width: '100%', maxWidth: 750, gap: 14 }}>
+        <If when={!!props.draft.primary}>
+          <ImageBinding colors={props.colors} draft={props.draft} disabled={props.disabled} />
+        </If>
         <If when={credentials().length}>
           <View role="group" accessibilityLabel="插件连接" style={{ borderRadius: 14, padding: 14, gap: 10, backgroundColor: props.colors.surfaceSoft }}>
             <Label strong colors={props.colors} text={props.draft.pluginName === 'nai-image' ? 'NovelAI · 生图服务' : '独立连接'} />
             <Label colors={props.colors} muted text={credentials().some(f => f.secret && f.has_value) ? '已保存凭据' : '尚无已保存的密钥'} />
             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <Action label="连接与凭据" colors={props.colors} onPress={() => editing.set(true)} />
-              <If when={props.draft.pluginName === 'nai-image'}>
+              <If when={props.draft.pluginName === 'nai-image' && !props.draft.primary}>
                 <Action label="模型服务 ↗" colors={props.colors} onPress={() => host.post('app.navigate', { url: '/models' })} disabled={dirty()} />
               </If>
             </View>
-            <If when={props.draft.pluginName === 'nai-image'}>
-              <Label colors={props.colors} muted text="尚未接入核心模型继承，请在此维护生图服务的地址和凭据。" />
-            </If>
           </View>
         </If>
         <If when={credentials().length}>
@@ -178,7 +236,7 @@ export function PluginConfig(props: Theme & {
             </Each>
           </Drawer>
         </If>
-        <Each of={props.draft.fields.filter(f => !credential(f))} key={f => f.key}>
+        <Each of={props.draft.fields.filter(f => props.draft.visible(f) && !credential(f))} key={f => f.key}>
           {item => <Setting field={item()} colors={props.colors} disabled={props.disabled} />}
         </Each>
         <Button expanded={expanded()} onPress={() => expanded.set(!expanded())} accessibilityLabel="调用限制及适用会话"
