@@ -198,6 +198,44 @@ fn temp_dir(prefix: &str) -> PathBuf {
 }
 
 #[tokio::test]
+async fn experience_requires_admin_and_never_exposes_source_text_or_changes_versions() {
+    let rig = start().await;
+    let path = "/api/personality/experience";
+    for request in [
+        rig.http.get(format!("{}{path}", rig.base)),
+        rig.http.post(format!("{}{path}", rig.base)).json(&json!({"key":"example","enabled":false})),
+        rig.http.post(format!("{}{path}/review", rig.base)).json(&json!({})),
+    ] {
+        assert_eq!(request.send().await.unwrap().status().as_u16(),401);
+    }
+    let mut c = db::connect(&rig.db_path).await.unwrap();
+    c.execute_batch("
+        INSERT INTO memory_space_routes(chat_id,chat_type,space_id) VALUES('555666','group','onebot');
+        INSERT INTO messages(chat_id,chat_type,sender_pid,text,ts,reply_anchor_id) VALUES
+            ('555666','group','self','给你一个小例子',2,1),
+            ('555666','group','p_2001','收到私密资料',3,NULL);
+        INSERT INTO self_experiences(feedback_id,reply_id,question_id,space_id,chat_id,chat_type,
+            practice,outcome,reflection,created_at)
+            VALUES(3,2,1,'onebot','555666','group','example','correction','复盘具体内容',4);")
+        .await.unwrap();
+    let (status, data) = rig.get(path).await;
+    assert_eq!(status,200);
+    assert_eq!(data["items"][0]["enabled"],true);
+    assert_eq!(data["items"][0]["shared"],false);
+    assert_eq!(data["items"][0]["corrections"],1);
+    for marker in ["555666","p_2001","复盘具体内容","收到私密资料"] {
+        assert!(!data.to_string().contains(marker));
+    }
+    assert_eq!(rig.post(path,json!({"key":"unknown","enabled":false})).await.0,400);
+    for enabled in [false,true] {
+        assert_eq!(rig.post(path,json!({"key":"example","enabled":enabled})).await.0,200);
+        assert_eq!(rig.get(path).await.1["items"][0]["enabled"],enabled);
+    }
+    assert_eq!(rig.post(&format!("{path}/review"),json!({})).await.0,503);
+    assert_eq!(rig.get("/api/personality/versions").await.1["versions"].as_array().unwrap().len(),1);
+}
+
+#[tokio::test]
 async fn personality_examples_save_read_rollback_and_apply_to_bot_context() {
     let rig = start().await;
     let (status, defaults) = rig.get("/api/personality/defaults").await;

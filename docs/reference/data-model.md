@@ -195,6 +195,8 @@ CREATE TABLE personality_versions (
 
 回滚语义：生成新版本号、内容等于旧版、note 写明来源——历史永远线性单向。
 
+V31 将[云团自己的经验](../features/core/memory.md#云团自己的经验)单独保存于 `self_experiences`，按 `feedback_id` 去重。暂停状态由 `self_experience_paused` 按做法类别维护。复盘和暂停均不触碰 `personality_versions`。结构以[迁移 SQL](../../crates/core/src/db/self_experience_v31.sql)为准。
+
 ---
 
 ## 七、Meme 库

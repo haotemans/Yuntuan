@@ -8,11 +8,13 @@
 
 ## 实际行为
 
-V29追加 `chat_model_settings`（会话级Chat模型和可选窗口）与 `llm_call_metrics`（成功请求的用量、耗时及消息归属），不改旧消息、凭据或记忆。指标按30天保留；用量未知存NULL，不用0伪装。V28媒体附件随本轮一同保留，当前版本为29。
+当前数据库版本为 V31。[自身经验迁移](../../../crates/core/src/db/self_experience_v31.sql)新增 `self_experiences` 与 `self_experience_paused`。每条经验以反馈消息为主键，提问、回复和反馈均有消息外键。删除来源联动移除经验，修改正文、归属、引用或时间时由触发器使相关经验失效。复盘沿用 `memory_progress` 和 `memory_batches` 的独立 `experience` 阶段，结果和游标同事务保存。升级不重写既有人设、消息、渠道资料和归纳进度。回归见[自身经验](../../../crates/core/tests/self_experience.rs)。
+
+V29追加 `chat_model_settings`（会话级Chat模型和可选窗口）与 `llm_call_metrics`（成功请求的用量、耗时及消息归属），不改旧消息、凭据或记忆。指标按30天保留；用量未知存NULL，不用0伪装。V28媒体附件随本轮一同保留。
 
 V25 增加[独立记忆与关系空间](memory-spaces.md)的快照、来源登记、人物目录及迁移台账。升级在事务内完整保留旧原表和消息证据，分别建立两份初始资料，后续触发器仅更新来源空间；重放不会刷新另一空间的快照。当前关系读取已停止使用跨渠道副本，详见空间契约。
 
-数据库当前版本为28。V28（[web_chat_media_v28.sql](../../../crates/core/src/db/web_chat_media_v28.sql)）新增 `web_chat_media`，保存 [Web 聊天渠道](../adapter-webchat/web-chat.md) 发送时复制到数据目录的媒体附件，并按合成平台消息编号关联到机器人消息。
+V28（[web_chat_media_v28.sql](../../../crates/core/src/db/web_chat_media_v28.sql)）新增 `web_chat_media`，保存 [Web 聊天渠道](../adapter-webchat/web-chat.md) 发送时复制到数据目录的媒体附件，并按合成平台消息编号关联到机器人消息。
 
 V26仅追加 `person_avatars(person_id,avatar_url,source_ts)`，保存渠道事件给出的真实头像及事件时间；不更改人物主键、QQ/OpenID 关联、记忆或关系快照。头像缺失不清空旧值，迟到事件不能覆盖较新的地址；头像地址不是身份证据。
 
@@ -85,10 +87,10 @@ V20 新增 SQLite 表 \`scheduled_tools\` 与待执行索引，记录工具、�
 
 ## V23 每日 Agent 计划
 
-[迁移 SQL](../../../crates/core/src/db/scheduled_agents_v23.sql) 追加计划与运行关联表，当前数据库版本23。原 scheduled_tools、任务、人物/消息/记忆及插件配置不改写。删除计划仅使历史的 schedule_id 置空，任务和工具回执保留。创建任务与触发收据/下一次时间使用同一写事务，失败整体回滚。规则见[定时任务](scheduler.md)。
+[迁移 SQL](../../../crates/core/src/db/scheduled_agents_v23.sql) 追加计划与运行关联表，当时数据库版本23。原 scheduled_tools、任务、人物/消息/记忆及插件配置不改写。删除计划仅使历史的 schedule_id 置空，任务和工具回执保留。创建任务与触发收据/下一次时间使用同一写事务，失败整体回滚。规则见[定时任务](scheduler.md)。
 
 [V0.24 迁移 SQL](../../../crates/core/src/db/memory_identity_v24.sql) 新增平台无关的 `memory_identity_links`、`memory_aliases` 与 `memory_directory`，自动回填既有 `qq_memory_links` 并通过触发器保持向后兼容，当时数据库版本24。V27 已删除跨渠道关联表并把两个视图重建为渠道原生。
 
 ## V30 渠道引用索引
 
-新增 platform_quote_keys，以消息外键关联渠道消息 ID、可选引用索引及未核实的引用预览。删除消息时联动清理。升级从 platform_messages 回填官方入站消息 ID，保留原发送序号；旧版未保存的出站索引和引用不补猜。官方渠道的 messages.reply_to 仅记录已解析的同会话本地消息编号。迁移和备份回归按版本30校验。
+新增 platform_quote_keys，以消息外键关联渠道消息 ID、可选引用索引及未核实的引用预览。删除消息时联动清理。升级从 platform_messages 回填官方入站消息 ID，保留原发送序号；旧版未保存的出站索引和引用不补猜。官方渠道的 messages.reply_to 仅记录已解析的同会话本地消息编号。

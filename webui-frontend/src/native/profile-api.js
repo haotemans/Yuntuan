@@ -72,6 +72,14 @@ export async function profileCall(name, args = {}) {
         return { versions: (data.versions || []).map(row => ({ ...row, time: fmtTs(row.created_at) })) }
       }
       case 'personality.template': return (await api.get('/personality/defaults')).data
+      case 'personality.experience': {
+        const { data } = await api.get('/personality/experience')
+        return { items: (data.items || []).map(item => ({ ...item, time: fmtTs(item.updated_at) })) }
+      }
+      case 'personality.toggleExperience':
+        return (await api.post('/personality/experience', { key: args.key, enabled: args.enabled })).data
+      case 'personality.review':
+        return (await api.post('/personality/experience/review', {}, { timeout: 195000 })).data
       case 'personality.read':
       case 'personality.rollback':
         if (!Number.isSafeInteger(args.no) || args.no < 1) throw Error('人设版本号无效')
