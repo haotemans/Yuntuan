@@ -93,6 +93,8 @@ Agent模型绑定追加tool_protocol，可选json（缺省，兼容旧配置）�
 
 ## 生图模型服务
 
+删除服务商时，确认框在当前窗口居中并显示服务商名称。取消或按 Escape 不修改草稿，确认删除只更新草稿，点击「保存配置」后生效。
+
 在服务商抽屉切换「对话模型」和「生图模型」。手填、快捷添加或从探测结果选择的 ID 分别写入 `models` 和 `image_models`，只有后者供[琼华插件](../extensions/plugins/nai-image.md)选择。每家服务商的 `image_protocol` 支持 `nai`（默认）和 `openai` 两种 JSON 生图接口。地址要求 HTTPS，本机调试可用 HTTP。密钥继续使用 `api_key_env` 的环境变量名或直接密钥规则，纯字母数字及下划线的令牌请通过环境变量提供。
 
 `GET /api/config` 的 `nai_bindings` 只包含已选引用。模型页提示被删除的引用，服务商保存后共享网关热更新。插件页从运行中的网关获取生图目录和凭据就绪状态，状态仅表示本地有可用凭据。模型服务读写适配见 [config-api.js](../../../webui-frontend/src/native/config-api.js)。[网关单测](../../../crates/core/src/llm.rs)覆盖密钥轮换、目录隔离和地址限制，浏览器测试使用模拟接口。

@@ -327,7 +327,6 @@ function sparkline() {
   svg(gradient, 'stop', { offset: '100%', 'stop-color': 'currentColor', 'stop-opacity': .02 })
   const fill = svg(chart, 'path', { fill: 'url(#' + id + ')' })
   const line = svg(chart, 'polyline', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linejoin': 'round' })
-  const dot = svg(chart, 'circle', { cx: 115, r: 2.4, fill: 'currentColor' })
   return {
     element,
     setProp(key, value) {
@@ -339,7 +338,6 @@ function sparkline() {
       const points = values.map((v, i) => [1 + i * 114 / (values.length - 1), 31 - (v - lo) / span * 28])
       line.setAttribute('points', points.join(' '))
       fill.setAttribute('d', 'M1,33 L' + points.join(' L') + ' L115,33 Z')
-      dot.setAttribute('cy', String(points.at(-1)[1]))
     },
   }
 }

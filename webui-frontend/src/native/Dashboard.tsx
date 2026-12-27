@@ -80,7 +80,7 @@ function Inspector(props: Theme & { item: Cell, hourly: boolean }) {
       <Text style={{ fontSize: 12, color: props.colors.secondary }}>{'调用 ' + props.item.calls + ' 次'}</Text>
       <Text style={{ fontSize: 12, color: props.colors.secondary }}>{'估算 ' + usd(props.item.est_cost_usd)}</Text>
       <If when={props.item.is_peak}>
-        <Text style={{ fontSize: 12, color: props.colors.danger }}>{props.hourly ? '高峰时段' : '峰值日'}</Text>
+        <Text style={{ fontSize: 12, color: props.colors.peak }}>{props.hourly ? '高峰时段' : '峰值日'}</Text>
       </If>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
         <Text style={{ fontSize: 12, color: props.colors.muted }}>低</Text>
@@ -103,7 +103,7 @@ function connections(data?: Metrics) {
   }
   const all = data.platforms.filter(p => p && typeof p.id === 'string')
   const enabled = all.filter(p => p.state !== 'disabled')
-  const names: Record<string, string> = { onebot: 'OneBot', qq_official: 'QQ 官方 Bot' }
+  const names: Record<string, string> = { onebot: 'OneBot', qq_official: 'QQ 官方 Bot', web_chat: '网页聊天' }
   const states: Record<string, string> = { online: '已连接', disabled: '未启用', connecting: '连接中', reconnecting: '连接中', error: '连接异常' }
   return (enabled.length ? enabled : all).map(p => ({
     id: p.id, state: p.state, label: (names[p.id] || p.id) + ' ' + (states[p.state] || '未连接'),
@@ -187,10 +187,10 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
   const platforms = computed(() => connections(data()))
   const samples = signal<number[][]>([[], [], [], []])
   const cards = computed(() => [
-    { label: '今日接收消息', color: colors().primary, value: data()?.messages_in_today, points: samples()[0] },
-    { label: '今日发送回复', color: colors().ok, value: data()?.messages_out_today, points: samples()[1] },
-    { label: '策略决策次数', color: colors().danger, value: data()?.decision_calls_today, points: samples()[2] },
-    { label: '运行中任务', color: colors().secondary, value: data()?.active_tasks, points: samples()[3] },
+    { label: '今日接收消息', value: data()?.messages_in_today, points: samples()[0] },
+    { label: '今日发送回复', value: data()?.messages_out_today, points: samples()[1] },
+    { label: '策略决策次数', value: data()?.decision_calls_today, points: samples()[2] },
+    { label: '运行中任务', value: data()?.active_tasks, points: samples()[3] },
   ])
   const slots = 8
   const rows = signal<(Feed['rows'][number] & { slot: number })[]>([])
@@ -325,13 +325,6 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
   const waiting = computed(() => firstMetrics() || (!data()?.hour_series && !authoritative && firstEvents() && !metricsError()))
   const hasHours = computed(() => hours().some(h => h.in > 0 || h.out > 0))
   const gridHeight = computed(() => hourly() ? 194 : Math.max(140, Math.min(200, width() * .109 + 44)))
-  const dot = (kind: string) => {
-    if (kind === 'DecisionMade' || kind === 'TaskCreated' || kind === 'ConsolidationDone') return colors().primary
-    if (kind === 'BubbleSent' || kind === 'TaskFinished') return colors().ok
-    if (kind === 'MoodChanged') return '#d97706'
-    if (kind === 'ReplyInterrupted') return colors().danger
-    return colors().muted
-  }
 
   return (
     <Scroll style={{ flex: 1 }}>
@@ -370,14 +363,11 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
             {card => (
               <View role="group" accessibilityLabel={card().label} style={{ ...panel(colors()),
                 flexGrow: 1, flexBasis: columns() === 4 ? '21%' : columns() === 2 ? '44%' : '100%' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: card().color }} />
-                  <Text style={{ fontSize: 13, color: colors().secondary }}>{card().label}</Text>
-                </View>
+                <Text style={{ fontSize: 13, color: colors().secondary }}>{card().label}</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                   <CountUp value={String(card().value ?? '—')} style={{ flex: 1, height: 34 }} />
                   <If when={card().points.length > 1}>
-                    <Sparkline points={card().points} color={card().color} style={{ width: '40%', maxWidth: 116, height: 34 }} />
+                    <Sparkline points={card().points} color={colors().primary} style={{ width: '40%', maxWidth: 116, height: 34 }} />
                   </If>
                 </View>
               </View>
@@ -395,7 +385,7 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
                   <Text accessibilityHint="每百万 Token 估算美元费用，未命中输入 $0.50、命中输入 $0.10、输出 $2.00，实际费用以服务商账单为准"
                     style={{ color: colors().secondary, fontSize: 12 }}>{'估算 ' + usd(sum().est_cost_usd)}</Text>
                   <If when={p95() > 0}>
-                    <Text style={{ color: colors().danger, fontSize: 12 }}>{'P95 峰值 ≥ ' + format(p95(), 2)}</Text>
+                    <Text style={{ color: colors().secondary, fontSize: 12 }}>{'P95 峰值 ≥ ' + format(p95(), 2)}</Text>
                   </If>
                 </View>
               )}
@@ -482,8 +472,8 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
                 {item => (
                   <View role="group" accessibilityLabel={'事件 · ' + item().label}
                     style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 4 }}>
-                    <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: dot(item().kind) }} />
-                    <Text style={{ color: colors().text, fontSize: 13 }}>{item().label}</Text>
+                    <Text style={{ color: item().kind === 'RuntimeFailure' || item().kind === 'ReplyInterrupted'
+                      ? colors().danger : colors().text, fontSize: 13 }}>{item().label}</Text>
                     <Text role="group" accessibilityLabel="事件摘要" accessibilityHint={item().text}
                       style={{ flex: 1, minWidth: 0, color: colors().secondary, fontSize: 13, numberOfLines: 1 }}>{item().text}</Text>
                     <Text style={{ color: colors().muted, fontSize: 12 }}>{fmtAgo(item().ts, clock())}</Text>

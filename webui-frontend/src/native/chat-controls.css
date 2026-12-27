@@ -30,7 +30,7 @@
   .chat-state.failed { color: var(--yt-danger); }
   .chat-state.uncertain { color: var(--yt-warning); }
   .chat-thinking { display: flex; align-items: center; gap: 9px; color: var(--chat-muted); font-size: 13px; }
-  .chat-thinking span { width: 9px; height: 9px; background: var(--yt-danger); border-radius: 50%; animation: chat-pulse 1.5s ease-in-out infinite; }
+  .chat-thinking span { width: 9px; height: 9px; background: var(--yt-primary); border-radius: 50%; animation: chat-pulse 1.5s ease-in-out infinite; }
   @keyframes chat-pulse { 50% { opacity: .25; } }
   @media (prefers-reduced-motion: reduce) { .chat-thinking span { animation: none; } }
   @media (max-width: 899px) {

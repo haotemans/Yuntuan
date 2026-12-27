@@ -24,6 +24,13 @@ for (const width of [1440, 960, 390]) {
     await expect(page.getByRole('heading',{level:1,name:'总览',exact:true})).toBeFocused()
     const stats=page.getByRole('region',{name:'运行指标'}).getByRole('group')
     await expect(stats).toHaveCount(4)
+    expect(await stats.evaluateAll(cards => cards.every(card =>
+      getComputedStyle(card, '::after').content === 'none' &&
+      !Array.from(card.querySelectorAll('*')).some(node => {
+        const { width, height } = node.getBoundingClientRect()
+        return width === 7 && height === 7
+      })
+    ))).toBe(true)
     expect(await page.getByRole('region',{name:'运行指标'}).evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
     if(width===960) {
@@ -194,6 +201,12 @@ test('authoritative hours survive a failed refresh and show the official connect
   await expect(count).toHaveText('1401')
   const gradients = page.getByRole('region',{name:'运行指标'}).locator('.sparkline linearGradient')
   await expect(gradients).toHaveCount(4)
+  const stats = page.getByRole('region', { name: '运行指标' })
+  await expect(stats.locator('.sparkline circle')).toHaveCount(0)
+  const strokes = await stats.locator('.sparkline polyline').evaluateAll(lines => lines.map(line => getComputedStyle(line).stroke))
+  expect(strokes).toHaveLength(4)
+  expect(new Set(strokes).size).toBe(1)
+  expect(strokes[0]).not.toBe('rgb(220, 38, 38)')
   expect(await gradients.evaluateAll(items => new Set(items.map(item => item.id)).size)).toBe(4)
   await expect(page.getByRole('alert').filter({hasText:'运行指标'})).toHaveCount(0)
   state.socket.send(JSON.stringify(received(2000,'已计入快照的消息')))
@@ -434,6 +447,8 @@ test('heatmap inspects 52 weeks and 7×24 slots, cancels superseded filters and 
   const info=card.getByRole('group',{name:'用量详情'})
   await expect(card.locator('.yt-hm-cell')).toHaveCount(364)
   await expect(info).toContainText('2024-01-03')
+  await expect(card.locator('.yt-hm-cell.is-peak').first()).toHaveCSS('background-color', 'rgb(23, 46, 116)')
+  await expect(card.getByText(/P95 峰值/)).not.toHaveCSS('color', 'rgb(220, 38, 38)')
   await card.locator('.yt-hm-cell.is-selected').press('ArrowRight')
   await expect(info).toContainText('2024-01-10')
   await card.getByRole('button',{name:'7×24 时段'}).click()

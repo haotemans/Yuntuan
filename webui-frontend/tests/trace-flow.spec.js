@@ -171,12 +171,12 @@ test('legacy person links retain node and edge focus across palette changes', as
   const expectFocus = async color => {
     await expect.poll(() => canvas.evaluate((el, color) => el.strokes?.get(color)?.size || 0, color)).toBeGreaterThanOrEqual(2)
   }
-  await expectFocus('#dc2626')
+  await expectFocus('#172e74')
   await page.getByRole('button', { name: '主题风格', exact: true }).click()
   await page.getByRole('menuitemradio', { name: /星云靛紫/ }).click()
-  await expectFocus('#ec4899')
+  await expectFocus('#312e81')
   await page.getByRole('button', { name: '切换主题', exact: true }).click()
-  await expectFocus('#fb7185')
+  await expectFocus('#c7d2fe')
   await expect(page.getByRole('region', { name: '人物详情' }).getByRole('heading', {level: 2})).toHaveText('吾鱼')
   expect(loads).toBe(1)
   expect(errors).toEqual([])
