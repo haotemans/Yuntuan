@@ -103,6 +103,26 @@ pub fn spawn_scheduler(deps: ConsolidationDeps) -> JoinHandle<()> {
             let (start, end) = night_window(now_secs(), &deps.cfg.daily_time);
             if (start..end).contains(&now_secs()) {
                 run_once(&deps).await;
+                // Give new conversation summaries priority over retrospective
+                // learning. Both consume the same persistent daily allowance.
+                for _ in 0..crate::memory::experience::DAILY_LIMIT {
+                    if now_secs() >= end {
+                        break;
+                    }
+                    let Some(gateway) = deps.llm.read().unwrap().clone() else { break };
+                    match crate::memory::experience::review_next(
+                        &deps.db_path, &gateway, deps.cfg.conversation_daily_limit,
+                    ).await {
+                        Ok(review) if review.status == "completed" => {
+                            info!(inspected=review.inspected, learned=review.learned, "云团经验复盘完成");
+                        }
+                        Ok(_) => break,
+                        Err(_) => {
+                            warn!("云团经验复盘失败，保留已有经验和进度");
+                            break;
+                        }
+                    }
+                }
                 {
                     let options = crate::memory::nightly::Options {
                         date: today_str(&deps.db_path).await,
@@ -116,7 +136,6 @@ pub fn spawn_scheduler(deps: ConsolidationDeps) -> JoinHandle<()> {
                         warn!(error=%e,"夜间人物画像整理失败，保留现有资料");
                     }
                 }
-                // Both derived stores are updated by this serial scheduler.
             }
             let (start, _) = night_window(now_secs(), &deps.cfg.daily_time);
             let next = if start > now_secs() {

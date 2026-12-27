@@ -132,6 +132,11 @@ pub async fn serve_on(
         .route("/api/llm/models/probe", post(llm_test::probe_models))
         .route("/api/personality/defaults", get(personality::defaults))
         .route(
+            "/api/personality/experience",
+            get(personality::experience_list).post(personality::experience_toggle),
+        )
+        .route("/api/personality/experience/review", post(personality::review))
+        .route(
             "/api/personality/versions",
             get(personality::list).post(personality::create),
         )
