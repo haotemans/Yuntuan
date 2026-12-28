@@ -51,7 +51,7 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 - [`webui-frontend/src/native/Tasks.tsx`](../../../webui-frontend/src/native/Tasks.tsx)
 - [任务接口与浏览器下载](../../../webui-frontend/src/native/data-api.js)
 - [工作区授权](../../../crates/core/src/agent/workbench.rs)、[管理接口](../../../crates/webui/src/workbench_api.rs)、[沙箱文件](../../../crates/core/src/tools/sandbox/files.rs)与[受控卷读写](../../../crates/core/src/tools/sandbox/workspace.py)
-- [浏览器会话](../../../crates/core/src/tools/sandbox/browser.rs)、[进程协议](../../../crates/core/src/tools/sandbox/browser/process.rs)、[请求转发](../../../crates/core/src/tools/sandbox/browser/network.rs)、[公共地址筛选](../../../crates/core/src/tools/network.rs)、[Chromium 工作进程](../../../deploy/browser/worker.cjs)
+- [浏览器会话](../../../crates/core/src/tools/sandbox/browser.rs)、[进程协议](../../../crates/core/src/tools/sandbox/browser/process.rs)、[请求转发](../../../crates/core/src/tools/sandbox/browser/network.rs)、[公共地址筛选](../../../crates/core/src/tools/network.rs)、[Chromium 工作进程](../../../deploy/browser/worker.cjs)与[浏览器镜像及字形检查](../../../deploy/browser/Dockerfile)
 - [快照与文件同步](../../../crates/core/src/agent/archive.rs)、[归档检索](../../../crates/core/src/agent/archive/search.rs)
 - 管理端的[文件区](../../../webui-frontend/src/native/TaskWorkspace.tsx)、[浏览器](../../../webui-frontend/src/native/TaskBrowser.tsx)、[归档](../../../webui-frontend/src/native/TaskArchive.tsx)与[面板宿主](../../../webui-frontend/src/native/task-host.js)
 
@@ -176,7 +176,9 @@ Bash 仍需独立 Docker 环境及 sandbox 配置。启动预检失败时不注�
 
 Agent 根任务、子任务和手动工作区进入终态时，SQLite 同事务保存快照。已有终态任务分批回填。迟到的回执或成果只在事实变化时追加版本。摘要来自已有结果或手动说明，不额外调用模型。交付区显示原 outbox 的渠道、尝试时间、状态与可核实的消息 ID。未确认的结果保留待核实状态，手动保存成果不会触发投递。
 
-`GET /api/tasks/archives` 按最新快照列出任务，支持 `task_id/state/actor/chat_type/chat_id/from_ts/until_ts/page/limit` 以及最多 100 字的 `q`。时间使用结束时刻的 Unix 秒，关键词仅匹配目标、摘要或文件名。管理员可全局查看，工具 `archive.search` 由宿主限定原请求者和会话，每页最多 5 项。任务详情列出最近 64 个版本。`GET /api/tasks/{id}/archives/{version}` 校验 SHA-256 后返回 JSON。文件缺失时可由数据库重建，已有文件校验不符会阻止下载，绝不覆盖或重发原任务。
+`GET /api/tasks/archives` 按最新快照列出任务，支持 `task_id/state/actor/chat_type/chat_id/from_ts/until_ts/page/limit` 以及最多 100 字的 `q`。日期范围和排序依据任务结束时间 `finished_at`，使用 Unix 秒。早期任务的列表标签为「任务时间」，兼容缺少结束时间时的创建时间。管理端另外返回最新快照生成时间 `archived_at`，与任务详情对应版本的 `created_at` 一致。补录成果会更新「归档时间」，不会改变原任务的日期筛选结果。
+
+关键词仅匹配目标、摘要或文件名。管理员可全局查看，工具 `archive.search` 由宿主限定原请求者和会话，每页最多 5 项。任务详情列出最近 64 个版本。`GET /api/tasks/{id}/archives/{version}` 校验 SHA-256 后返回 JSON。文件缺失时可由数据库重建，已有文件校验不符会阻止下载，绝不覆盖或重发原任务。
 
 
 页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。

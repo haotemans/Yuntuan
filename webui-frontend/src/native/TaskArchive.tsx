@@ -26,7 +26,9 @@ type Doc = {
   summary: string, source: string, stop: string, tools: number, budget: { used_calls: number | null, max_calls: number },
   receipts: Receipt[],
 }
-type Hit = Snapshot & { task_id: string, goal: string, actor: string, chat_id: string, summary: string, files: number }
+type Hit = Snapshot & {
+  task_id: string, goal: string, actor: string, chat_id: string, summary: string, files: number, finishedDate: string,
+}
 type Results = { archives: Hit[], page: number, total: number, has_more: boolean }
 
 export function Deliveries(props: Theme & { items: Receipt[] }) {
@@ -103,7 +105,12 @@ export function ArchiveVersion(props: Theme & { id: string, item: Snapshot }) {
         <Badge colors={props.colors} text={error() ? '待核查' : verified() ? '已校验' : fileState[props.item.file_state] || props.item.file_state}
           color={verified() ? props.colors.ok : error() || props.item.file_state === 'blocked' ? props.colors.danger : props.colors.secondary} />
       </View>
-      <Label colors={props.colors} muted text={props.item.date + ' · SHA-256 ' + props.item.sha256.slice(0, 12) + '…'} />
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <If when={props.item.date}>
+          <Label colors={props.colors} muted text={'归档时间 ' + props.item.date} />
+        </If>
+        <Label colors={props.colors} muted text={'SHA-256 ' + props.item.sha256.slice(0, 12) + '…'} />
+      </View>
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         <Action colors={props.colors} label={document() ? '收起快照' : '查看快照'} disabled={busy()} onPress={() => fetchDoc(false)} />
         <Action colors={props.colors} label="下载 JSON" disabled={busy()} onPress={() => fetchDoc(true)} />
@@ -194,7 +201,10 @@ export function ArchiveSearch(props: Theme & { open: (id: string) => void }) {
                 <Action colors={props.colors} label="查看任务" onPress={() => props.open(a().task_id)} />
               </View>
               <Text style={{ fontSize: 16, fontWeight: '600', color: props.colors.text, numberOfLines: 2 }}>{a().goal}</Text>
-              <Label colors={props.colors} muted text={a().actor === 'admin:workspace' ? '手动工作区' : a().actor + ' · ' + a().chat_id} />
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <Label colors={props.colors} muted text={a().actor === 'admin:workspace' ? '手动工作区' : a().actor + ' · ' + a().chat_id} />
+                <Label colors={props.colors} muted text={(a().revision ? '结束时间 ' : '任务时间 ') + a().finishedDate} />
+              </View>
               <If when={a().summary}><Text style={{ color: props.colors.secondary, fontSize: 13, lineHeight: 20, numberOfLines: 3 }}>{a().summary}</Text></If>
               <ArchiveVersion colors={props.colors} id={a().task_id} item={a()} />
             </View>

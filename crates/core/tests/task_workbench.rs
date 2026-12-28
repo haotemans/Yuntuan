@@ -54,10 +54,23 @@ async fn legacy_backfill_does_not_guess_request_scope_or_recreate_a_runtime() {
         .await
         .unwrap();
     assert_eq!(count, 0);
-    let all = archive::search(&mut c, Default::default(), None)
-        .await
-        .unwrap();
+    // A legacy task backfilled today must still match its original completion window.
+    let all = archive::search(
+        &mut c,
+        archive::Filter {
+            from_ts: Some(12),
+            until_ts: Some(12),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(all["total"], 1);
+    let hit = &all["archives"][0];
+    assert_eq!(hit["finished_at"], 12);
+    assert_eq!(hit["archived_at"], doc["archived_at"]);
+    assert!(hit["archived_at"].as_i64().unwrap() > 12);
     let ctx = ToolCtx {
         task_id: None,
         chat_id: "111".into(),
@@ -189,6 +202,7 @@ async fn cancellation_is_archived_in_transaction_and_chat_search_is_scoped() {
         .unwrap();
     assert_eq!(scoped.data["total"], 1);
     assert!(scoped.data["archives"][0].get("actor").is_none());
+    assert!(scoped.data["archives"][0].get("archived_at").is_none());
     assert!(tool.call(&ctx, json!({"actor":"b"})).await.is_err());
     assert_eq!(
         tool.call(&ctx, json!({"q":"补充年份"})).await.unwrap().data["total"],

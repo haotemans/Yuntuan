@@ -117,7 +117,9 @@ async function search(args) {
   if (args.start) params.from_ts = new Date(args.start + 'T00:00:00').getTime() / 1000
   if (args.end) params.until_ts = new Date(args.end + 'T23:59:59').getTime() / 1000
   const { data } = await api.get('/tasks/archives', { params })
-  return { ...data, archives: data.archives.map(a => ({ ...a, date: fmtTs(a.finished_at) })) }
+  return { ...data, archives: data.archives.map(a => ({
+    ...a, finishedDate: fmtTs(a.finished_at), date: a.archived_at ? fmtTs(a.archived_at) : '',
+  })) }
 }
 
 async function archive(path, { id, version, download }) {
