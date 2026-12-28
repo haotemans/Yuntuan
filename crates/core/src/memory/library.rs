@@ -127,6 +127,21 @@ pub async fn list(
     status: &str,
     page: i64,
 ) -> Result<Value> {
+    let last = sqlx::query(
+        "SELECT b.status,b.started_at,b.finished_at,r.error_kind,r.inspected,r.learned,r.drafts
+        FROM memory_batches b LEFT JOIN self_review_runs r ON r.batch_id=b.id
+        WHERE b.stage='experience' ORDER BY b.id DESC LIMIT 1",
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let review = if let Some(r) = last {
+        Some(json!({"status":r.try_get::<String,_>("status")?,
+            "started_at":r.try_get::<i64,_>("started_at")?,"finished_at":r.try_get::<Option<i64>,_>("finished_at")?,
+            "error_kind":r.try_get::<Option<String>,_>("error_kind")?,"inspected":r.try_get::<Option<i64>,_>("inspected")?,
+            "learned":r.try_get::<Option<i64>,_>("learned")?,"drafts":r.try_get::<Option<i64>,_>("drafts")?}))
+    } else {
+        None
+    };
     let counts=sqlx::query(&format!("SELECT count(*) AS total,count(*) FILTER(WHERE status='active') AS active,
         count(*) FILTER(WHERE status='pending') AS pending,count(*) FILTER(WHERE status='paused') AS paused
         FROM self_memories s WHERE {VISIBLE}")).fetch_one(&mut *conn).await?;
@@ -160,7 +175,7 @@ pub async fn list(
             "created_at":r.try_get::<i64,_>("created_at")?,"updated_at":r.try_get::<i64,_>("updated_at")?}));
     }
     Ok(
-        json!({"items":items,"page":page,"total":total,"more":page*size<total,
+        json!({"items":items,"last_review":review,"page":page,"total":total,"more":page*size<total,
         "counts":{"all":counts.try_get::<i64,_>("total")?,"active":counts.try_get::<i64,_>("active")?,
           "pending":counts.try_get::<i64,_>("pending")?,"paused":counts.try_get::<i64,_>("paused")?}}),
     )

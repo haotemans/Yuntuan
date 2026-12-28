@@ -138,6 +138,32 @@ test('chat attaches, previews, removes and sends a local image without a URL', a
   await expect(page.getByLabel('消息输入框')).toHaveValue('')
 })
 
+test('a pasted chat picture belongs to its original draft across session switches', async ({ page }) => {
+  const state = await setup(page, { sessions: [session(), session({ chat_id: 'web-chat_private_s2', title: '第二个会话' })] })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/chat')
+  const field = page.getByLabel('消息输入框')
+  await expect(field).toBeEnabled()
+  await field.evaluate(input => {
+    const data = new DataTransfer()
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const bytes = Uint8Array.from(atob(b64), b => b.charCodeAt(0))
+    data.items.add(new File([bytes], 'clipboard.png', { type: 'image/png' }))
+    input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }))
+  })
+  await expect(page.getByAltText('待发送图片')).toBeVisible()
+  const history = page.getByRole('region', { name: '历史会话' })
+  await history.getByRole('button', { name: '第二个会话' }).click()
+  await expect(page.getByAltText('待发送图片')).toBeHidden()
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled()
+  await history.getByRole('button', { name: '第一个会话' }).click()
+  await expect(page.getByAltText('待发送图片')).toBeVisible()
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect.poll(() => state.sends.length).toBe(1)
+  expect(state.sends[0]).toMatchObject({ chat_id: CHAT_ID, text: '' })
+  expect(state.sends[0].image_base64).toBeTruthy()
+})
+
 test('live updates preserve media, reconcile receipts and follow a full window', async ({ page }) => {
   const state = await setup(page)
   state.messages = Array.from({ length: 300 }, (_, i) => userMessage({ msg_id: i + 1, text: '消息 ' + (i + 1) }))

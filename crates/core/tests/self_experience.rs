@@ -134,7 +134,7 @@ async fn isolated_reviews_fuse_only_host_practices_and_never_rewrite_persona() {
     let cfg = ContextCfg::default();
     let new = anchor(7, "new", "private", "visitor");
     let first = experience::review_next(&path, &gateway, 20).await.unwrap();
-    assert_eq!((first.inspected, first.learned), (1, 1));
+    assert_eq!((first.inspected, first.learned, first.drafts), (1, 1, 1));
     let earlier = capture_reply_snapshot(&path, &new, 7, &cfg).await.unwrap();
     assert!(earlier.self_experience.is_empty());
     let second = experience::review_next(&path, &gateway, 20).await.unwrap();
@@ -159,8 +159,15 @@ async fn isolated_reviews_fuse_only_host_practices_and_never_rewrite_persona() {
     let list = experience::overview(&mut c).await.unwrap();
     use yuantuan_core::memory::library::{self, Change};
     let own = library::list(&mut c, "", "pending", 1).await.unwrap();
-    assert_eq!(own["total"], 1, "skip fabricated evidence and duplicate insights");
+    assert_eq!(
+        own["total"], 1,
+        "skip fabricated evidence and duplicate insights"
+    );
     assert_eq!(own["items"][0]["origin"], "reflection");
+    assert_eq!(own["last_review"]["inspected"], 1);
+    assert_eq!(own["last_review"]["learned"], 1);
+    assert_eq!(own["last_review"]["drafts"], 0);
+    assert!(own["last_review"].get("owner_id").is_none());
     let note_id = own["items"][0]["id"].as_i64().unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0]["channels"], 2);
@@ -207,9 +214,18 @@ async fn isolated_reviews_fuse_only_host_practices_and_never_rewrite_persona() {
     ] {
         assert!(!ctx.user.contains(private), "{private}");
     }
-    assert!(library::apply(&mut c,Change::SetActive{id:note_id,revision:1,active:true}).await.unwrap());
-    let approved = capture_reply_snapshot(&path,&new,7,&cfg).await.unwrap();
-    let rendered = render_bot_context(&approved,MoodValue::Calm,&cfg).unwrap();
+    assert!(library::apply(
+        &mut c,
+        Change::SetActive {
+            id: note_id,
+            revision: 1,
+            active: true
+        }
+    )
+    .await
+    .unwrap());
+    let approved = capture_reply_snapshot(&path, &new, 7, &cfg).await.unwrap();
+    let rendered = render_bot_context(&approved, MoodValue::Calm, &cfg).unwrap();
     assert!(rendered.user.contains("我会先把复杂问题"));
     assert!(!rendered.user.contains("群内问题"));
     assert!(!rendered.user.contains("私聊的具体复盘"));
@@ -261,7 +277,10 @@ async fn isolated_reviews_fuse_only_host_practices_and_never_rewrite_persona() {
         .await
         .unwrap();
     assert!(experience::overview(&mut c).await.unwrap().is_empty());
-    assert_eq!(library::list(&mut c, "小例子", "", 1).await.unwrap()["total"],0);
+    assert_eq!(
+        library::list(&mut c, "小例子", "", 1).await.unwrap()["total"],
+        0
+    );
 }
 
 #[tokio::test]
@@ -274,29 +293,74 @@ async fn library_migration_and_recall_keep_own_history_without_channel_details()
         .await.unwrap();
     db::migrate(&mut c).await.unwrap();
     db::migrate(&mut c).await.unwrap();
-    let events=library::list(&mut c,"","active",1).await.unwrap();
-    assert_eq!(events["total"],1);
-    let event=&events["items"][0];
-    assert_eq!(event["origin"],"event");
+    let events = library::list(&mut c, "", "active", 1).await.unwrap();
+    assert_eq!(events["total"], 1);
+    let event = &events["items"][0];
+    assert_eq!(event["origin"], "event");
     assert!(!events.to_string().contains("alice"));
     assert!(!events.to_string().contains("最小示例"));
-    assert!(!library::apply(&mut c,Change::Delete{id:event["id"].as_i64().unwrap(),revision:1}).await.unwrap());
-    let early=capture_reply_snapshot(&path,&anchor(1,"room","group","alice"),1,&Default::default()).await.unwrap();
+    assert!(!library::apply(
+        &mut c,
+        Change::Delete {
+            id: event["id"].as_i64().unwrap(),
+            revision: 1
+        }
+    )
+    .await
+    .unwrap());
+    let early = capture_reply_snapshot(
+        &path,
+        &anchor(1, "room", "group", "alice"),
+        1,
+        &Default::default(),
+    )
+    .await
+    .unwrap();
     assert!(early.self_memories.is_empty());
-    for note in ["我喜欢水彩画","我习惯先列提纲","我有一个花盆","我喜欢落日","我爱旅行","我爱看书"] {
-        assert!(library::apply(&mut c,Change::Add{kind:"note".into(),content:note.into()}).await.unwrap());
+    for note in [
+        "我喜欢水彩画",
+        "我习惯先列提纲",
+        "我有一个花盆",
+        "我喜欢落日",
+        "我爱旅行",
+        "我爱看书",
+    ] {
+        assert!(library::apply(
+            &mut c,
+            Change::Add {
+                kind: "note".into(),
+                content: note.into()
+            }
+        )
+        .await
+        .unwrap());
     }
-    let mut q=anchor(7,"new","private","visitor");
-    q.text="你画水彩画吗".into();
-    let snapshot=capture_reply_snapshot(&path,&q,7,&Default::default()).await.unwrap();
-    assert_eq!(snapshot.self_memories.len(),4);
-    assert_eq!(snapshot.self_memories[0]["content"],"我喜欢水彩画");
-    let found=library::list(&mut c,"水彩","active",1).await.unwrap();
-    let id=found["items"][0]["id"].as_i64().unwrap();
-    assert!(library::apply(&mut c,Change::SetActive{id,revision:1,active:false}).await.unwrap());
-    let later=capture_reply_snapshot(&path,&q,7,&Default::default()).await.unwrap();
-    assert!(!json!(later.self_memories).to_string().contains("我喜欢水彩画"));
-    assert_eq!(snapshot.self_memories[0]["content"],"我喜欢水彩画");
+    let mut q = anchor(7, "new", "private", "visitor");
+    q.text = "你画水彩画吗".into();
+    let snapshot = capture_reply_snapshot(&path, &q, 7, &Default::default())
+        .await
+        .unwrap();
+    assert_eq!(snapshot.self_memories.len(), 4);
+    assert_eq!(snapshot.self_memories[0]["content"], "我喜欢水彩画");
+    let found = library::list(&mut c, "水彩", "active", 1).await.unwrap();
+    let id = found["items"][0]["id"].as_i64().unwrap();
+    assert!(library::apply(
+        &mut c,
+        Change::SetActive {
+            id,
+            revision: 1,
+            active: false
+        }
+    )
+    .await
+    .unwrap());
+    let later = capture_reply_snapshot(&path, &q, 7, &Default::default())
+        .await
+        .unwrap();
+    assert!(!json!(later.self_memories)
+        .to_string()
+        .contains("我喜欢水彩画"));
+    assert_eq!(snapshot.self_memories[0]["content"], "我喜欢水彩画");
 }
 
 #[tokio::test]
@@ -313,6 +377,13 @@ async fn failure_keeps_progress_and_shared_quota_survives_reconnect() {
         chat_type: "group".into(),
     };
     assert_eq!(processing::cursor(&mut c, &scope).await.unwrap(), 0);
+    let library = yuantuan_core::memory::library::list(&mut c, "", "", 1)
+        .await
+        .unwrap();
+    assert_eq!(library["last_review"]["error_kind"], "invalid_json");
+    assert_eq!(library["last_review"]["status"], "failed");
+    assert_eq!(library["last_review"]["drafts"], 0);
+    assert!(!library.to_string().contains("bad json"));
     assert!(experience::overview(&mut c).await.unwrap().is_empty());
     assert!(processing::claim_limited(
         &mut c,

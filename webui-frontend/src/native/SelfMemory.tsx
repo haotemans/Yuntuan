@@ -12,11 +12,25 @@ type Filter = keyof typeof statuses
 type Kind = keyof typeof kinds
 type Item = { id: number, revision: number, kind: Kind, origin: keyof typeof origins,
   status: Exclude<Filter, 'all'>, content: string, time: string }
-type Page = { items: Item[], counts: Record<Filter, number>, page: number, more: boolean, total: number }
+type Review = { status: string, time: string, inspected?: number, learned?: number, drafts?: number, error_kind?: string }
+type Page = { items: Item[], last_review?: Review, counts: Record<Filter, number>, page: number, more: boolean, total: number }
 type Form = '新增记忆' | '编辑记忆' | '确认启用' | '删除记忆'
 const row = { flexDirection: 'row' as const, alignItems: 'center' as const, flexWrap: 'wrap' as const, gap: 9 }
 const filters: Filter[] = ['all', 'active', 'pending', 'paused']
 const editable: Kind[] = ['preference', 'lesson', 'note']
+
+function reviewSummary(review?: Review) {
+  if (!review) return '还没有复盘记录。复盘会使用已整理的对话，每天最多 3 批。'
+  const prefix = '上次复盘 · ' + review.time + ' · '
+  const errors: Record<string, string> = {
+    invalid_json: '模型返回格式不完整', truncated: '模型输出被截断', timeout: '模型响应超时',
+    request_failed: '模型请求失败', storage_failed: '记录读写失败', source_changed: '对话依据已变化',
+  }
+  if (review.status === 'failed') return prefix + (errors[review.error_kind || ''] || '未完成') + '，已保留进度'
+  if (review.status === 'running') return prefix + '正在整理'
+  if (review.inspected == null) return prefix + '已完成'
+  return prefix + '检查 ' + review.inspected + ' 次互动，采纳 ' + review.learned + ' 条经验，新增 ' + review.drafts + ' 条待确认记忆'
+}
 
 export function SelfMemory(props: PageProps) {
   const colors = computed(() => palette(props.dark, props.preset))
@@ -97,6 +111,7 @@ export function SelfMemory(props: PageProps) {
         : r.status === 'caught_up' ? '暂无新互动可复盘' : '复盘暂不可用，请稍后再试')
       await load()
     } catch (e) {
+      if (!stopped) await load()
       if (!stopped) error.set((e as Error).message)
     } finally {
       if (!stopped) reviewing.set(false)
@@ -115,6 +130,9 @@ export function SelfMemory(props: PageProps) {
       ]}>
       <View style={{ ...surface(colors()), gap: 14 }}>
         <Label colors={colors()} text="云团会记下自己经历过的事。复盘写出的心得由你确认后启用，手动新增的记忆立即启用。各个渠道都能用到已启用的记忆。" />
+        <If when={!!data()}>
+          <Label colors={colors()} muted danger={data()?.last_review?.status === 'failed'} text={reviewSummary(data()?.last_review)} />
+        </If>
         <View style={{ ...row, justifyContent: 'space-between' }}>
           <View role="group" accessibilityLabel="记忆状态" style={row}>
             <Each of={filters} key="index">

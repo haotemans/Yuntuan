@@ -130,12 +130,14 @@ test('YunTuan has a personal library outside the channel and person directories'
     const rows = items.filter(i => (!q.get('status') || q.get('status') === i.status) && i.content.includes(q.get('search') || ''))
     const counts = { all: items.length, active: 0, pending: 0, paused: 0 }
     for (const i of items) counts[i.status]++
-    return route.fulfill({ json: { items: rows, total: rows.length, counts, page: 1, more: false } })
+    return route.fulfill({ json: { items: rows, total: rows.length, counts, page: 1, more: false,
+      last_review: { status: 'completed', inspected: 7, learned: 2, drafts: 1, started_at: 1700000001 } } })
   })
   const button = name => page.getByRole('button', { name, exact: true })
   await button('打开云团记忆').click()
   await expect(page).toHaveURL('/memories/self')
   await expect(page.getByRole('heading', { name: '云团自己的记忆' })).toBeVisible()
+  await expect(page.getByText(/检查 7 次互动，采纳 2 条经验，新增 1 条待确认记忆/)).toBeVisible()
   await button('确认启用').click()
   await button('启用').click()
   await expect(button('暂停')).toBeVisible()

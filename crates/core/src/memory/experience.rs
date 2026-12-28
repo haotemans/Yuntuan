@@ -7,6 +7,7 @@ use sqlx::{Row, SqliteConnection};
 
 mod review;
 pub use review::{review_next, ReviewResult};
+pub(crate) use review::failure_kind;
 
 pub(crate) const DAILY_LIMIT: i64 = 3;
 

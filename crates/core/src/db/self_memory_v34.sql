@@ -24,6 +24,15 @@ CREATE INDEX IF NOT EXISTS idx_self_memory_source ON self_memories(source_id);
 CREATE INDEX IF NOT EXISTS idx_self_memory_question ON self_memories(question_id);
 CREATE INDEX IF NOT EXISTS idx_self_memory_feedback ON self_memories(feedback_id);
 
+-- Per-attempt counters only. Never store model output, errors, or source text.
+CREATE TABLE IF NOT EXISTS self_review_runs (
+    batch_id INTEGER PRIMARY KEY REFERENCES memory_batches(id) ON DELETE CASCADE,
+    inspected INTEGER NOT NULL,
+    learned INTEGER NOT NULL,
+    drafts INTEGER NOT NULL,
+    error_kind TEXT CHECK(error_kind IN ('invalid_json','truncated','timeout','request_failed','storage_failed','source_changed'))
+);
+
 -- A draft or approved reflection must never outlive its underlying exchange.
 CREATE TRIGGER IF NOT EXISTS self_memory_source_changed
 AFTER UPDATE OF text,sender_pid,sender_bot,chat_id,chat_type,reply_anchor_id,reply_to,external_msg_id,ts ON messages

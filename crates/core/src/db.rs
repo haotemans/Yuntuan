@@ -706,7 +706,8 @@ mod tests {
         v3_database(&mut conn).await;
         migrate(&mut conn).await.unwrap();
         conn.execute_batch(
-            "DROP TRIGGER self_experience_source_changed;
+            "DROP TRIGGER self_memory_source_changed;
+            DROP TRIGGER self_experience_source_changed;
             DROP INDEX idx_msg_reply_anchor; ALTER TABLE messages DROP COLUMN reply_anchor_id;
             PRAGMA user_version=6; CREATE TABLE idx_msg_reply_anchor(dummy INTEGER);",
         )
@@ -733,6 +734,10 @@ mod tests {
             .unwrap();
         migrate(&mut conn).await.unwrap();
         migrate(&mut conn).await.unwrap();
+        assert_eq!(sqlx::query_scalar::<_,i64>(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'
+             AND name IN ('self_memory_source_changed','self_experience_source_changed')"
+        ).fetch_one(&mut *conn).await.unwrap(), 2);
         assert_eq!(
             conn.query_row(
                 "SELECT reply_anchor_id FROM messages",

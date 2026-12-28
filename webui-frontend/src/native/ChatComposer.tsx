@@ -231,7 +231,7 @@ export default function ChatComposer(props: Theme & { dark: boolean, width: numb
                   style={{ flexDirection: 'row', alignItems: 'center',
                   flexShrink: 1, minWidth: 0, maxWidth: '100%', paddingHorizontal: 10, height: 30, gap: 6, borderWidth: 1,
                   borderRadius: 15, borderColor: props.colors.border, backgroundColor: props.colors.surfaceSoft }}>
-                  <Text style={{ fontSize: 11, color: props.colors.muted }}>当前模型</Text>
+                  <If when={!narrow()}><Text style={{ fontSize: 11, color: props.colors.muted }}>当前模型</Text></If>
                   <Text style={{ flexShrink: 1, minWidth: 0, fontSize: 12, fontWeight: '600', color: props.colors.primary,
                     numberOfLines: 1 }}>{state().model || '选择模型'}</Text>
                   <Text style={{ fontSize: 12, color: props.colors.muted }}>⌄</Text>
