@@ -81,12 +81,3 @@
 Inspect → Implement → Update Docs & Structure → Validate (including applicable browser tests) → Commit → Push → Check exact-head CI → Merge into main → Verify the merged revision/artifact → Deploy application changes → Verify health and QQ connection.
 
 **Keep code clean, documentation accurate, project structure consistent, and operations efficient.**
-
-## 8. 多 Agent 协作与客户端使用
-
-用 Codex CLI 在 free.pirten.com 开发时，遵守以下规则。
-
-1. **多 Agent 不重复派发**。并行时，每个会话负责独立的模块或子任务，范围互不重叠。不要把同一道题或完全相同的提示词发到多个会话反复跑。重复任务不计入通过奖励。
-2. **不压缩上下文，不中途换模型**。关闭客户端的自动压缩，也不要手动压缩（`/compact`）。同一会话不要切到非本站模型继续开发。
-3. **用官方编程客户端接入**。选用 Codex CLI、Claude Code、OpenCode 或 Cline。支持 Responses 的客户端请用 `/v1/responses`。新版 Codex 用户请在 `~/.codex/config.toml` 顶层设置 `approvals_reviewer = "user"`，改由用户审批，停用本站未开放的自动审批模型 `codex-auto-review`。
-4. **保护密钥、凭据和私有代码**。提示词、命令行输出、日志、单元测试和交接文件中严禁出现真实 API Key、Token、PEM 私钥、个人敏感信息、公司私仓代码或公司和客户的保密资料。建议用[隔离启动脚本](https://free.pirten.com/isolation)，只开放当前项目目录。
