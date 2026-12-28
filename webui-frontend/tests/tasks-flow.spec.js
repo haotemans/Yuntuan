@@ -30,6 +30,9 @@ for (const width of [1440, 390]) {
         const cmd = data.command
         commands.push(cmd)
         ticket = 'one-time-' + commands.length
+        if (cmd.op === 'back') {
+          return route.fulfill({ json: { ticket, expires_in: 180, error: '返回失败，请核实网页状态' } })
+        }
         if (cmd.op === 'complete') {
           waiting = false
           return route.fulfill({ json: { closed: true } })
@@ -48,9 +51,20 @@ for (const width of [1440, 390]) {
     await button('接管浏览器').click()
     const image = page.getByAltText('浏览器当前页面')
     await expect(image).toBeVisible()
+    await expect(page.getByText('已接管 · 人工确认')).toBeVisible()
+    await button('原始大小').click()
+    await expect.poll(() => image.evaluate(e => e.clientWidth)).toBe(1024)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await button('适应宽度').click()
+    await expect.poll(() => image.evaluate(e => e.clientWidth)).toBeLessThan(width)
     await image.scrollIntoViewIfNeeded()
     await mkdir('../data/artifacts', { recursive: true })
     await page.screenshot({ path: '../data/artifacts/tasks-unified-browser-' + width + '.png' })
+    await button('后退').click()
+    await expect(page.getByText('返回失败，请核实网页状态')).toBeVisible()
+    await expect(image).toHaveCount(0)
+    await button('重新获取画面').click()
+    await expect(image).toBeVisible()
     await image.click()
     await expect.poll(() => commands.at(-1).op).toBe('click')
     expect(commands.at(-1).x).toBeGreaterThan(490)
@@ -73,7 +87,7 @@ for (const width of [1440, 390]) {
     await button('完成接管').click()
     await expect(page.getByText('排队中', { exact: true })).toBeVisible()
     await expect(image).toHaveCount(0)
-    expect(commands.map(c => c.op)).toEqual(['claim', 'click', 'fill', 'enter', 'download', 'complete'])
+    expect(commands.map(c => c.op)).toEqual(['claim', 'back', 'observe', 'click', 'fill', 'enter', 'download', 'complete'])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }
@@ -177,6 +191,10 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('group', { name: '任务成果' })).toContainText('核对.txt')
     await mkdir('../data/artifacts', { recursive: true })
     await page.screenshot({ path: '../data/artifacts/tasks-unified-files-' + width + '.png' })
+    await button('编辑副本').click()
+    await expect(page.getByLabel('相对文件名')).toHaveValue('核对 (副本).txt')
+    await expect(page.getByLabel('文件正文')).toHaveValue('核对完成')
+    await button('取消').click()
     await button('导入成果').click()
     await button('选择 核对.txt').click()
     await page.getByLabel('相对文件名').fill('复本.txt')

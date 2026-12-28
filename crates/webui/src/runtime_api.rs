@@ -179,7 +179,9 @@ pub async fn task(State(s): State<AppState>, Path(id): Path<String>) -> Response
         .await
         .map_err(error)?;
     let Some(r) = row else {
-        return Ok(Json(json!({"runtime":null})));
+        let archives=yuantuan_core::agent::archive::versions(&mut c,&id).await
+            .map_err(|_|error("读取历史归档失败"))?;
+        return Ok(Json(json!({"runtime":null,"archives":archives})));
     };
     let revision = r.try_get::<i64, _>("revision").map_err(error)?;
     let artifacts = yuantuan_core::agent::artifacts::list(&mut c, &id, revision)

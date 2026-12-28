@@ -72,6 +72,7 @@ pub async fn search(
                 json_array_length(a.document,'$.artifacts') AS files, count(*) OVER() AS total
          FROM task_archives a
          WHERE (?1 IS NULL OR a.task_id=?1) AND (?2 IS NULL OR a.actor=?2)
+           AND (?11=0 OR (a.revision>0 AND a.actor!='admin:workspace'))
            AND (?3 IS NULL OR a.chat_type=?3) AND (?4 IS NULL OR a.chat_id=?4)
            AND (?5 IS NULL OR a.state=?5) AND (?6 IS NULL OR a.finished_at>=?6)
            AND (?7 IS NULL OR a.finished_at<=?7)
@@ -91,6 +92,7 @@ pub async fn search(
     .bind(keyword)
     .bind(limit)
     .bind((page - 1) * limit)
+    .bind(scope.is_some())
     .fetch_all(&mut *c)
     .await?;
     let mut items = Vec::new();

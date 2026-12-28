@@ -47,6 +47,13 @@ AFTER INSERT ON task_artifacts WHEN EXISTS(
 BEGIN
     INSERT OR IGNORE INTO task_archive_queue(task_id) VALUES(NEW.task_id);
 END;
+CREATE TRIGGER IF NOT EXISTS archive_after_outbox_created
+AFTER INSERT ON task_outbox WHEN EXISTS(
+    SELECT 1 FROM task_runtime WHERE task_id=NEW.task_id AND phase IN ('finished','failed','cancelled','unknown')
+)
+BEGIN
+    INSERT OR IGNORE INTO task_archive_queue(task_id) VALUES(NEW.task_id);
+END;
 CREATE TRIGGER IF NOT EXISTS archive_after_outbox
 AFTER UPDATE OF state,receipt ON task_outbox WHEN EXISTS(
     SELECT 1 FROM task_runtime WHERE task_id=NEW.task_id AND phase IN ('finished','failed','cancelled','unknown')
@@ -63,6 +70,11 @@ BEGIN
 END;
 INSERT OR IGNORE INTO task_archive_queue(task_id)
     SELECT task_id FROM task_runtime WHERE phase IN ('finished','failed','cancelled','unknown');
+-- Pre-runtime installations may have only tasks + task_events. Preserve
+-- missing scope and revision as unknown, never recreate an execution.
+INSERT OR IGNORE INTO task_archive_queue(task_id)
+    SELECT t.task_id FROM tasks t LEFT JOIN task_runtime r USING(task_id)
+    WHERE r.task_id IS NULL AND t.state IN ('finished','failed','cancelled','unknown');
 
 -- Only a pending human decision is durable. A browser process, the user's
 -- input, page pixels, network requests and capability tickets never enter SQLite.

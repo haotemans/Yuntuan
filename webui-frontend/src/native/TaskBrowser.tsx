@@ -4,8 +4,8 @@ import { Badge, Label, read } from './DataControls'
 import { Action, Entry, field } from './OpsControls'
 import type { Target } from './TaskWorkspace'
 
-const Preview = nativeComponent<{ frame: number }, { point: { x: number, y: number, frame: number } }>(
-  'yuntuan.TaskPreview', { props: ['frame'], events: ['point'] })
+const Preview = nativeComponent<{ frame: number, zoom: boolean }, { point: { x: number, y: number, frame: number } }>(
+  'yuntuan.TaskPreview', { props: ['frame', 'zoom'], events: ['point'] })
 type Control = { kind: string, reference: number, label: string }
 type Page = {
   frame: number, expires: number, origin?: string, title?: string, image?: boolean, login?: boolean,
@@ -18,6 +18,7 @@ export function TaskBrowser(props: Target & { available: boolean, wait?: string,
   const address = signal(''), page = signal<Page | null>(null), busy = signal(false)
   const error = signal(''), notice = signal(''), consent = signal(false), entry = signal('')
   const selected = signal<Control | null>(null), file = signal('')
+  const zoom = signal(false)
   const artifacts = computed(() => props.files.filter(f => f.id))
   const secure = computed(() => !!page()?.origin?.startsWith('https://'))
   const height = computed(() => {
@@ -82,7 +83,7 @@ export function TaskBrowser(props: Target & { available: boolean, wait?: string,
     <View role="group" accessibilityLabel="任务浏览器" style={{ gap: 12 }}>
       <If when={props.wait}>
         <View style={{ borderRadius: 10, padding: 12, gap: 6, backgroundColor: props.colors.primarySoft }}>
-          <Label colors={props.colors} strong text={'等待接管 · ' + (reason[props.wait || ''] || '人工操作')} />
+          <Label colors={props.colors} strong text={(page() ? '已接管 · ' : '等待接管 · ') + (reason[props.wait || ''] || '人工操作')} />
           <Label colors={props.colors} text="结束接管后关闭浏览器，任务从原版本继续。需要保留的文件请先保存为成果。" />
         </View>
       </If>
@@ -106,7 +107,10 @@ export function TaskBrowser(props: Target & { available: boolean, wait?: string,
             <Label colors={props.colors} muted text="打开新地址会清空当前页面和登录状态。请勿在地址中填写密钥或密码。" />
           </If>
           <If when={page() && !page()?.image && !busy()}>
-            <Label colors={props.colors} muted text="当前没有可显示的页面，请输入网址打开。" />
+            <View style={{ gap: 6, alignItems: 'flex-start' }}>
+              <Label colors={props.colors} muted text="暂无画面。可重新获取当前页面，或输入新网址。" />
+              <Action colors={props.colors} label="重新获取画面" onPress={() => operate('observe')} />
+            </View>
           </If>
         </View>
       </If>
@@ -129,13 +133,14 @@ export function TaskBrowser(props: Target & { available: boolean, wait?: string,
             <Action colors={props.colors} label="更新画面" disabled={busy()} onPress={() => operate('observe')} />
             <Action colors={props.colors} label="上滚" disabled={busy()} onPress={() => operate('scroll', { direction: 'up' })} />
             <Action colors={props.colors} label="下滚" disabled={busy()} onPress={() => operate('scroll', { direction: 'down' })} />
+            <Action colors={props.colors} label={zoom() ? '适应宽度' : '原始大小'} disabled={busy()} onPress={() => zoom.set(!zoom())} />
             <Action colors={props.colors} label="保存截图" disabled={busy() || !!page()?.login} onPress={() => operate('screenshot')} />
           </View>
-          <Preview frame={page()?.frame || 0} onPoint={point => {
+          <Preview frame={page()?.frame || 0} zoom={zoom()} onPoint={point => {
             if (point.frame === page()?.frame) operate('click', { x: point.x, y: point.y })
-          }} style={{ width: '100%', minWidth: 0, height: height(), backgroundColor: props.colors.surfaceSoft,
+          }} style={{ width: '100%', minWidth: 0, height: zoom() ? Math.min(640, windowSize().height * .55) : height(), backgroundColor: props.colors.surfaceSoft,
             borderWidth: 1, borderColor: props.colors.border, borderRadius: 8, opacity: busy() ? .6 : 1 }} />
-          <Label colors={props.colors} muted text={'可点击画面，或在下方选择控件。' + (page()?.blocked ? '有 ' + page()?.blocked + ' 个请求受限或加载失败。' : '')} />
+          <Label colors={props.colors} muted text={(zoom() ? '滑动画面查看细节，点击即可操作。' : '可点击画面，或在下方选择控件。') + (page()?.blocked ? '有 ' + page()?.blocked + ' 个请求受限或加载失败。' : '')} />
           <If when={page()?.login}><Label colors={props.colors} muted text="登录或验证页面不能保存截图或下载文件。请核对上方网站域名。" /></If>
           <If when={secure()}>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>

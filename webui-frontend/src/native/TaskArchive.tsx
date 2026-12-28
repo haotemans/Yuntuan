@@ -1,4 +1,4 @@
-import { cleanup, nativeComponent, signal, Text, View } from 'nsh'
+import { cleanup, computed, nativeComponent, signal, Text, View, windowSize } from 'nsh'
 import { Badge, Label, read, ReplayFilter, surface, type Theme } from './DataControls'
 import { Action, Entry } from './OpsControls'
 
@@ -16,7 +16,7 @@ const receiptState: Record<string, string> = {
 const fileState: Record<string, string> = { ready: '已写入', pending: '等待写入', blocked: '文件待核查' }
 const sources: Record<string, string> = { administrator: '管理员说明', task_result: '任务结果' }
 
-export type Receipt = { revision: number, status: string, message: string, date: string, attempted: boolean }
+export type Receipt = { revision: number, status: string, channel: string, message: string, date: string, attempted: boolean }
 export type Snapshot = {
   version: number, revision: number, state: string, date: string, file_state: string, sha256: string,
 }
@@ -37,7 +37,7 @@ export function Deliveries(props: Theme & { items: Receipt[] }) {
       <Each of={props.items}>
         {r => (
           <View style={{ gap: 3 }}>
-            <Label colors={props.colors} text={'v' + r().revision + ' · ' + (receiptState[r().status] || r().status)
+            <Label colors={props.colors} text={'v' + r().revision + ' · ' + (r().channel ? r().channel + ' · ' : '') + (receiptState[r().status] || r().status)
               + (r().message ? ' · 消息 #' + r().message : '')} />
             <Label colors={props.colors} muted text={(r().attempted ? '尝试时间 ' : '状态更新 ') + r().date} />
           </View>
@@ -54,7 +54,8 @@ function Document(props: Theme & { doc: Doc }) {
       <If when={props.doc.initial && props.doc.goal !== props.doc.initial}>
         <Label colors={props.colors} text={'最终目标 · ' + props.doc.goal} />
       </If>
-      <Label colors={props.colors} muted text={props.doc.scope.channel === 'admin' ? '管理员手动工作区'
+      <Label colors={props.colors} muted text={!props.doc.scope.chat_type ? '早期任务 · 未记录会话类型，仅管理员可查看'
+        : props.doc.scope.channel === 'admin' ? '管理员手动工作区'
         : props.doc.scope.channel + ' · ' + props.doc.scope.actor + ' · ' + props.doc.scope.chat_type + ' / ' + props.doc.scope.chat_id} />
       <Each of={props.doc.requirements}>
         {r => <Label colors={props.colors} text={(r().message_id ? '消息 #' + r().message_id : '任务要求') + ' · ' + r().text} />}
@@ -63,8 +64,9 @@ function Document(props: Theme & { doc: Doc }) {
       <If when={props.doc.summary}>
         <Label colors={props.colors} text={(sources[props.doc.source] || '摘要') + ' · ' + props.doc.summary} />
       </If>
-      <Label colors={props.colors} muted text={props.doc.budget.used_calls + '/' + props.doc.budget.max_calls
-        + ' 次模型调用 · ' + props.doc.tools + ' 条工具回执 · ' + props.doc.files.length + ' 项成果'} />
+      <Label colors={props.colors} muted text={(props.doc.scope.channel === 'admin' ? '未调用模型' :
+        props.doc.budget.used_calls + '/' + props.doc.budget.max_calls + ' 次模型调用 · ' + props.doc.tools + ' 条工具回执')
+        + ' · ' + props.doc.files.length + ' 项成果'} />
       <Each of={props.doc.files}>
         {file => <Label colors={props.colors} text={file().name + ' · v' + file().revision + ' · ' + file().sha256.slice(0, 12)} />}
       </Each>
@@ -75,6 +77,7 @@ function Document(props: Theme & { doc: Doc }) {
 
 export function ArchiveVersion(props: Theme & { id: string, item: Snapshot }) {
   const document = signal<Doc | null>(null), busy = signal(false), error = signal('')
+  const verified = signal(false)
   let disposed = false
   cleanup(() => { disposed = true })
   async function fetchDoc(download: boolean) {
@@ -84,16 +87,16 @@ export function ArchiveVersion(props: Theme & { id: string, item: Snapshot }) {
     busy.set(true)
     try {
       const doc = await read<Doc>('data.archive', { id: props.id, version: props.item.version, download }, '归档不可用，请检查文件完整性')
-      if (!download && !disposed) document.set(doc)
+      if (!disposed) { verified.set(true); if (!download) document.set(doc) }
     } catch (e) { if (!disposed) error.set((e as Error).message) }
     finally { if (!disposed) busy.set(false) }
   }
   return (
     <View style={{ gap: 8, borderTopWidth: 1, borderColor: props.colors.border, paddingTop: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <Label colors={props.colors} strong text={'归档 #' + props.item.version + ' · 任务 v' + props.item.revision} />
-        <Badge colors={props.colors} text={fileState[props.item.file_state] || props.item.file_state}
-          color={props.item.file_state === 'blocked' ? props.colors.danger : props.colors.secondary} />
+        <Label colors={props.colors} strong text={'归档 #' + props.item.version + (props.item.revision ? ' · 任务 v' + props.item.revision : ' · 早期任务')} />
+        <Badge colors={props.colors} text={verified() ? '已校验' : fileState[props.item.file_state] || props.item.file_state}
+          color={verified() ? props.colors.ok : props.item.file_state === 'blocked' ? props.colors.danger : props.colors.secondary} />
       </View>
       <Label colors={props.colors} muted text={props.item.date + ' · SHA-256 ' + props.item.sha256.slice(0, 12) + '…'} />
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
@@ -107,6 +110,7 @@ export function ArchiveVersion(props: Theme & { id: string, item: Snapshot }) {
 }
 
 export function ArchiveSearch(props: Theme & { open: (id: string) => void }) {
+  const narrow = computed(() => windowSize().width < 600)
   const keyword = signal(''), state = signal(''), expanded = signal(false)
   const task = signal(''), actor = signal(''), chat = signal(''), kind = signal(''), start = signal(''), end = signal('')
   const busy = signal(false), error = signal('')
@@ -147,20 +151,26 @@ export function ArchiveSearch(props: Theme & { open: (id: string) => void }) {
         </View>
         <If when={expanded()}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <Entry colors={props.colors} label="归档任务 ID" value={task()} placeholder="完整任务 ID" onChange={s => task.set(s)} />
-            <Entry colors={props.colors} label="归档请求者" value={actor()} placeholder="请求者 ID" onChange={s => actor.set(s)} />
-            <Entry colors={props.colors} label="归档会话" value={chat()} placeholder="会话 ID" onChange={s => chat.set(s)} />
+            <View style={{ width: narrow() ? '100%' : 190 }}>
+              <Entry colors={props.colors} label="归档任务 ID" value={task()} placeholder="完整任务 ID" onChange={s => task.set(s)} />
+            </View>
+            <View style={{ flexGrow: 1, flexBasis: 145, minWidth: 0 }}>
+              <Entry colors={props.colors} label="归档请求者" value={actor()} placeholder="请求者 ID" onChange={s => actor.set(s)} />
+            </View>
+            <View style={{ flexGrow: 1, flexBasis: 145, minWidth: 0 }}>
+              <Entry colors={props.colors} label="归档会话" value={chat()} placeholder="会话 ID" onChange={s => chat.set(s)} />
+            </View>
             <ReplayFilter colors={props.colors} label="会话类型" value={kind()} clearable disabled={busy()}
               options={[{ value: 'private', title: '私聊' }, { value: 'group', title: '群聊' }]} onChange={s => kind.set(s)} />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Label colors={props.colors} muted text="从" />
               <Calendar label="开始日期" value={start()} onChange={e => start.set(e.value)}
-                style={{ width: 145, height: 34, borderWidth: 1, paddingHorizontal: 8, borderRadius: 8, borderColor: props.colors.border }} />
+                style={{ width: narrow() ? 136 : 145, height: 34, borderWidth: 1, paddingHorizontal: 5, borderRadius: 8, borderColor: props.colors.border }} />
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Label colors={props.colors} muted text="至" />
               <Calendar label="结束日期" value={end()} onChange={e => end.set(e.value)}
-                style={{ width: 145, height: 34, borderWidth: 1, paddingHorizontal: 8, borderRadius: 8, borderColor: props.colors.border }} />
+                style={{ width: narrow() ? 136 : 145, height: 34, borderWidth: 1, paddingHorizontal: 5, borderRadius: 8, borderColor: props.colors.border }} />
             </View>
           </View>
         </If>

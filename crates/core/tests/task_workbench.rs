@@ -29,6 +29,53 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn legacy_backfill_does_not_guess_request_scope_or_recreate_a_runtime() {
+    let f = Fixture::new().await;
+    let mut c = db::connect(&f.0).await.unwrap();
+    sqlx::raw_sql(r#"
+        INSERT INTO tasks(task_id,goal,state,budget_max_calls,created_by_pid,chat_id,created_at,finished_at)
+        VALUES('early','整理摘要','finished',10,'alice','111',10,12);
+        INSERT INTO task_events(task_id,seq,kind,payload,ts)
+        VALUES('early',1,'finished','{"final_text":"早期结果","args":"not-in-archive"}',12);
+        PRAGMA user_version=32;
+    "#).execute(&mut *c).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    archive::sync(&f.0).await.unwrap();
+    let data = archive::export(&f.0, "early", 1).await.unwrap();
+    let doc: Value = serde_json::from_slice(&data).unwrap();
+    assert_eq!(doc["summary"], "早期结果");
+    assert_eq!(doc["scope"]["admin_only"], true);
+    assert!(doc["scope"]["chat_type"].is_null());
+    assert!(doc["revision"].is_null());
+    assert!(doc["delivery_state"].is_null());
+    assert!(!doc.to_string().contains("not-in-archive"));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM task_runtime WHERE task_id='early'")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    let all = archive::search(&mut c, Default::default(), None)
+        .await
+        .unwrap();
+    assert_eq!(all["total"], 1);
+    let ctx = ToolCtx {
+        task_id: None,
+        chat_id: "111".into(),
+        chat_type: "unknown".into(),
+        sender_pid: "alice".into(),
+        locale: None,
+    };
+    assert_eq!(
+        archive::search(&mut c, Default::default(), Some(&ctx))
+            .await
+            .unwrap()["total"],
+        0
+    );
+    drop(c);
+    f.cleanup().await;
+}
+
+#[tokio::test]
 async fn archive_commit_recovery_integrity_and_no_replacement() {
     let f = Fixture::new().await;
     let id = workbench::create(&f.0, "整理周报").await.unwrap();
@@ -239,6 +286,7 @@ async fn upgrading_real_v32_copies_and_late_delivery_preserves_each_snapshot() {
     let body: Value = serde_json::from_slice(&first).unwrap();
     assert_eq!(body["artifacts"][0]["artifact_id"], aid);
     assert_eq!(body["deliveries"][0]["state"], "ready");
+    assert_eq!(body["deliveries"][0]["channel"], "onebot");
     assert!(!String::from_utf8_lossy(&first).contains("plugins/demo"));
     sqlx::raw_sql(
         "UPDATE task_outbox SET state='sending'; UPDATE task_outbox SET state='unknown';
@@ -272,6 +320,41 @@ async fn upgrading_real_v32_copies_and_late_delivery_preserves_each_snapshot() {
     .unwrap();
     assert_eq!(found["total"], 1);
     assert_eq!(found["archives"][0]["version"], 2);
+    // A late channel confirmation creates another version, without changing
+    // the earlier unknown snapshot or manufacturing an extra attempt.
+    sqlx::raw_sql(
+        "UPDATE task_outbox SET state='sent',receipt='receipt-fixture';
+         UPDATE task_runtime SET delivery_state='sent';",
+    )
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    archive::sync(&f.0).await.unwrap();
+    let confirmed: Value =
+        serde_json::from_slice(&archive::export(&f.0, &id, 3).await.unwrap()).unwrap();
+    assert_eq!(confirmed["deliveries"][0]["message_id"], "receipt-fixture");
+    assert_eq!(
+        confirmed["deliveries"][0]["attempted_at"],
+        next["deliveries"][0]["attempted_at"]
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&archive::export(&f.0, &id, 2).await.unwrap()).unwrap(),
+        next
+    );
+    let found = archive::search(
+        &mut c,
+        archive::Filter {
+            q: Some("receipt-fixture".into()),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        found["total"], 0,
+        "receipt IDs must not be keyword searchable"
+    );
     drop(c);
     f.cleanup().await;
 }

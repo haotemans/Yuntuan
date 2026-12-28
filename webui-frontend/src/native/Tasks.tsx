@@ -154,7 +154,7 @@ function Timeline(props: Theme & {
       <If when={props.detail.phase}>
         <View role="group" accessibilityLabel="执行状态与操作" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <Badge colors={props.colors} text={source(props.row)} />
-          <Badge colors={props.colors} text={phases[props.detail.phase] || props.detail.phase} />
+          <Badge colors={props.colors} text={props.detail.workspace.browser_wait ? '等候人工操作' : phases[props.detail.phase] || props.detail.phase} />
           <If when={!props.row.skill && !props.row.manual && props.detail.delivery}>
             <Badge colors={props.colors} text={delivery[props.detail.delivery] || props.detail.delivery} />
           </If>

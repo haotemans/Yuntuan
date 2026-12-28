@@ -108,6 +108,14 @@ export function FileWorkspace(props: Target & { editable: boolean }) {
     mode.set(next); name.set(''); text.set(''); artifact.set(''); selected.set(null)
     error.set('')
   }
+  function duplicate(preview: Preview) {
+    if (preview.binary || preview.truncated || !props.editable) return
+    const dot = preview.name.lastIndexOf('.')
+    edit('write')
+    name.set(dot > 0 ? preview.name.slice(0, dot) + ' (副本)' + preview.name.slice(dot) : preview.name + ' (副本)')
+    text.set(preview.text || '')
+    message.set('')
+  }
   async function list(folder = directory(), start = offset()) {
     const result = await file<Listing>('list', { path: folder, offset: start })
     if (disposed) return
@@ -246,6 +254,9 @@ export function FileWorkspace(props: Target & { editable: boolean }) {
           <View role="group" accessibilityLabel="文件预览" style={{ gap: 8, padding: 12, backgroundColor: props.colors.surfaceSoft, borderRadius: 9 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <View style={{ flex: 1, minWidth: 0 }}><Label colors={props.colors} strong text={preview().name} /></View>
+              <If when={props.editable && !preview().binary && !preview().truncated}>
+                <Action colors={props.colors} label="编辑副本" disabled={busy()} onPress={() => duplicate(preview())} />
+              </If>
               <Action colors={props.colors} label="关闭预览" onPress={() => selected.set(null)} />
             </View>
             <Scroll style={{ maxHeight: 260 }}>

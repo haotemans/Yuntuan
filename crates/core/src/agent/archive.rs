@@ -26,10 +26,21 @@ fn clean(input: &str, limit: usize) -> String {
     input.chars().take(limit).collect()
 }
 
+fn channel(actor: &str, chat: &str) -> &'static str {
+    if actor == "admin:workspace" {
+        "admin"
+    } else if chat == "scheduled" {
+        "scheduled"
+    } else {
+        crate::platform::channel(chat).map_or("unknown", |channel| channel.id)
+    }
+}
+
 pub async fn deliveries(c: &mut SqliteConnection, task: &str) -> Result<Vec<Value>> {
     let rows = sqlx::query(
-        "SELECT o.revision,o.state,o.receipt,o.updated_at,a.attempted_at
+        "SELECT o.revision,o.state,o.receipt,o.updated_at,a.attempted_at,t.created_by_pid,t.chat_id
          FROM task_outbox o LEFT JOIN task_send_attempts a USING(task_id,revision)
+         JOIN tasks t USING(task_id)
          WHERE o.task_id=? ORDER BY o.revision DESC LIMIT 64",
     )
     .bind(task)
@@ -47,6 +58,7 @@ pub async fn deliveries(c: &mut SqliteConnection, task: &str) -> Result<Vec<Valu
         };
         receipts.push(json!({
             "revision":r.try_get::<i64,_>("revision")?, "state":status,
+            "channel":channel(r.try_get("created_by_pid")?, r.try_get("chat_id")?),
             "updated_at":r.try_get::<i64,_>("updated_at")?,
             "attempted_at":r.try_get::<Option<i64>,_>("attempted_at")?,
             "message_id":external,
@@ -58,14 +70,15 @@ pub async fn deliveries(c: &mut SqliteConnection, task: &str) -> Result<Vec<Valu
 async fn facts(c: &mut SqliteConnection, id: &str) -> Result<Option<Value>> {
     let row = sqlx::query(
         "SELECT t.goal,t.created_by_pid,t.chat_id,t.used_calls,t.budget_max_calls,t.created_at,
-            COALESCE(t.finished_at,r.updated_at) AS finished_at,r.phase,r.revision,r.root_id,r.parent_id,
+            COALESCE(t.finished_at,r.updated_at) AS finished_at,COALESCE(r.phase,t.state) AS phase,
+            r.revision,r.root_id,r.parent_id,
             r.anchor_id,r.chat_type,r.delivery_state,r.spent_tokens,r.max_tokens,r.final_text,r.stop_reason,b.body
-         FROM tasks t JOIN task_runtime r USING(task_id)
+         FROM tasks t LEFT JOIN task_runtime r USING(task_id)
          LEFT JOIN task_brief_versions b ON b.task_id=r.task_id AND b.revision=r.revision
-         WHERE t.task_id=? AND r.phase IN ('finished','failed','cancelled','unknown')"
+         WHERE t.task_id=? AND COALESCE(r.phase,t.state) IN ('finished','failed','cancelled','unknown')"
     ).bind(id).fetch_optional(&mut *c).await?;
     let Some(r) = row else { return Ok(None) };
-    let revision: i64 = r.try_get("revision")?;
+    let revision: Option<i64> = r.try_get("revision")?;
     let brief: Value = r
         .try_get::<Option<String>, _>("body")?
         .and_then(|raw| serde_json::from_str(&raw).ok())
@@ -116,38 +129,59 @@ async fn facts(c: &mut SqliteConnection, id: &str) -> Result<Option<Value>> {
             "parent_artifact_id":f.try_get::<Option<String>,_>("parent_artifact_id")?}));
     }
     let goal = clean(r.try_get("goal")?, 4000);
+    let state: String = r.try_get("phase")?;
+    // Only project explicit terminal fields. Never infer the missing chat type
+    // from the task ID or recover instructions from raw tool/event history.
+    let legacy = if revision.is_none() {
+        let payload: Option<String> = sqlx::query_scalar(
+            "SELECT substr(payload,1,65536) FROM task_events
+             WHERE task_id=? AND kind=? AND payload IS NOT NULL ORDER BY seq DESC LIMIT 1",
+        )
+        .bind(id)
+        .bind(&state)
+        .fetch_optional(&mut *c)
+        .await?;
+        payload
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
     let final_text = r
-        .try_get::<Option<String>, _>("final_text")?
-        .unwrap_or_default();
+        .try_get::<Option<&str>, _>("final_text")?
+        .or_else(|| legacy["final_text"].as_str())
+        .unwrap_or("");
+    let stop_reason = r
+        .try_get::<Option<&str>, _>("stop_reason")?
+        .or_else(|| legacy["error"].as_str())
+        .unwrap_or("");
     let chat: String = r.try_get("chat_id")?;
     let actor: String = r.try_get("created_by_pid")?;
-    let channel = if actor == "admin:workspace" {
-        "admin"
-    } else if chat == "scheduled" {
-        "scheduled"
+    let channel = if revision.is_none() {
+        "unknown"
     } else {
-        crate::platform::channel(&chat).map_or("unknown", |channel| channel.id)
+        channel(&actor, &chat)
     };
-    let state: String = r.try_get("phase")?;
     let summary = if state == "finished" {
-        clean(&final_text, 2000)
+        clean(final_text, 2000)
     } else {
         String::new()
     };
     Ok(Some(json!({
         "schema_version":1,"task_id":id,"revision":revision,"state":state,
-        "root_id":r.try_get::<String,_>("root_id")?,"parent_id":r.try_get::<Option<String>,_>("parent_id")?,
-        "scope":{"actor":actor,"chat_id":chat,"chat_type":r.try_get::<String,_>("chat_type")?,"channel":channel},
+        "root_id":r.try_get::<Option<String>,_>("root_id")?,"parent_id":r.try_get::<Option<String>,_>("parent_id")?,
+        "scope":{"actor":actor,"chat_id":chat,"chat_type":r.try_get::<Option<String>,_>("chat_type")?,
+            "channel":channel,"admin_only":revision.is_none() || actor=="admin:workspace"},
         "anchor_id":r.try_get::<Option<i64>,_>("anchor_id")?,
         "initial_goal":clean(brief["initial_goal"].as_str().unwrap_or(&goal),4000),"goal":goal,
         "requirements":requirements,"summary":summary,
         "summary_source":if summary.is_empty() {"none"} else if actor=="admin:workspace" {"administrator"} else {"task_result"},
-        "stop_reason":clean(r.try_get::<Option<&str>,_>("stop_reason")?.unwrap_or(""),1000),
-        "budget":{"used_calls":r.try_get::<i64,_>("used_calls")?,"max_calls":r.try_get::<i64,_>("budget_max_calls")?,
-            "reserved_tokens":r.try_get::<i64,_>("spent_tokens")?,"max_tokens":r.try_get::<i64,_>("max_tokens")?},
+        "stop_reason":clean(stop_reason,1000),
+        "budget":{"used_calls":r.try_get::<Option<i64>,_>("used_calls")?,"max_calls":r.try_get::<i64,_>("budget_max_calls")?,
+            "reserved_tokens":r.try_get::<Option<i64>,_>("spent_tokens")?,"max_tokens":r.try_get::<Option<i64>,_>("max_tokens")?},
         "calls":calls,"artifacts":outputs,"deliveries":deliveries(c,id).await?,
-        "delivery_state":r.try_get::<String,_>("delivery_state")?,
-        "created_at":r.try_get::<i64,_>("created_at")?,"finished_at":r.try_get::<i64,_>("finished_at")?,
+        "delivery_state":r.try_get::<Option<String>,_>("delivery_state")?,
+        "created_at":r.try_get::<i64,_>("created_at")?,"finished_at":r.try_get::<Option<i64>,_>("finished_at")?,
     })))
 }
 
@@ -187,12 +221,16 @@ pub(crate) async fn capture(c: &mut SqliteConnection, id: &str) -> Result<()> {
     )
     .bind(id)
     .bind(version)
-    .bind(value["revision"].as_i64())
+    .bind(value["revision"].as_i64().unwrap_or(0))
     .bind(value["state"].as_str())
     .bind(value["scope"]["actor"].as_str())
-    .bind(value["scope"]["chat_type"].as_str())
+    .bind(value["scope"]["chat_type"].as_str().unwrap_or("unknown"))
     .bind(value["scope"]["chat_id"].as_str())
-    .bind(value["finished_at"].as_i64())
+    .bind(
+        value["finished_at"]
+            .as_i64()
+            .or_else(|| value["created_at"].as_i64()),
+    )
     .bind(now)
     .bind(value["goal"].as_str())
     .bind(value["summary"].as_str())

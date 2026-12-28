@@ -15,11 +15,14 @@ export function clearTaskBrowser() {
 
 export function taskPreview(ctx) {
   const element = document.createElement('div')
+  const viewport = document.createElement('div')
+  viewport.style.cssText = 'position:absolute;inset:0;overflow:auto;overscroll-behavior:contain'
   const image = document.createElement('img')
   image.alt = '浏览器当前页面'
   image.draggable = false
   image.style.cssText = 'display:block;position:absolute;max-width:100%;max-height:100%;width:auto;height:auto;inset:0;margin:auto;cursor:crosshair'
-  element.append(image)
+  element.append(viewport)
+  viewport.append(image)
   views.add(image)
   let frame
   image.onclick = event => {
@@ -32,6 +35,12 @@ export function taskPreview(ctx) {
   return {
     element,
     setProp(key, value) {
+      if (key === 'zoom') {
+        image.style.maxWidth = image.style.maxHeight = value ? 'none' : '100%'
+        image.style.position = value ? 'relative' : 'absolute'
+        viewport.scrollTo(0, 0)
+        return
+      }
       if (key !== 'frame') return
       frame = value
       if (active?.frame === frame && active.src) image.src = active.src
@@ -46,7 +55,8 @@ async function browser(path, { revision, command, frame }) {
   const previous = active?.key === key ? active : null
   if (frame && previous?.frame !== frame) return { error: '当前画面已失效，请重新连接' }
   if (command.op === 'claim' && previous?.ticket) {
-    if (!previous.src) return { connected: true, frame: previous.frame }
+    if (!previous.src) return { connected: true, frame: previous.frame,
+      expires: Math.max(1, Math.ceil((previous.until - Date.now()) / 1000)) }
     command = { op: 'observe' }
   }
   let reply
@@ -64,9 +74,10 @@ async function browser(path, { revision, command, frame }) {
   if (!ticket) throw Error()
   clearTimeout(expiry)
   const src = preview && /^\/9j\/[a-zA-Z0-9+/=]+$/.test(preview) ? 'data:image/jpeg;base64,' + preview : null
-  active = { key, ticket, src, frame: ++serial }
-  expiry = setTimeout(clearTaskBrowser, Math.min(180, expires_in || 180) * 1000)
-  return { ...result, frame: serial, image: !!src, expires: expires_in || 180, warning: error || '' }
+  const expires = Math.min(180, expires_in || 180)
+  active = { key, ticket, src, frame: ++serial, until: Date.now() + expires * 1000 }
+  expiry = setTimeout(clearTaskBrowser, expires * 1000)
+  return { ...result, frame: serial, image: !!src, expires, warning: error || '' }
 }
 
 function chooseFile() {
@@ -123,7 +134,8 @@ async function archive(path, { id, version, download }) {
 }
 
 export function receipt(item) {
-  return { revision: item.revision, status: item.state, date: fmtTs(item.attempted_at || item.updated_at),
+  const channel = ({ onebot: 'QQ · OneBot', qq_official: 'QQ 官方', web_chat: 'Web 聊天', unknown: '渠道未记录' })[item.channel] || item.channel || ''
+  return { revision: item.revision, status: item.state, channel, date: fmtTs(item.attempted_at || item.updated_at),
     attempted: !!item.attempted_at, message: item.message_id || '' }
 }
 

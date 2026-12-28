@@ -21,6 +21,7 @@ pub(super) fn fixture(req: &network::Request, url: &reqwest::Url) -> Result<(Val
             <input type="password" placeholder="Password"><button onclick="fetch('/accept',{method:'POST',body:'approved'}).then(()=>document.title='Confirmed').catch(()=>document.title='Denied')">Submit</button>"#
         }
         ("GET", "/report.csv") => "column\nrow\n",
+        ("GET", "/qr") => "<!doctype html><p>请扫码登录</p>",
         ("POST", "/accept") => "ok",
         _ => bail!("unexpected fixture"),
     };
@@ -177,7 +178,25 @@ async fn isolated_chromium() {
     assert_eq!(shot["artifact"]["media_type"], "image/jpeg");
     let scrolled = step(&b, &g, &shot, json!({"op":"scroll","direction":"down"})).await;
     assert!(scrolled["controls"].as_array().unwrap().is_empty());
-    step(&b, &g, &scrolled, json!({"op":"close"})).await;
+    let qr = step(
+        &b,
+        &g,
+        &scrolled,
+        json!({"op":"open","url":"https://fixture.example/qr"}),
+    )
+    .await;
+    assert_eq!(qr["login"], true);
+    let denied = b
+        .admin(
+            &g,
+            b"admin-one",
+            qr["ticket"].as_str(),
+            command(json!({"op":"screenshot"})),
+        )
+        .await
+        .unwrap();
+    assert!(denied["error"].is_string() && denied["artifact"].is_null());
+    step(&b, &g, &denied, json!({"op":"close"})).await;
 
     let task = agent::create_task(&path, &EventBus::default(), "111", "alice", "Check")
         .await
@@ -188,6 +207,34 @@ async fn isolated_chromium() {
         .await
         .unwrap();
     let ctx = Grant::load(&path, &task, 1, None).await.unwrap().ctx;
+    let observed = b
+        .call_for_task(
+            &ctx,
+            1,
+            json!({"op":"open","url":"https://fixture.example/"}),
+        )
+        .await
+        .unwrap();
+    let link = observed.data["controls"][0]["reference"].as_u64().unwrap();
+    let second = b
+        .call_for_task(&ctx, 1, json!({"op":"observe"}))
+        .await
+        .unwrap();
+    assert_ne!(second.data["controls"][0]["reference"], link);
+    assert!(b
+        .call_for_task(&ctx, 1, json!({"op":"click","reference":link}))
+        .await
+        .is_err());
+    let doc = b
+        .call_for_task(
+            &ctx,
+            1,
+            json!({"op":"download","reference":second.data["controls"][0]["reference"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(doc.data["artifact"]["original_name"], "report.csv");
+    assert!(doc.data.get("preview").is_none());
     let mut checkpoint = runtime::load(&path, &task).await.unwrap().unwrap();
     let registry = Registry::new();
     registry.register_arc(b.clone());

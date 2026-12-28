@@ -6,7 +6,7 @@ const { createInterface } = require('node:readline')
 const { mkdirSync } = require('node:fs')
 const viewport = { width: 1024, height: 640 }
 const send = value => process.stdout.write(JSON.stringify(value) + '\n')
-let seq = 0
+let seq = 0, nextReference = 0
 let active, context, page, refs = []
 const pending = new Map()
 const chromiumProcess = start()
@@ -113,12 +113,18 @@ async function view(human) {
         el.labels?.[0]?.innerText || (['link', 'button'].includes(kind) && el.innerText) || el.title || el.name || kind
       return { kind, label: label.replace(/\s+/g, ' ').trim().slice(0, 72) }
     })
-    refs.push({ handle: element, kind: info.kind })
-    controls.push({ reference: refs.length, ...info })
+    // The model may follow the first link on several successive pages. Old
+    // observations must never select the same position on a different page.
+    const reference = human ? refs.length + 1 : ++nextReference
+    refs.push({ handle: element, kind: info.kind, reference })
+    controls.push({ reference, ...info })
   }
-  const text = !login && !human ? await page.locator('body').evaluate(body =>
-    body.innerText.replace(/\s+/g, ' ').trim().slice(0, 1800)) : ''
-  const needsInput = login || /扫码登录|短信验证码|请完成验证|人机验证|verify you are human/i.test(text)
+  const { text, needsInput } = login ? { text: '', needsInput: true } :
+    await page.locator('body').evaluate((body, human) => {
+      const sample = body.innerText.slice(0, 16000).replace(/\s+/g, ' ').trim()
+      const needsInput = /扫码登录|短信验证码|请完成验证|人机验证|verify you are human/i.test(sample)
+      return { text: human || needsInput ? '' : sample.slice(0, 1800), needsInput }
+    }, human)
   return { origin, title: (await page.title()).slice(0, 120), controls, text, needsInput,
     ...(human ? { preview: (await snap()).toString('base64') } : {}) }
 }
@@ -160,7 +166,8 @@ async function download(ref) {
 }
 
 async function operate(cmd) {
-  const ref = refs[cmd.reference - 1]
+  const ref = refs.find(r => r.reference === cmd.reference)
+  if (cmd.reference && !ref) throw Error()
   let file
   switch (cmd.op) {
     case 'open':

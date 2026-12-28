@@ -101,7 +101,7 @@ impl Command {
         }
         if matches!(op, "click" | "download" | "upload" | "fill") {
             ensure!(
-                self.reference.is_some_and(|n| (1..=24).contains(&n))
+                self.reference.is_some_and(|n| n > 0 && (!human || n <= 24))
                     || (human
                         && op == "click"
                         && self.x.is_some_and(|x| x < 1024)
@@ -399,13 +399,13 @@ async fn project(
         .into_iter()
         .flatten()
         .take(24)
-        .enumerate()
-        .filter_map(|(i, v)| {
+        .filter_map(|v| {
             let kind = v["kind"].as_str()?;
+            let reference = u16::try_from(v["reference"].as_u64()?).ok()?;
             if !matches!(kind, "link" | "button" | "field" | "password" | "file") {
                 return None;
             }
-            Some(json!({"reference":i+1,"kind":kind,"label":clean(&v["label"],72)}))
+            Some(json!({"reference":reference,"kind":kind,"label":clean(&v["label"],72)}))
         })
         .collect::<Vec<_>>();
     let mut public = json!({"origin":origin,"title":clean(&reply["title"],120),"controls":controls,
@@ -462,7 +462,7 @@ impl Tool for Browser {
     fn parameters_schema(&self) -> Value {
         json!({"type":"object","required":["op"],"additionalProperties":false,"properties":{
             "op":{"type":"string","enum":OPS},"url":{"type":"string","maxLength":4096},
-            "reference":{"type":"integer","minimum":1,"maximum":24},
+            "reference":{"type":"integer","minimum":1,"maximum":65535,"description":"只用上次返回的链接编号，操作后按新编号选择"},
             "direction":{"type":"string","enum":["up","down"]},"reason":{"type":"string","enum":["confirmation","upload","login"]}
         }})
     }
