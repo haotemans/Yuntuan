@@ -1,6 +1,10 @@
 .chat-input { display: block; width: 100%; padding: 0 10px 0 0; min-height: 28px; max-height: 200px; resize: none; border: 0; outline: 0; background: none; font: inherit; font-size: 15px; user-select: text; line-height: 1.7; color: var(--yt-ink-1); }
 .chat-input::placeholder { color: var(--yt-ink-3); }
 .chat-input:disabled { opacity: .55; }
+.chat-image-draft:not([hidden]) { display: flex; gap: 10px; align-items: center; height: 64px; padding-bottom: 8px; box-sizing: border-box; }
+.chat-image-draft img { width: 54px; height: 54px; object-fit: contain; border-radius: 9px; background: var(--yt-bg-2); }
+.chat-image-draft span { font-size: 13px; color: var(--yt-ink-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chat-image-draft button { cursor: pointer; flex: none; margin-left: auto; width: 30px; height: 30px; background: transparent; border: 0; color: var(--yt-ink-2); font-size: 20px; }
 
 @scope ([data-screen="Chat"]) {
   :scope.chat-controls {

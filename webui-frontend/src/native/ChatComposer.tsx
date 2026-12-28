@@ -13,7 +13,7 @@ type Details = {
   decisions: { action: string, reason: string, elapsed: string }[], failures: string[]
 }
 type State = {
-  id: string, canSend: boolean, remaining: string, error: string, model: string, dirty: boolean,
+  id: string, canAttach: boolean, hasImage: boolean, canSend: boolean, remaining: string, error: string, model: string, dirty: boolean,
   speed: string, percent: number | null, reasoning: string, info: Details | null, menu: Menu | null
 }
 const Draft = nativeComponent<{}, { state: State }>('yuntuan.ChatDraft', { props: [], events: ['state'] })
@@ -193,7 +193,7 @@ function ModelSettings(props: Theme & { menu: Menu, id: string }) {
 
 export default function ChatComposer(props: Theme & { dark: boolean, width: number }) {
   const state = signal<State>({
-    id: '', canSend: false, remaining: '', error: '', model: '', dirty: false,
+    id: '', canAttach: false, hasImage: false, canSend: false, remaining: '', error: '', model: '', dirty: false,
     speed: '— t/s', percent: null, info: null, menu: null, reasoning: '',
   })
   const high = computed(() => (state().percent ?? 0) >= 85)
@@ -204,7 +204,7 @@ export default function ChatComposer(props: Theme & { dark: boolean, width: numb
       paddingHorizontal: windowSize().width < 900 ? 12 : 24, paddingTop: 8, paddingBottom: 12, gap: 8 }}>
       <View style={{ borderRadius: 23, backgroundColor: props.colors.surface, borderWidth: 1,
         borderColor: props.colors.border, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, gap: 10 }}>
-        <Draft onState={next => state.set(next)} style={{ width: '100%', minHeight: 28, maxHeight: 200 }} />
+        <Draft onState={next => state.set(next)} style={{ width: '100%', minHeight: 28, maxHeight: 264 }} />
         <If when={state().dirty}>
           <View role="status" style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
             <Text style={{ fontSize: 11, color: props.colors.secondary }}>模型设置未应用</Text>
@@ -231,7 +231,7 @@ export default function ChatComposer(props: Theme & { dark: boolean, width: numb
                   style={{ flexDirection: 'row', alignItems: 'center',
                   flexShrink: 1, minWidth: 0, maxWidth: '100%', paddingHorizontal: 10, height: 30, gap: 6, borderWidth: 1,
                   borderRadius: 15, borderColor: props.colors.border, backgroundColor: props.colors.surfaceSoft }}>
-                  <Text style={{ fontSize: 11, color: props.colors.muted }}>当前模型</Text>
+                  <If when={!narrow()}><Text style={{ fontSize: 11, color: props.colors.muted }}>当前模型</Text></If>
                   <Text style={{ flexShrink: 1, minWidth: 0, fontSize: 12, fontWeight: '600', color: props.colors.primary,
                     numberOfLines: 1 }}>{state().model || '选择模型'}</Text>
                   <Text style={{ fontSize: 12, color: props.colors.muted }}>⌄</Text>
@@ -245,6 +245,12 @@ export default function ChatComposer(props: Theme & { dark: boolean, width: numb
             </Popover>
           </View>
           <If when={state().remaining}><Text style={{ fontSize: 10, color: props.colors.muted }}>{state().remaining}</Text></If>
+          <Button accessibilityLabel={state().hasImage ? '更换图片' : '添加图片'} disabled={!state().canAttach}
+            onPress={() => host.post('chat.pickImage', { id: state().id })}
+            style={{ height: 34, borderRadius: 17, paddingHorizontal: 12, justifyContent: 'center',
+              opacity: state().canAttach ? 1 : .5, backgroundColor: props.colors.surfaceSoft }}>
+            <Text style={{ fontSize: 13, color: props.colors.primary }}>{state().hasImage ? '换图' : '图片'}</Text>
+          </Button>
           <Button accessibilityLabel="发送" disabled={!state().canSend}
             onPress={() => host.post('chat.send', { id: state().id })}
             style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: props.colors.primary,

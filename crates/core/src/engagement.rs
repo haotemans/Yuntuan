@@ -78,10 +78,16 @@ pub enum ReplyMode {
     Clarify,
     StateUncertainty,
     Social,
+    Retort,
 }
 impl ReplyMode {
+    pub fn is_social(self) -> bool {
+        matches!(self, Self::Social | Self::Retort)
+    }
+
     pub fn instruction(self) -> &'static str {
         match self {
+            Self::Retort => "回复方式：机灵地怼回去。抓住对方这句话里的矛盾、双标或离谱之处，就地借梗、反讽或反将一军。像群里嘴快的朋友，短、准、带刺，有点火气就直接露出来。别做情绪说明、沟通教学、客服式劝和或道歉。只用实际对话里的梗，不编争执历史，不拿隐私、身份或身体特征开刀，不威胁、不喊人围攻。说完就停。",
             Self::Answer => "回复方式：直接回答当前问题，回答完就停；参与判断不是新的事实来源。",
             Self::Clarify => "回复方式：只澄清解决当前问题必需的一项缺失信息，不编造前提，不为了延长聊天追问。",
             Self::StateUncertainty => "回复方式：明确说明现有资料无法确认或有冲突，不猜肯定/否定的经历和执行结果；能确认的部分可简短说明。",
@@ -126,7 +132,7 @@ fn suppress(out: &mut DecisionOutput, trace: &mut PolicyTrace, reason: &str) {
 
 /// Validate source evidence and apply participation policy after semantic routing.
 pub fn apply(out: &mut DecisionOutput, input: &PolicyInput<'_>, trace: &mut PolicyTrace) {
-    let social = out.reply_mode == ReplyMode::Social;
+    let social = out.reply_mode.is_social();
     if social {
         out.reply_len = ReplyLen::Short;
         out.mention = false;
@@ -204,6 +210,10 @@ pub fn apply(out: &mut DecisionOutput, input: &PolicyInput<'_>, trace: &mut Poli
     }
     if input.is_group && a.audience == Audience::Other {
         suppress(out, trace, "当前发言面向其他成员");
+        return;
+    }
+    if out.reply_mode == ReplyMode::Retort {
+        // The final host check also verifies the addressee, source and last receipt.
         return;
     }
     let linked_followup = input

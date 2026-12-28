@@ -21,6 +21,34 @@ impl Drop for Rig {
     }
 }
 
+#[tokio::test]
+async fn bot_memories_are_authenticated_versioned_and_separate_from_channels() {
+    let r = Rig::start().await;
+    let path = "/api/memories/self";
+    let url = format!("{}{path}", r.base);
+    let add = json!({"action":"add","kind":"preference","content":"我喜欢用水彩画天空"});
+    for req in [r.http.get(&url),r.http.post(&url).json(&add)] {
+        assert_eq!(req.send().await.unwrap().status(),reqwest::StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(r.post(path,json!({"action":"add","kind":"note","content":"我的密钥有风险"})).await.0,reqwest::StatusCode::BAD_REQUEST);
+    assert_eq!(r.post(path,add).await.0,reqwest::StatusCode::OK);
+    let page = r.get("/api/memories/self?status=active&search=水彩").await;
+    assert_eq!(page["counts"]["active"],1);
+    let item=&page["items"][0];
+    assert_eq!(item["origin"],"manual");
+    assert_eq!(item["revision"],1);
+    assert!(item.get("source_id").is_none());
+    let id=&item["id"];
+    let edit=json!({"action":"edit","id":id,"revision":1,"kind":"note","content":"我喜欢画彩色的云"});
+    assert_eq!(r.post(path,edit.clone()).await.0,reqwest::StatusCode::OK);
+    assert_eq!(r.post(path,edit).await.0,reqwest::StatusCode::CONFLICT);
+    assert_eq!(r.post(path,json!({"action":"set_active","id":id,"revision":2,"active":false})).await.0,reqwest::StatusCode::OK);
+    assert_eq!(r.get("/api/memories/self?status=active").await["total"],0);
+    assert_eq!(r.get(path).await["counts"]["paused"],1);
+    assert_eq!(r.post(path,json!({"action":"delete","id":id,"revision":3})).await.0,reqwest::StatusCode::OK);
+    assert_eq!(r.get(path).await["total"],0);
+}
+
 impl Rig {
     async fn start() -> Self {
         let dir: PathBuf = std::env::temp_dir().join(format!(
@@ -198,6 +226,38 @@ async fn media_endpoint_requires_a_session_and_reports_unknown_attachments() {
         .await
         .unwrap();
     assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn chat_upload_rejects_unreadable_input_and_serves_only_normalized_pixels() {
+    let r = Rig::start().await;
+    let (_, session) = r.post("/api/chat/sessions", json!({})).await;
+    let id = session["chat_id"].as_str().unwrap();
+    for bad in ["http://example.invalid/file","bm90IGFuIGltYWdl","iVBORw0KGgo="] {
+        let (status, _) = r.post("/api/chat/send", json!({"chat_id":id,"image_base64":bad})).await;
+        assert_eq!(status, reqwest::StatusCode::BAD_REQUEST);
+    }
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let (status, sent) = r.post("/api/chat/send",json!({"chat_id":id,"image_base64":png})).await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let page=r.get(&format!("/api/chat/messages?chat_id={id}")).await;
+    let messages=page["messages"].as_array().unwrap();
+    assert_eq!(messages.len(),1);
+    let row=&messages[0];
+    assert_eq!(row["msg_id"],sent["msg_id"]);
+    assert_eq!(row["has_image"],true);
+    assert_eq!(row["images"].as_array().unwrap().len(),1);
+    let url=row["images"][0].as_str().unwrap();
+    assert!(url.starts_with("/api/chat/media/"));
+    assert!(!page.to_string().contains(png));
+    let response=r.http.get(format!("{}{url}?token={}",r.base,r.token)).send().await.unwrap();
+    assert_eq!(response.status(),reqwest::StatusCode::OK);
+    assert_eq!(response.headers()["content-type"],"image/png");
+    assert!(response.bytes().await.unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
+    let mut c=db::connect(&r.dir.join("db.sqlite")).await.unwrap();
+    let stored:(String,String)=sqlx::query_as("SELECT url,status FROM message_images WHERE msg_id=?")
+        .bind(sent["msg_id"].as_i64().unwrap()).fetch_one(&mut *c).await.unwrap();
+    assert_eq!(stored, ("".to_owned(),"pending".to_owned()));
 }
 
 #[tokio::test]

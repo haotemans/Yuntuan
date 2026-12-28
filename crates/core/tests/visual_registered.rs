@@ -287,7 +287,7 @@ async fn exact_curated_asset_avoids_vision_but_never_registers_similar_or_untrus
     let v = capture_reply_snapshot(&path, &m, 9, &ContextCfg::default())
         .await
         .unwrap();
-    assert_eq!(v.visual_context[0]["failure"], "image_or_provider");
+    assert_eq!(v.visual_context[0]["failure"], "image_decode");
     assert!(v.visual_context[0]["observation"].is_null());
     c.execute(
         "UPDATE message_images SET url=?1,observed_at=unixepoch()-61 WHERE msg_id=9",
@@ -304,6 +304,13 @@ async fn exact_curated_asset_avoids_vision_but_never_registers_similar_or_untrus
         .unwrap();
     assert_eq!(v.visual_context[0]["status"], "ready");
     assert!(v.visual_context[0]["failure"].is_null());
+    assert_eq!(calls.load(Ordering::Relaxed), 5);
+
+    let missing = insert(&mut c, 10, "failure", "group", &format!("http://{address}/gone.png")).await;
+    let mut snapshot = capture_reply_snapshot(&path, &missing, 10, &ContextCfg::default()).await.unwrap();
+    assert!(vision::observe(&path, &llm, &missing, &snapshot).await.unwrap());
+    vision::refresh(&path, &mut snapshot).await.unwrap();
+    assert_eq!(snapshot.visual_context[0]["failure"], "image_download");
     assert_eq!(calls.load(Ordering::Relaxed), 5);
     server.abort();
 }

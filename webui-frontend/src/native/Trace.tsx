@@ -25,7 +25,7 @@ const kinds = [
   { value: 'MoodChanged', title: '情绪变更' }, { value: 'ConfigReloaded', title: '配置重载' },
 ]
 const states = queueStates.map(item => ({ value: item.key, title: item.label }))
-const replies: Record<string, string> = { answer: '答疑', social: '自然接话', clarify: '澄清', state_uncertainty: '说明不确定' }
+const replies: Record<string, string> = { answer: '答疑', social: '自然接话', retort: '回怼', clarify: '澄清', state_uncertainty: '说明不确定' }
 const scopes: Record<string, string> = { self: '云团专属', other: '其他图库', prefer_self: '优先云团' }
 const heat: Record<string, string> = { quiet: '群聊安静', warming: '群聊渐热', lively: '群聊活跃', crowded: '群聊密集' }
 const actions: Record<string, string> = { reply: '回应', ignore: '保持安静', send_meme: '发表情', start_task: '派发任务', invoke_skill: '调用技能' }

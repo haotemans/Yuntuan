@@ -20,6 +20,7 @@ export function chatCall(name, args) {
   // Commands from an old editor cannot send a draft or apply a selection
   // to a newly selected session.
   if (args.id !== active.activeId.value) return
+  if (name === 'chat.pickImage') return active.pickImage?.()
   if (name === 'chat.send') return active.send()
   if (name === 'chat.refresh') return active.loadRuntime(args.id)
   if (name === 'chat.model') {
@@ -76,6 +77,7 @@ function composerState(s) {
   const size = s.input.value.length
   return {
     id: s.activeId.value,
+    canAttach: !!s.activeId.value && !s.sending.value, hasImage: !!s.attachment.value,
     canSend: s.canSend.value, remaining: size > 3000 ? size + ' / ' + s.MAX_TEXT : '',
     error: s.sendError.value, model: s.activeModel.value, dirty: s.modelDirty.value,
     speed: s.speed(s.latestCall.value?.tokens_per_second), percent: s.contextPercent.value,
@@ -101,12 +103,28 @@ function draft(ctx) {
   input.placeholder = '给云团发消息'
   input.setAttribute('aria-label', '消息输入框')
   input.disabled = true
-  element.append(input)
+  const picker = document.createElement('input')
+  picker.type = 'file'
+  picker.accept = 'image/png,image/jpeg,image/webp,image/gif'
+  picker.hidden = true
+  picker.setAttribute('aria-label', '选择聊天图片')
+  const preview = document.createElement('div')
+  preview.className = 'chat-image-draft'
+  preview.hidden = true
+  const photo = document.createElement('img')
+  photo.alt = '待发送图片'
+  const caption = document.createElement('span')
+  const remove = document.createElement('button')
+  remove.type = 'button'
+  remove.setAttribute('aria-label', '移除图片')
+  remove.textContent = '×'
+  preview.append(photo, caption, remove)
+  element.append(picker, preview, input)
   function measure() {
     input.style.height = 'auto'
     const height = Math.max(28, Math.min(input.scrollHeight, 200))
     input.style.height = height + 'px'
-    ctx.setSize(0, height)
+    ctx.setSize(0, height + preview.offsetHeight)
   }
   let width = -1
   const observer = new ResizeObserver(([entry]) => {
@@ -122,6 +140,48 @@ function draft(ctx) {
     release = effect(() => {
       const session = current.value
       if (!session) return
+      let requestedFor
+      session.pickImage = () => {
+        if (!session.activeId.value || session.sending.value) return
+        requestedFor = session.activeId.value
+        picker.click()
+      }
+      function select(file) {
+        if (session.sending.value || !session.activeId.value) return
+        session.sendError.value = ''
+        session.attachment.value = null
+        if (file && (!picker.accept.split(',').includes(file.type) || !file.size || file.size > 8 * 1024 * 1024)) {
+          session.sendError.value = '请选择 8 MiB 以内的 PNG、JPEG、WebP 或 GIF 图片'
+          return
+        }
+        session.attachment.value = file
+        input.focus({ preventScroll: true })
+      }
+      picker.onchange = () => {
+        const file = picker.files?.[0]
+        picker.value = ''
+        if (file && requestedFor === session.activeId.value) select(file)
+      }
+      remove.onclick = () => select(null)
+      input.onpaste = event => {
+        const file = Array.from(event.clipboardData?.files || []).find(file => file.type.startsWith('image/'))
+        if (file) { event.preventDefault(); select(file) }
+      }
+      const show = effect(() => {
+        const file = session.attachment.value
+        preview.hidden = !file
+        if (!file) {
+          photo.removeAttribute('src')
+          caption.textContent = ''
+          measure()
+          return
+        }
+        const url = URL.createObjectURL(file)
+        photo.src = url
+        caption.textContent = file.name + ' · ' + Math.ceil(file.size / 1024) + ' KiB'
+        measure()
+        return () => URL.revokeObjectURL(url)
+      })
       input.maxLength = session.MAX_TEXT
       input.oninput = () => { session.input.value = input.value }
       input.onkeydown = event => {
@@ -133,6 +193,7 @@ function draft(ctx) {
       const stop = effect(() => {
         const id = session.activeId.value
         input.disabled = !id || session.sending.value
+        remove.disabled = input.disabled
         if (input.value !== session.input.value) input.value = session.input.value
         measure()
         if (sent && sent === id && !input.disabled) input.focus({ preventScroll: true })
@@ -142,6 +203,9 @@ function draft(ctx) {
       return () => {
         stop()
         detach()
+        show()
+        delete session.pickImage
+        remove.onclick = picker.onchange = input.onpaste = null
         input.onkeydown = input.oninput = null
       }
     })

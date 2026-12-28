@@ -3,6 +3,7 @@ import { Button, Dialog } from 'nsh/base'
 import PlatformHub, { type Overview } from './PlatformHub'
 import { Memories, Relations, Meme, Trace, Tasks } from './DataPages'
 import { Models } from './Models'
+import { SelfMemory } from './SelfMemory'
 import { Params } from './Params'
 import { Mcp } from './Mcp'
 import { Platform } from './Platform'
@@ -34,6 +35,7 @@ function Page(props: { connected: boolean, route: Route, url: string, dark: bool
   if (props.route.view === 'Chat') return <Chat connected={props.connected} dark={props.dark} preset={props.preset} />
   if (props.route.view === 'PlatformHub') return <PlatformHub initial={props.channels} dark={props.dark} preset={props.preset} />
   if (props.route.view === 'Kb') return <Kb dark={props.dark} preset={props.preset} />
+  if (props.route.view === 'SelfMemory') return <SelfMemory view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
   if (props.route.view === 'Memories') return <Memories view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
   if (props.route.view === 'Relations') return <Relations view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />
   if (props.route.view === 'Meme') return <Meme view={props.route.view} url={props.url} dark={props.dark} preset={props.preset} collapsed={props.collapsed} />

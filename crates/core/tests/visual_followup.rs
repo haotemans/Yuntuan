@@ -284,5 +284,28 @@ async fn followup_reads_pixels_once_then_decision_uses_corrected_text_with_real_
     assert!(v[0]["observation"].is_null());
     assert_eq!(pixel_calls.load(Ordering::Relaxed), 2);
     assert!(!json!(v).to_string().contains("escape.png"));
+    // A bare @ belongs to the same author's unanswered image. Do not borrow
+    // the other participant's newer image or an older text question.
+    c.execute_batch("INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts,has_image,at_me)
+        VALUES(12,'next','group','a','早先的问题',1012,0,0),
+              (13,'next','group','a','',1013,1,0),
+              (14,'next','group','b','',1014,1,0),
+              (15,'next','group','a','',1015,0,1);").await.unwrap();
+    c.execute("INSERT INTO message_images(msg_id,image_index,url) VALUES(13,0,?1),(14,0,?1)",
+        params![format!("http://{addr}/picture.png")]).await.unwrap();
+    let mut mention = message(15, "");
+    mention.chat_id = "next".into();
+    let mut snapshot = capture_reply_snapshot(&path, &mention, 15, &ContextCfg::default())
+        .await.unwrap();
+    assert_eq!(snapshot.dialogue["attention_request"]["source"]["msg_id"], 13);
+    assert_eq!(snapshot.visual_context.len(), 1);
+    assert_eq!(snapshot.visual_context[0]["reference_kind"], "same_sender_followup");
+    assert!(vision::observe(&path, &llm, &mention, &snapshot).await.unwrap());
+    vision::refresh(&path, &mut snapshot).await.unwrap();
+    assert_eq!(snapshot.visual_context[0]["observation"]["visible_text"], "听歌中");
+    assert_eq!(pixel_calls.load(Ordering::Relaxed), 3);
+    let other: String = sqlx::query_scalar("SELECT status FROM message_images WHERE msg_id=14")
+        .fetch_one(&mut *c).await.unwrap();
+    assert_eq!(other, "pending");
     server.abort();
 }

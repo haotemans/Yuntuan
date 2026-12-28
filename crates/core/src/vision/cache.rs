@@ -177,6 +177,7 @@ pub(super) async fn failure(
         matches!(
             s.as_str(),
             "timeout" | "invalid_observation" | "image_or_provider"
+                | "image_download" | "image_decode" | "image_provider" | "image_storage"
         )
     }))
 }

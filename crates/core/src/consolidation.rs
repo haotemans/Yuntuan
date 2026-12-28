@@ -114,12 +114,15 @@ pub fn spawn_scheduler(deps: ConsolidationDeps) -> JoinHandle<()> {
                         &deps.db_path, &gateway, deps.cfg.conversation_daily_limit,
                     ).await {
                         Ok(review) if review.status == "completed" => {
-                            info!(inspected=review.inspected, learned=review.learned, "云团经验复盘完成");
+                            info!(inspected=review.inspected, learned=review.learned, drafts=review.drafts, "云团经验复盘完成");
                         }
                         Ok(_) => break,
-                        Err(_) => {
-                            warn!("云团经验复盘失败，保留已有经验和进度");
-                            break;
+                        Err(error) => {
+                            let kind = crate::memory::experience::failure_kind(&error);
+                            warn!(error_kind=kind,"云团经验复盘失败，保留已有经验和进度");
+                            if !matches!(kind, "invalid_json" | "truncated" | "source_changed") {
+                                break;
+                            }
                         }
                     }
                 }

@@ -184,3 +184,7 @@ V20 复用管理员 Session 保护层注册夸克链接守护的五个 GET/POST/
 每版每页汇总 144 次从浏览器接收事件到正文进入视口后下一动画帧的 P50 和 P95。另取 6 轮资源指标的中位数，包括负载期间 Chromium 进程组 CPU（单核满载为 100%）、静置并回收后进程组 PSS（不可用时整组改用 RSS）、页面 V8 堆与 DOM 节点数。这组结果仅代表模拟负载下的浏览器开销，不能衡量服务端、QQ 网络、模型生成或实体屏幕延迟。
 
 浏览器回归在 GitHub Actions 执行：`dashboard-flow.spec.js` 覆盖 1440/960/390 宽度、跳转焦点、路由标题、导航语义、系统主题与显式偏好、强制颜色和减少动画；`trace-flow.spec.js` 覆盖渠道卡片的亮暗主题与标题透明度、长标识、JSON 内容及模拟剪贴板失败/成功；`chat-flow.spec.js` 覆盖共享主题、单一主标题与键盘入口，并保留模型选择、t/s、上下文和抽屉流程。`modern-workspace-screenshots`、`admin-layout-screenshots`、`chat-ui-screenshots` 是模拟 API 的界面证据，不代表真实模型或 QQ 发送验收。
+
+## 云团记忆与图片输入
+
+记忆导航和全部渠道页提供独立的 [云团记忆](../core/memory.md#云团自己的记忆库)入口 `/memories/self`。列表按使用中、待确认和已暂停筛选，启用与删除均显示内容供复核。渠道页面仍独立展示人物资料。决策追踪将 `retort` 标为回怼。网页聊天可选图或粘贴图片，支持预览、移除和带问题发送，详见[网页聊天](../adapter-webchat/web-chat.md#发图片给云团)。

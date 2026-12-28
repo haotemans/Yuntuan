@@ -63,6 +63,7 @@ impl LlmGateway {
         }
         Ok(Self {
             roles, providers: self.providers.clone(), http: self.http.clone(), gate: self.gate.clone(),
+            attachments: self.attachments.clone(),
             concurrency: self.concurrency.clone(), usage_sink: self.usage_sink.clone(),
             decision_blocked: self.decision_blocked.clone(),
             scope: Some(CallScope {chat_id:chat_id.into(),anchor_msg_id}),

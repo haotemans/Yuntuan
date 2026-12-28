@@ -92,12 +92,14 @@ pub async fn messages(
 #[serde(deny_unknown_fields)]
 pub struct SendBody {
     chat_id: String,
+    #[serde(default)]
     text: String,
+    image_base64: Option<String>,
 }
 
 pub async fn send(State(state): State<AppState>, Json(body): Json<SendBody>) -> ApiResult {
     valid_chat_id(&body.chat_id)?;
-    if body.text.trim().is_empty() {
+    if body.text.trim().is_empty() && body.image_base64.is_none() {
         return Err(error(StatusCode::BAD_REQUEST, "消息内容不能为空"));
     }
     if body.text.trim().chars().count() > MAX_TEXT_CHARS {
@@ -114,8 +116,13 @@ pub async fn send(State(state): State<AppState>, Json(body): Json<SendBody>) -> 
     {
         return Err(error(StatusCode::NOT_FOUND, "会话不存在"));
     }
+    let image = match body.image_base64 {
+        Some(raw) => Some(yuantuan_adapter_webchat::UploadedImage::parse(raw).await
+            .map_err(|e|error(StatusCode::BAD_REQUEST,e))?),
+        None => None,
+    };
     let msg_id = chat
-        .send_user_message(&body.chat_id, &body.text)
+        .send_user_input(&body.chat_id, &body.text, image)
         .await
         .map_err(server_error)?;
     Ok(Json(json!({"msg_id": msg_id, "chat_id": body.chat_id})))

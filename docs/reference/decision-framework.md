@@ -37,13 +37,13 @@
 | `evidence` | `sufficient / missing / conflicting / not_needed`：事实资料是否足够；一般知识可不依赖个人历史，但过去执行结果不能凭空补全 |
 | `evidence_msg_ids` | 1–6 个正数消息 ID，必须包含 anchor；借用同人Bot回复作为承接依据时还需包含其ID |
 
-`reply_mode`为`answer / social / clarify / state_uncertainty`。social用于评论、共情、接梗等自然接话，允许公开共同话题跨成员延续，不执行工具或派工。模型先建议，Runtime 可以收紧：低把握或对象不明的回复改为简短澄清；缺失/冲突的事实资料改为说明无法确认，已有澄清方式则保留。该方式通过 system 提示传给 BotChat，并计入正文上下文预算。
+`reply_mode`为`answer / social / retort / clarify / state_uncertainty`。social用于评论、共情、接梗等自然接话，允许公开共同话题跨成员延续，不执行工具或派工。模型先建议，Runtime 可以收紧：低把握或对象不明的回复改为简短澄清；缺失/冲突的事实资料改为说明无法确认，已有澄清方式则保留。该方式通过 system 提示传给 BotChat，并计入正文上下文预算。
 
 ## Runtime 最终裁决
 
 1. 核对任务/技能引用的原话来自 anchor，并检查当前会话可用的技能目录；意图根据上下文判断，不再使用固定请求开头词表。
-2. 检查参与判断引用的消息确实出现在本次输入中且包含 anchor。不合格则 ignore。定向短答、引用对象及当面呵斥的有限纠正都必须遵守各自的来源限制，不能借机执行操作。
-3. 正常的停止请求、群聊收尾或明确面向他人时 ignore。收尾只限当前交流，后续提问独立判断。首次当面呵斥可有一次带情绪的简短回应，依据和重复判定见[参与判断与状态](../features/core/decision.md#当面呵斥与普通收尾)。孤立附和无需客套，公开共同话题的延续可走 social。
+2. 参与判断引用的消息必须出现在本次输入中并包含 anchor。定向短答、引用对象纠正和回怼各自核实来源，均不能借机执行操作。
+3. 停止请求、群聊收尾或明确面向他人时使用 ignore。收尾只限当前交流，后续提问独立判断。模型可结合上下文选择带笑反击、生气回怼、直接回答或不参与。见[回怼与收尾](../features/core/decision.md#根据语境回怼或收尾)。
 4. 执行任务和普通技能要求面向 Bot、request 意图和 high 把握；插件声明的信息查询技能也接受 question/follow_up，让自然提问中的查证需求可调用搜索。隐式技能承接仍需要同一人的可见回复关联；停止、转发分享和面向其他人的内容不执行。
 5. 直接 @、私聊、引用 Bot、以“云团”开头，或有真实归属的对话承接，可进入回应路径；这不强制回复。隐式承接要求 high、continuing、Bot 对象、合适的承接意图以及关联消息 ID。模型单独声称 `audience=bot` 不能免除冷却。
 6. 普通群聊social要求audience=group、high把握、至少medium参与价值、非repeated、依据足够或无需事实依据；必须有本轮热度数据及真实可见消息。可以接公开分享、轻松互动或共同话题，不要求新知识、被@或个人兴趣。限制short、不自动@，并应用下表的热度节奏。原answer主动答疑仍要求high帮助、new信息且不为孤立附和/玩梗，沿用后表的答疑冷却。
@@ -75,7 +75,7 @@ social只允许reply/send_meme/ignore，清除任务/技能/控制字段；有�
 
 ## 可观察性与验证
 
-`DecisionMade.action` 是最终动作。新增 `assessment / reply_mode / policy`，其中policy版本4保留热度数据与建议参与模式，增加协议指向矛盾纠正的Trace说明，同时保留模型原始建议动作、消息依据校验结果、所用冷却和 Runtime 调整理由。WebUI Trace展示热度、消息/参与人数、采用的间隔、建议与最终动作、回复方式和限制原因，旧事件仍可查看；reason 是简短分类理由，不是模型完整思考过程。
+`DecisionMade.action` 是最终动作。新增 `assessment / reply_mode / policy`，其中policy版本7保留热度数据与建议参与模式，增加协议指向矛盾纠正的Trace说明，同时保留模型原始建议动作、消息依据校验结果、所用冷却和 Runtime 调整理由。WebUI Trace展示热度、消息/参与人数、采用的间隔、建议与最终动作、回复方式和限制原因，旧事件仍可查看；reason 是简短分类理由，不是模型完整思考过程。
 
 - 热度、社交参与边界与Chat空输出/执行拒绝单测在engagement/activity.rs、engagement.rs、reply_engine.rs；bot_context.rs验证固定上界、同号私聊/机器人隔离与跨人公开话题；bot/dispatch_tests.rs验证无@的周期接话仍只调用一次Decision。trace-flow浏览器测试覆盖热度、模式与窄屏布局。
 - `cargo test --workspace`：覆盖同一人的回复关联、跨人/跨会话隔离、伪造或已裁剪依据拒绝、负载冷却、收尾、回复方式到正文提示及 Trace 的实际管线、V7 回滚和历史行保留。

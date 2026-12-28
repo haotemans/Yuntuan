@@ -90,6 +90,11 @@ fn explanation(code: &str) -> &'static str {
         "expired" => "请求或回复已超过处理时限",
         "image_unseen" => "图片已收到，尚未触发识图，可引用该图并 @ 云团提问",
         "image_processing" => "已开始识图，记录尚未出现结果",
+        "image_download" => "未能取到原图，可重新发图并直接提问",
+        "image_decode" => "无法解码这份图片，请改用常规 PNG 或 JPEG",
+        "image_storage" => "图片处理记录读写失败，需检查本地存储",
+        "image_provider" => "视觉服务请求失败，需检查视觉模型配置和服务状态",
+        "invalid_observation" => "视觉服务返回内容未通过格式或安全校验",
         "image_or_provider" => "识图失败，现有记录未细分图片下载与模型服务原因",
         "command_failed" => "Bash 命令已返回失败结果，请核对退出码及工作区中的实际产物",
         "unknown" => "执行结果待核实，请核对实际回执",
@@ -226,7 +231,9 @@ impl Tool for Diagnostics {
             let detail = row.try_get::<Option<String>, _>("detail")?.unwrap_or_default();
             let state: String = row.try_get("state")?;
             let code = match detail.as_str() {
-                "image_unseen" | "image_processing" | "image_or_provider" | "timeout" => detail.as_str(),
+                "image_unseen" | "image_processing" | "image_or_provider" | "timeout"
+                | "image_download" | "image_decode" | "image_storage" | "image_provider"
+                | "invalid_observation" => detail.as_str(),
                 "authentication_rejected" | "permission_denied" | "rate_limited" | "unavailable"
                 | "invalid_arguments" | "invalid_output" | "expired" | "failure_recorded" | "command_failed" => detail.as_str(),
                 _ if state == "unknown" || state == "uncertain" => "unknown",
@@ -318,10 +325,14 @@ async fn request_flow(
         json!({"stage":"decision","label":"消息处理","state":state,"description":description,
             "attempts":message.try_get::<i64,_>("decision_attempts")?}),
     ];
-    let images = sqlx::query("SELECT image_index,status,observed_at FROM message_images WHERE msg_id=?1 ORDER BY image_index LIMIT 3")
+    let images = sqlx::query("SELECT i.image_index,i.status,i.observed_at,s.value AS code FROM message_images i
+        LEFT JOIN state_kv s ON s.key='vision:failure:'||i.msg_id||':'||i.image_index
+        WHERE i.msg_id=?1 ORDER BY i.image_index LIMIT 3")
         .bind(id).fetch_all(&mut *db).await?;
     let image_records: Vec<Value> = images.iter().map(|row| -> Result<Value> {
+        let code: Option<String> = row.try_get("code")?;
         Ok(json!({"image_index":row.try_get::<i64,_>("image_index")?,
+            "error":code.as_deref().map(explanation),
             "state":row.try_get::<String,_>("status")?,"observed_at":row.try_get::<i64,_>("observed_at")?}))
     }).collect::<Result<_>>()?;
     let image_description = if image_records.is_empty() {
@@ -332,7 +343,7 @@ async fn request_flow(
                 Some("pending") => "尚未触发",
                 Some("processing") => "等待识图结果",
                 Some("ready") => "识图结果已保存",
-                Some("failed") => "识图失败",
+                Some("failed") => image["error"].as_str().unwrap_or("识图失败"),
                 _ => "状态需核实",
             };
             format!("第{}张图{}", image["image_index"].as_i64().unwrap_or(0)+1, state)

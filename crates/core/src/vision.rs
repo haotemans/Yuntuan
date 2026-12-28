@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 use std::{path::Path, time::Duration};
 
+pub(crate) mod attachments;
 mod cache;
 mod registered;
 pub use cache::{refresh, store_corrections, ImageCorrection};
@@ -107,7 +108,7 @@ pub async fn context(
         }
         .map(|mut o| {
             o.summary = o.summary.chars().take(400).collect();
-            o.visible_text = o.visible_text.chars().take(300).collect();
+            o.visible_text = o.visible_text.chars().take(600).collect();
             o.uncertainty = o.uncertainty.chars().take(120).collect();
             o
         });
@@ -156,11 +157,10 @@ pub async fn observe_with_memes(
     if !crate::decision::is_directed(msg, snapshot) {
         return Ok(false);
     }
-    let Some((target, _)) = related_source(
-        &snapshot.anchor,
-        &snapshot.quoted_messages,
-        &snapshot.recent_messages,
-    ) else {
+    let Some(target) = snapshot.visual_context.iter()
+        .find(|image| matches!(image["reference_kind"].as_str(),
+            Some("attached" | "quoted" | "same_sender_followup" | "bot_image_followup")))
+        .and_then(|image| image["source_msg_id"].as_i64()) else {
         return Ok(false);
     };
     let mut conn = crate::db::connect(db).await?;
@@ -183,7 +183,9 @@ pub async fn observe_with_memes(
         if claimed == 0 {
             continue;
         }
-        let user = observation_request(snapshot, msg, target);
+        let user = observation_request(snapshot, msg, target, index);
+        let mut stage = "image_download";
+        let mut read_pixels = false;
         let result = tokio::time::timeout(Duration::from_secs(40), async {
             let bytes = if let Some(id) = meme_id {
                 let file: String = sqlx::query_scalar(
@@ -193,12 +195,18 @@ pub async fn observe_with_memes(
                 .fetch_one(&mut *conn)
                 .await?;
                 registered::read_file(memes, &file).await?
+            } else if url.is_empty() {
+                attachments::uploaded(&mut conn, db, &msg.chat_id, &msg.chat_type, target, index).await?
+            } else if let Some(bytes) = llm.attachments.get(&msg.chat_id, &msg.chat_type, target, index, &url) {
+                bytes
             } else {
                 llm.image_bytes(&url).await?
             };
+            stage = "image_decode";
             let asset = registered::find(&mut conn, memes, &bytes).await?;
             let png = tokio::task::spawn_blocking(move || LlmGateway::encode_image_pixels(bytes))
                 .await??;
+            stage = "image_storage";
             let hash = crate::meme::compute_md5(&png);
             conn.execute(
                 "UPDATE message_images SET content_hash=?1 WHERE msg_id=?2 AND image_index=?3",
@@ -232,21 +240,17 @@ pub async fn observe_with_memes(
             {
                 return Ok::<_, anyhow::Error>(Some(o));
             }
-            parse_response(&llm.observe_image_data(PROMPT, &user, &png).await?)
-                .map(Some)
-                .map_err(|_| anyhow::anyhow!("invalid_observation"))
+            stage = "image_provider";
+            let raw = llm.observe_image_data(PROMPT, &user, &png).await?;
+            stage = "invalid_observation";
+            let parsed = parse_response(&raw)?;
+            read_pixels = true;
+            Ok(Some(parsed))
         })
         .await;
         let (observation, failure) = match result {
             Ok(Ok(observation)) => (observation, None),
-            Ok(Err(e)) => (
-                None,
-                Some(if e.to_string() == "invalid_observation" {
-                    "invalid_observation"
-                } else {
-                    "image_or_provider"
-                }),
-            ),
+            Ok(Err(_)) => (None, Some(stage)),
             Err(_) => (None, Some("timeout")),
         };
         if let Some(failure) = failure {
@@ -263,6 +267,10 @@ pub async fn observe_with_memes(
         tx.execute("UPDATE message_images SET status=?1,observation=?2,observed_at=unixepoch() WHERE msg_id=?3 AND image_index=?4",
             params![status,observation.map(|o| serde_json::to_string(&o)).transpose()?,target,index]).await?;
         cache::record_failure(&mut tx, target, index, failure).await?;
+        if read_pixels {
+            use crate::memory::library::{mark, Milestone};
+            mark(&mut tx, Milestone::Vision, target, crate::window::now()).await?;
+        }
         tx.commit().await?;
         changed = true;
     }
@@ -273,12 +281,15 @@ fn observation_request(
     snapshot: &ReplySnapshot,
     msg: &MessageReceivedPayload,
     target: i64,
+    index: i64,
 ) -> String {
     let mut anchor = serde_json::to_value(&snapshot.anchor).expect("serialize message");
     anchor["text"] = json!(msg.text.chars().take(1000).collect::<String>());
     anchor["text_truncated"] =
         json!(snapshot.anchor.text_truncated || msg.text.chars().count() > 1000);
-    let mut user = json!({"message":anchor,"source_msg_id":target,"quoted_messages":snapshot.quoted_messages,
+    let mut user = json!({"message":anchor,"source_msg_id":target,"image_index":index,
+        "followup_source":snapshot.dialogue["attention_request"]["source"].as_object()
+            .filter(|s|s.get("msg_id").and_then(Value::as_i64)==Some(target)).and_then(|s|s.get("text")),"quoted_messages":snapshot.quoted_messages,
         "person_context":snapshot.participants.iter().filter(|p|p["person_id"]==msg.sender_pid).chain(snapshot.participants.iter().filter(|p|p["person_id"]!=msg.sender_pid)).take(8).collect::<Vec<_>>(),"relationships":snapshot.relationships});
     for key in ["person_context", "relationships", "quoted_messages"] {
         while user.to_string().chars().count() > 6000 {

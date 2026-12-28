@@ -470,6 +470,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V0.31 云团自身经验", include_str!("db/self_experience_v31.sql")),
     ("V0.32 任务成果副本", include_str!("db/task_artifacts_v32.sql")),
     ("V0.33 工作区、浏览器接管和任务归档", include_str!("db/task_workbench_v33.sql")),
+    ("V0.34 云团自己的记忆库", include_str!("db/self_memory_v34.sql")),
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -581,6 +582,9 @@ pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {
         tx.execute_batch(sql)
             .await
             .with_context(|| format!("执行迁移 v{version} 失败"))?;
+        if version == 34 {
+            crate::memory::library::bootstrap(&mut tx).await?;
+        }
         if version == 25 {
             crate::memory::spaces::migrate_legacy(&mut tx).await?;
         }
@@ -702,7 +706,8 @@ mod tests {
         v3_database(&mut conn).await;
         migrate(&mut conn).await.unwrap();
         conn.execute_batch(
-            "DROP TRIGGER self_experience_source_changed;
+            "DROP TRIGGER self_memory_source_changed;
+            DROP TRIGGER self_experience_source_changed;
             DROP INDEX idx_msg_reply_anchor; ALTER TABLE messages DROP COLUMN reply_anchor_id;
             PRAGMA user_version=6; CREATE TABLE idx_msg_reply_anchor(dummy INTEGER);",
         )
@@ -729,6 +734,10 @@ mod tests {
             .unwrap();
         migrate(&mut conn).await.unwrap();
         migrate(&mut conn).await.unwrap();
+        assert_eq!(sqlx::query_scalar::<_,i64>(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'
+             AND name IN ('self_memory_source_changed','self_experience_source_changed')"
+        ).fetch_one(&mut *conn).await.unwrap(), 2);
         assert_eq!(
             conn.query_row(
                 "SELECT reply_anchor_id FROM messages",

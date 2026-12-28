@@ -9,9 +9,8 @@ fn conversation(input: &Value, system: &str) -> String {
     let anchor = &input["anchor"];
     if input["current_mood"].is_string() {
         if input["current_mood"] == "angry" {
-            assert!(system.contains("当面呵斥"));
-            assert!(system.contains("只回应眼前这一句"));
-            return "::at\n说话这么冲，我可不乐意。‖还想再吵？\n::meme 生气".into();
+            assert!(system.contains("机灵地怼回去"));
+            return "::at\n嫌我话多，你倒挺会给我续话题。‖还想再吵？\n::meme 生气".into();
         }
         return "四。".into();
     }
@@ -32,11 +31,25 @@ fn conversation(input: &Value, system: &str) -> String {
     if let Some(source) = input["dialogue"]["attention_request"]["source"]["msg_id"].as_i64() {
         ids.push(json!(source));
     }
-    // The actual failure combined stop + closing + repeated, even on the first rebuke.
-    json!({"action":"ignore","silence_reason":"stop","mood":"calm","mention":true,"reply_len":"long",
-        "reason":"要求停止","memory_write":"以后都不说话","history_query":"旧记录",
-        "assessment":{"audience":"bot","intent":"stop","continuity":"closing","confidence":"high",
-            "benefit":"low","novelty":"repeated","evidence":"sufficient","evidence_msg_ids":ids}}).to_string()
+    if let Some(previous) = input["dialogue"]["last_reply_to_sender"]["msg_id"].as_i64() {
+        ids.push(json!(previous));
+    }
+    // Simulate distinct readings of identical words from the surrounding dialogue.
+    let context = input["recent_messages"]
+        .as_array()
+        .and_then(|msgs| msgs.last())
+        .and_then(|m| m["text"].as_str())
+        .unwrap_or("");
+    let (action, mode, mood, intent) = match context {
+        "我们轮流互损，轮到你了" => ("reply", "retort", "happy", "banter"),
+        "帮我翻译下一句台词" => ("reply", "answer", "calm", "request"),
+        "现在需要安静，请不要接话" => ("ignore", "answer", "calm", "stop"),
+        _ => ("reply", "retort", "angry", "other"),
+    };
+    json!({"action":action,"reply_mode":mode,"mood":mood,"mention":true,"reply_len":"long",
+        "reason":"结合真实上下文选择回应","memory_write":if mode=="retort" {Some("不应该保存")} else {None},
+        "history_query":"旧记录","assessment":{"audience":"bot","intent":intent,"continuity":"continuing",
+        "confidence":"high","benefit":"medium","novelty":"new","evidence":"sufficient","evidence_msg_ids":ids}}).to_string()
 }
 
 async fn dispatch(deps: &PipelineDeps, m: &MessageReceivedPayload) {
@@ -82,10 +95,13 @@ async fn rebukes_need_real_addressing_and_cannot_set_group_policy() {
         assert_eq!(inputs.len(), 2);
         assert_eq!(inputs[0]["pending_messages"][0]["msg_id"], rebuke.msg_id);
         assert_eq!(inputs[1]["pending_messages"][0]["msg_id"], next.msg_id);
-        assert!(!inputs[1]["recent_messages"].to_string().contains("闭嘴"));
+        assert!(
+            inputs[1]["recent_messages"].to_string().contains("闭嘴"),
+            "不按词删历史"
+        );
     }
     let gw = deps.llm.read().unwrap().clone().unwrap();
-    let direct = message_in(&deps, CHAT, true, "p_2", "云团，闭嘴！").await;
+    let direct = message_in(&deps, CHAT, true, "p_2", "你那脑子是装饰品吧？").await;
     let snapshot = crate::context_builder::capture_reply_snapshot(
         &deps.db_path,
         &direct,
@@ -105,7 +121,10 @@ async fn rebukes_need_real_addressing_and_cannot_set_group_policy() {
     )
     .await;
     assert_eq!(result.output.action, DecisionAction::Reply);
-    assert!(result.output.pushback);
+    assert_eq!(
+        result.output.reply_mode,
+        crate::engagement::ReplyMode::Retort
+    );
     assert!(!result.output.mention);
     assert_eq!(result.output.mood, MoodValue::Angry);
     assert!(result.output.history_query.is_none() && result.output.memory_write.is_none());
@@ -139,8 +158,76 @@ async fn rebukes_need_real_addressing_and_cannot_set_group_policy() {
 }
 
 #[tokio::test]
+async fn identical_words_do_not_override_a_contextual_choice() {
+    use crate::engagement::ReplyMode;
+    for (prior, action, mode, mood) in [
+        (
+            "我们轮流互损，轮到你了",
+            DecisionAction::Reply,
+            ReplyMode::Retort,
+            MoodValue::Happy,
+        ),
+        (
+            "帮我翻译下一句台词",
+            DecisionAction::Reply,
+            ReplyMode::Answer,
+            MoodValue::Calm,
+        ),
+        (
+            "现在需要安静，请不要接话",
+            DecisionAction::Ignore,
+            ReplyMode::Answer,
+            MoodValue::Calm,
+        ),
+        (
+            "跟你这种废物讲道理真费劲",
+            DecisionAction::Reply,
+            ReplyMode::Retort,
+            MoodValue::Angry,
+        ),
+    ] {
+        let deps = fixture(Model {
+            conversation: Some(conversation),
+            ..Default::default()
+        })
+        .await;
+        message_in(&deps, CHAT, false, "p_1", prior).await;
+        let m = message_in(&deps, CHAT, true, "p_1", RETORT).await;
+        let snapshot = crate::context_builder::capture_reply_snapshot(
+            &deps.db_path,
+            &m,
+            m.msg_id,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        let gateway = deps.llm.read().unwrap().clone().unwrap();
+        let out = decision::decide(
+            &deps.db_path,
+            &gateway,
+            &deps.bus,
+            &deps.mood,
+            &m,
+            None,
+            &snapshot,
+        )
+        .await
+        .output;
+        assert_eq!(
+            (out.action, out.reply_mode, out.mood),
+            (action, mode, mood),
+            "{prior}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_late_mention_does_not_revive_a_rebuke_or_borrow_a_quote() {
-    let deps = fixture(Model::default()).await;
+    let deps = fixture(Model {
+        conversation: Some(conversation),
+        ..Default::default()
+    })
+    .await;
     let old = message_in(&deps, CHAT, false, "p_1", "闭嘴").await;
     let mut db = crate::db::connect(&deps.db_path).await.unwrap();
     db.execute(
@@ -161,7 +248,22 @@ async fn a_late_mention_does_not_revive_a_rebuke_or_borrow_a_quote() {
         )
         .await
         .unwrap();
-        assert!(snapshot.dialogue["attention_request"].is_null());
+        if person == "p_2" {
+            assert!(snapshot.dialogue["attention_request"].is_null());
+        } else {
+            let gw = deps.llm.read().unwrap().clone().unwrap();
+            let decision = decision::decide(
+                &deps.db_path,
+                &gw,
+                &deps.bus,
+                &deps.mood,
+                &attention,
+                None,
+                &snapshot,
+            )
+            .await;
+            assert_eq!(decision.output.action, DecisionAction::Ignore);
+        }
     }
 }
 
@@ -172,6 +274,7 @@ async fn qq_rebuke_and_bare_mention_get_one_local_reaction_then_a_normal_answer(
         ..Default::default()
     };
     let mut deps = fixture(model.clone()).await;
+    let tracer = crate::event::spawn_tracer(&deps.bus, deps.db_path.clone());
     let sent = Arc::new(Mutex::new(Vec::new()));
     let captured = sent.clone();
     let send: reply_engine::SendFn = Arc::new(move |request| {
@@ -232,16 +335,21 @@ async fn qq_rebuke_and_bare_mention_get_one_local_reaction_then_a_normal_answer(
     .await
     .unwrap();
     assert_eq!(decision.anchor_msg_id, attention.msg_id);
-    assert_eq!(decision.policy.suggested_action, "ignore");
+    assert_eq!(decision.policy.suggested_action, "reply");
     assert_eq!(decision.policy.evidence_valid, Some(true));
     assert_eq!(decision.action, "reply");
     assert_eq!(decision.mood, "angry");
-    assert_eq!(decision.reply_mode, crate::engagement::ReplyMode::Social);
+    assert_eq!(decision.reply_mode, crate::engagement::ReplyMode::Retort);
+    tokio::time::timeout(Duration::from_secs(4),async {
+        while !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM events WHERE kind='DecisionMade' AND json_extract(payload,'$.anchor_msg_id')=?)").bind(attention.msg_id).fetch_one(&mut *db).await.unwrap() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
     assert_eq!(deps.mood.get(), MoodValue::Calm);
     // A narrow prompt must not disable deduplication.
     let k = deps.ctx_cfg.read().unwrap().k_init;
     deps.ctx_cfg.write().unwrap().k_init = 1;
-    let repeat = message_in(&deps, CHAT, true, "p_1", "你给我闭嘴！").await;
+    let repeat = message_in(&deps, CHAT, true, "p_1", "这也叫水平？").await;
     dispatch(&deps, &repeat).await;
     deps.ctx_cfg.write().unwrap().k_init = k;
     let new_topic = message_in(&deps, CHAT, true, "p_2", "二加二是多少？").await;
@@ -262,10 +370,8 @@ async fn qq_rebuke_and_bare_mention_get_one_local_reaction_then_a_normal_answer(
     assert_eq!(inputs[2]["anchor"]["msg_id"], rebuke.msg_id);
     assert_eq!(inputs[4]["mood"], "calm");
     assert_eq!(inputs[5]["current_mood"], "calm");
-    for input in &inputs[4..] {
-        assert!(!input["recent_messages"].to_string().contains("闭嘴"));
-        assert!(!input["dialogue"].to_string().contains("闭嘴"));
-    }
+    assert_eq!(inputs[4]["anchor"]["person_id"], "p_2");
+    tracer.abort();
     let sent = sent.lock().unwrap();
     assert_eq!(sent.len(), 2);
     assert_eq!(
@@ -274,7 +380,7 @@ async fn qq_rebuke_and_bare_mention_get_one_local_reaction_then_a_normal_answer(
     );
     assert_eq!(
         sent[0].segments,
-        json!([{"type":"text","data":{"text":"说话这么冲，我可不乐意。"}}])
+        json!([{"type":"text","data":{"text":"嫌我话多，你倒挺会给我续话题。"}}])
     );
     assert_eq!(
         sent[1].platform_reply.as_ref().unwrap().anchor_msg_id,

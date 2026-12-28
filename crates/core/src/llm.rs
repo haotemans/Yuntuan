@@ -285,6 +285,7 @@ impl std::error::Error for DecisionBlocked {}
 
 pub struct LlmGateway {
     roles: HashMap<Role, ResolvedRole>,
+    pub(crate) attachments: Arc<crate::vision::attachments::Attachments>,
     /// 原始 provider 配置（base_url + api_key），用于 WebUI 的「获取可用模型」功能
     providers: HashMap<String, ProviderRuntime>,
     http: reqwest::Client,
@@ -430,6 +431,7 @@ impl LlmGateway {
         Ok(Self {
             roles,
             providers,
+            attachments: Arc::new(crate::vision::attachments::Attachments::new()?),
             http,
             gate: CostGate::new(30),
             concurrency: Arc::new(Semaphore::new(DEFAULT_LLM_CONCURRENCY)),
@@ -635,6 +637,11 @@ impl LlmGateway {
 
     /// Original bounded bytes are needed for exact registered-asset matching.
     pub async fn image_bytes(&self, url: &str) -> Result<Vec<u8>> {
+        let _permit = self.concurrency.acquire().await?;
+        Self::download_image(&self.http, url).await
+    }
+
+    pub(crate) async fn download_image(http: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
         let parsed = reqwest::Url::parse(url)?;
         anyhow::ensure!(
             matches!(parsed.scheme(), "http" | "https")
@@ -646,10 +653,7 @@ impl LlmGateway {
         );
         // Some compatible providers silently treat remote URLs as text. Fetch
         // the actual pixels here so an inaccessible/expired link fails locally.
-        let _permit = self.concurrency.acquire().await?;
-        let mut response = self
-            .http
-            .get(url)
+        let mut response = http.get(url)
             .timeout(Duration::from_secs(8))
             .send()
             .await?;
