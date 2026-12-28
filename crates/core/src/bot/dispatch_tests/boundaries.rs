@@ -1,0 +1,267 @@
+//! Anonymized QQ Official two-message reproduction. Both models and transport are local doubles.
+use super::*;
+use crate::state::MoodValue;
+
+const CHAT: &str = "qq-official_group_123_room";
+const RETORT: &str = "能不能请你闭嘴？";
+
+fn conversation(input: &Value, system: &str) -> String {
+    let anchor = &input["anchor"];
+    if input["current_mood"].is_string() {
+        if input["current_mood"] == "angry" {
+            assert!(system.contains("当面呵斥"));
+            return "::at\n说话这么冲，我可不乐意。‖还想再吵？\n::meme 生气".into();
+        }
+        return "四。".into();
+    }
+    if input["trigger"] == "periodic" {
+        return json!({"action":"ignore","reason":"普通群聊"}).to_string();
+    }
+    let id = &anchor["msg_id"];
+    if anchor["text"] == "二加二是多少？" {
+        return json!({"action":"reply","mention":false,"reply_len":"short","mood":"calm","reason":"回答新问题",
+            "assessment":{"audience":"bot","intent":"question","continuity":"new_topic","confidence":"high",
+                "benefit":"high","novelty":"new","evidence":"not_needed","evidence_msg_ids":[id]}}).to_string();
+    }
+    let mut ids = vec![id.clone()];
+    if let Some(source) = input["dialogue"]["attention_request"]["source"]["msg_id"].as_i64() {
+        ids.push(json!(source));
+    }
+    // The actual failure combined stop + closing + repeated, even on the first rebuke.
+    json!({"action":"ignore","silence_reason":"stop","mood":"calm","mention":true,"reply_len":"long",
+        "reason":"要求停止","memory_write":"以后都不说话","history_query":"旧记录",
+        "assessment":{"audience":"bot","intent":"stop","continuity":"closing","confidence":"high",
+            "benefit":"low","novelty":"repeated","evidence":"sufficient","evidence_msg_ids":ids}}).to_string()
+}
+
+async fn dispatch(deps: &PipelineDeps, m: &MessageReceivedPayload) {
+    assert!(crate::window::claim(&deps.db_path, m.msg_id).await.unwrap());
+    handle_claimed(deps, m, m.msg_id).await;
+}
+
+#[tokio::test]
+async fn rebukes_need_real_addressing_and_cannot_set_group_policy() {
+    let model = Model {
+        conversation: Some(conversation),
+        ..Default::default()
+    };
+    let deps = fixture(model.clone()).await;
+    let rebuke = message_in(&deps, CHAT, false, "p_1", RETORT).await;
+    assert!(!is_immediate(&deps, &rebuke).await);
+    let mut db = crate::db::connect(&deps.db_path).await.unwrap();
+    crate::window::complete(&deps.db_path, &[rebuke.msg_id])
+        .await
+        .unwrap();
+    let next = message_in(&deps, CHAT, false, "p_2", "新的公开话题").await;
+    handle_periodic(
+        &deps,
+        crate::window::pending(&deps.db_path)
+            .await
+            .unwrap()
+            .remove(0),
+    )
+    .await;
+    {
+        let inputs = model.inputs.lock().unwrap();
+        assert_eq!(inputs.len(), 1);
+        assert_eq!(inputs[0]["pending_messages"][0]["msg_id"], next.msg_id);
+        assert!(!inputs[0]["recent_messages"].to_string().contains("闭嘴"));
+    }
+    let gw = deps.llm.read().unwrap().clone().unwrap();
+    let direct = message_in(&deps, CHAT, true, "p_2", "云团，闭嘴！").await;
+    let snapshot = crate::context_builder::capture_reply_snapshot(
+        &deps.db_path,
+        &direct,
+        direct.msg_id,
+        &Default::default(),
+    )
+    .await
+    .unwrap();
+    let result = decision::decide(
+        &deps.db_path,
+        &gw,
+        &deps.bus,
+        &deps.mood,
+        &direct,
+        None,
+        &snapshot,
+    )
+    .await;
+    assert_eq!(result.output.action, DecisionAction::Reply);
+    assert!(result.output.pushback);
+    assert!(!result.output.mention);
+    assert_eq!(result.output.mood, MoodValue::Angry);
+    assert!(result.output.history_query.is_none() && result.output.memory_write.is_none());
+    assert_eq!(deps.mood.get(), MoodValue::Calm);
+    db.execute(
+        "UPDATE messages SET mentions='[\"self\",\"p_1\"]' WHERE msg_id=?1",
+        params![direct.msg_id],
+    )
+    .await
+    .unwrap();
+    let multiple = crate::context_builder::capture_reply_snapshot(
+        &deps.db_path,
+        &direct,
+        direct.msg_id,
+        &Default::default(),
+    )
+    .await
+    .unwrap();
+    let result = decision::decide(
+        &deps.db_path,
+        &gw,
+        &deps.bus,
+        &deps.mood,
+        &direct,
+        None,
+        &multiple,
+    )
+    .await;
+    assert_eq!(result.output.action, DecisionAction::Ignore);
+    assert!(result.output.memory_write.is_none());
+}
+
+#[tokio::test]
+async fn a_late_mention_does_not_revive_a_rebuke_or_borrow_a_quote() {
+    let deps = fixture(Model::default()).await;
+    let old = message_in(&deps, CHAT, false, "p_1", "闭嘴").await;
+    let mut db = crate::db::connect(&deps.db_path).await.unwrap();
+    db.execute(
+        "UPDATE messages SET ts=ts-90 WHERE msg_id=?1",
+        params![old.msg_id],
+    )
+    .await
+    .unwrap();
+    let quote = message_in(&deps, CHAT, false, "p_2", RETORT).await;
+    db.execute("INSERT INTO platform_quote_keys(msg_id,message_key,quote_preview) VALUES(?1,'quote','引用内容')",params![quote.msg_id]).await.unwrap();
+    for person in ["p_1", "p_2"] {
+        let attention = message_in(&deps, CHAT, true, person, " ").await;
+        let snapshot = crate::context_builder::capture_reply_snapshot(
+            &deps.db_path,
+            &attention,
+            attention.msg_id,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert!(snapshot.dialogue["attention_request"].is_null());
+    }
+}
+
+#[tokio::test]
+async fn qq_rebuke_and_bare_mention_get_one_local_reaction_then_a_normal_answer() {
+    let model = Model {
+        conversation: Some(conversation),
+        ..Default::default()
+    };
+    let mut deps = fixture(model.clone()).await;
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let captured = sent.clone();
+    let send: reply_engine::SendFn = Arc::new(move |request| {
+        captured.lock().unwrap().push(request);
+        Box::pin(async { Ok(json!({"platform_message_id":"receipt"})) })
+    });
+    let engine = reply_engine::ReplyEngine::new(
+        deps.db_path.clone(),
+        deps.bus.clone(),
+        send,
+        deps.self_ids.clone(),
+        Arc::new(RwLock::new(reply_engine::ReplyCfg {
+            total_budget_ms: 0,
+            ..Default::default()
+        })),
+        deps.mood.clone(),
+    )
+    .spawn();
+    deps.reply = Some(engine.clone());
+    let mut events = deps.bus.subscribe();
+    let mut db = crate::db::connect(&deps.db_path).await.unwrap();
+    let original = message_in(&deps, CHAT, true, "p_1", "上一轮问题").await;
+    crate::window::complete(&deps.db_path, &[original.msg_id])
+        .await
+        .unwrap();
+    db.execute_batch("INSERT INTO persons(person_id,first_seen,last_seen) VALUES('self',1,1)")
+        .await
+        .unwrap();
+    db.execute("INSERT INTO messages(chat_id,chat_type,sender_pid,text,ts,reply_anchor_id) VALUES(?1,'group','self','上一轮回答',unixepoch()-17,?2)",
+        params![CHAT, original.msg_id]).await.unwrap();
+    let mut rebuke = message_in(&deps, CHAT, false, "p_1", RETORT).await;
+    rebuke.ts -= 2;
+    db.execute(
+        "UPDATE messages SET ts=?1 WHERE msg_id=?2",
+        params![rebuke.ts, rebuke.msg_id],
+    )
+    .await
+    .unwrap();
+    assert!(is_immediate(&deps, &rebuke).await);
+    let attention = message_in(&deps, CHAT, true, "p_1", " ").await;
+    // The original is still being decided when the same author adds the @.
+    assert!(crate::window::claim(&deps.db_path, rebuke.msg_id)
+        .await
+        .unwrap());
+    dispatch(&deps, &attention).await;
+    // Let the original finish late. Its social reply must yield to the newer @.
+    handle_claimed(&deps, &rebuke, rebuke.msg_id).await;
+    let decision = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut decision = None;
+        loop {
+            match events.recv().await.unwrap() {
+                Event::DecisionMade(d) if d.anchor_msg_id == attention.msg_id => decision = Some(d),
+                Event::BubbleSent(b) if b.ok => break decision.unwrap(),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(decision.anchor_msg_id, attention.msg_id);
+    assert_eq!(decision.policy.suggested_action, "ignore");
+    assert_eq!(decision.policy.evidence_valid, Some(true));
+    assert_eq!(decision.action, "reply");
+    assert_eq!(decision.mood, "angry");
+    assert_eq!(decision.reply_mode, crate::engagement::ReplyMode::Social);
+    assert_eq!(deps.mood.get(), MoodValue::Calm);
+    // A narrow prompt must not disable deduplication.
+    let k = deps.ctx_cfg.read().unwrap().k_init;
+    deps.ctx_cfg.write().unwrap().k_init = 1;
+    let repeat = message_in(&deps, CHAT, true, "p_1", "你给我闭嘴！").await;
+    dispatch(&deps, &repeat).await;
+    deps.ctx_cfg.write().unwrap().k_init = k;
+    let new_topic = message_in(&deps, CHAT, true, "p_2", "二加二是多少？").await;
+    dispatch(&deps, &new_topic).await;
+    assert!(engine.shutdown(Duration::from_secs(10)).await);
+    let memories: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM long_memories")
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+    assert_eq!(memories, 0);
+    let inputs = model.inputs.lock().unwrap();
+    assert_eq!(inputs.len(), 6, "原话让位，连续挑衅不再调用 Chat");
+    assert_eq!(
+        inputs[0]["dialogue"]["attention_request"]["source"]["text"],
+        RETORT
+    );
+    assert_eq!(inputs[1]["current_mood"], "angry");
+    assert_eq!(inputs[2]["anchor"]["msg_id"], rebuke.msg_id);
+    assert_eq!(inputs[4]["mood"], "calm");
+    assert_eq!(inputs[5]["current_mood"], "calm");
+    for input in &inputs[4..] {
+        assert!(!input["recent_messages"].to_string().contains("闭嘴"));
+        assert!(!input["dialogue"].to_string().contains("闭嘴"));
+    }
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        sent[0].platform_reply.as_ref().unwrap().anchor_msg_id,
+        attention.msg_id
+    );
+    assert_eq!(
+        sent[0].segments,
+        json!([{"type":"text","data":{"text":"说话这么冲，我可不乐意。"}}])
+    );
+    assert_eq!(
+        sent[1].platform_reply.as_ref().unwrap().anchor_msg_id,
+        new_topic.msg_id
+    );
+    assert_eq!(sent[1].segments[0]["data"]["text"], "四。");
+}
