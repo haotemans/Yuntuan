@@ -116,7 +116,7 @@ function TaskFiles(props: Theme & { files: TaskFile[], busy: boolean, useFile: (
           <View style={{ borderTopWidth: 1, borderColor: props.colors.border, paddingTop: 10, gap: 6 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                <Text numberOfLines={1} style={{ color: props.colors.text, fontSize: 13, fontWeight: '600' }}>{file().name}</Text>
+                <Text style={{ color: props.colors.text, fontSize: 13, fontWeight: '600', numberOfLines: 1 }}>{file().name}</Text>
                 <Label colors={props.colors} muted text={'v' + file().revision + ' · ' + (file().id
                   ? file().type + ' · ' + file().size : '原附件尚未保存为副本')} />
               </View>
