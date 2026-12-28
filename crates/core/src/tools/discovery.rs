@@ -16,6 +16,10 @@ pub async fn overview(path: &Path, registry: Option<&Registry>, ctx: &ToolCtx) -
     let mut tools = vec![];
     let mut bytes = 0;
     for definition in definitions.into_iter().take(48) {
+        // Routing needs the action names. Keep the full schemas in the Agent's
+        // executor catalog so a set of file tools doesn't displace other tools.
+        let workspace = matches!(definition.name.as_str(), "file.read" | "file.list" | "file.write"
+            | "file.import" | "file.export" | "artifact.register" | "archive.search" | "browser.operate");
         let required = definition.input_schema["required"]
             .as_array()
             .cloned()
@@ -23,10 +27,15 @@ pub async fn overview(path: &Path, registry: Option<&Registry>, ctx: &ToolCtx) -
         let arguments = definition.input_schema["properties"].as_object().map(|properties| {
             properties.iter().take(12).map(|(name,schema)|json!({"name":name,"type":schema["type"],"required":required.iter().any(|r|r.as_str()==Some(name.as_str())),"description":schema["description"].as_str().unwrap_or("").chars().take(80).collect::<String>()})).collect::<Vec<_>>()
         }).unwrap_or_default();
-        let item = json!({"name":definition.name,"owner":definition.owner,"category":definition.category,"description":definition.description.chars().take(200).collect::<String>(),"required":required.into_iter().take(12).collect::<Vec<_>>(),"arguments":arguments,"effect":definition.policy.effect});
+        let item = if workspace {
+            json!({"name":definition.name,"description":definition.description.chars().take(48).collect::<String>(),
+                "effect":definition.policy.effect,"owner":definition.owner,"category":definition.category})
+        } else {
+            json!({"name":definition.name,"owner":definition.owner,"category":definition.category,"description":definition.description.chars().take(200).collect::<String>(),"required":required.into_iter().take(12).collect::<Vec<_>>(),"arguments":arguments,"effect":definition.policy.effect})
+        };
         let size = item.to_string().chars().count();
         if bytes + size > 3600 {
-            break;
+            continue;
         }
         bytes += size;
         tools.push(item);

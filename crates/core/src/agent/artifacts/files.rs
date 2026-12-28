@@ -13,8 +13,8 @@ pub fn valid_id(id: &str) -> bool {
 }
 
 pub fn valid_name(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with('.') && !name.ends_with('.') && name.len() <= 200
-        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    !name.is_empty() && name.trim() == name && !name.starts_with('.') && !name.ends_with('.') && name.len() <= 200
+        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ' | '(' | ')'))
 }
 
 fn media_type(bytes: &[u8]) -> &'static str {
@@ -26,6 +26,8 @@ fn media_type(bytes: &[u8]) -> &'static str {
         _ if bytes.get(4..8) == Some(b"ftyp") && matches!(
             bytes.get(8..12), Some(b"isom" | b"mp41" | b"mp42" | b"avc1" | b"iso2")
         ) => "video/mp4",
+        _ if bytes.starts_with(b"%PDF-") => "application/pdf",
+        _ if bytes.starts_with(b"PK\x03\x04") => "application/zip",
         _ => "application/octet-stream",
     }
 }
@@ -47,7 +49,7 @@ fn checked_read(file: File) -> Result<Vec<u8>> {
 pub struct CopyFile {
     pub id: String,
     pub key: String,
-    pub plugin: String,
+    pub creator: String,
     pub name: String,
     pub mime: &'static str,
     pub size: i64,
@@ -85,18 +87,26 @@ pub fn stage(root: &Path, task: &str, source: &Path) -> Result<CopyFile> {
     let data = directory::Dir::root(&root)?;
     let in_dir = data.child("plugins", false)?.child(plugin, false)?.child("artifacts", false)?;
     let bytes = checked_read(in_dir.read(name)?)?;
+    stage_bytes(&root, task, name, &format!("plugin:{plugin}"), &bytes)
+}
+
+pub(super) fn stage_bytes(root: &Path, task: &str, name: &str, creator: &str, bytes: &[u8]) -> Result<CopyFile> {
+    ensure!(valid_id(task) && valid_name(name), "无效任务或文件名");
+    ensure!((1..=MAX_BYTES).contains(&(bytes.len() as u64)), "文件为空或超过上限");
+    let data = directory::Dir::root(&root.canonicalize()?)?;
     let parent = data.child("artifacts", true)?.child("tasks", true)?.child(task, true)?;
     let id = format!("{:032x}", rand::random::<u128>());
     let dir = parent.fresh(&id)?;
     let copy = CopyFile {
-        key: key(task, &id), id, plugin: plugin.into(), name: name.into(),
-        size: bytes.len() as i64, mime: media_type(&bytes),
-        digest: format!("{:x}", Sha256::digest(&bytes)),
+        key: key(task, &id), id, creator: creator.into(), name: name.into(),
+        size: bytes.len() as i64, mime: if creator=="workspace" && !bytes.contains(&0)
+            && std::str::from_utf8(bytes).is_ok() { "text/plain" } else { media_type(bytes) },
+        digest: format!("{:x}", Sha256::digest(bytes)),
         parent, dir, published: false,
     };
     {
         let mut temp = copy.dir.create("staged")?;
-        temp.write_all(&bytes)?;
+        temp.write_all(bytes)?;
         temp.sync_all()?;
     }
     copy.dir.publish()?;
@@ -113,11 +123,35 @@ pub fn download(root: &Path, task: &str, id: &str, stored: &str, size: i64, dige
     Ok(bytes)
 }
 
+// An existing snapshot may be verified but never replaced, even after a restart.
+pub(crate) fn archive(root: &Path, task: &str, version: i64, bytes: &[u8], create: bool) -> Result<()> {
+    ensure!(valid_id(task) && version > 0 && !bytes.is_empty(), "无效归档");
+    let name = if version == 1 { format!("{task}.json") } else { format!("{task}.v{version}.json") };
+    let dir = directory::Dir::root(&root.canonicalize()?)?
+        .child("archive", create)?.child("tasks", create)?;
+    if create && dir.read(&name).is_err() {
+        let tmp = format!(".{:032x}.tmp", rand::random::<u128>());
+        let mut f = dir.create(&tmp)?;
+        let write = (|| -> Result<()> {
+            f.write_all(bytes)?;
+            f.sync_all()?;
+            drop(f);
+            dir.link(&tmp, &name)?;
+            Ok(())
+        })();
+        dir.remove(&tmp, false);
+        if write.is_err() && dir.read(&name).is_err() { return write; }
+    }
+    let file = dir.read(&name)?;
+    ensure!(file.metadata()?.len() == bytes.len() as u64 && checked_read(file)? == bytes, "归档校验失败");
+    Ok(())
+}
+
 // Pin every directory while traversing it. A concurrent rename or symlink
 // substitution cannot redirect an open descriptor to a different subtree.
 #[cfg(unix)]
 mod directory {
-    use rustix::fs::{mkdirat, open, openat, renameat, unlinkat, AtFlags, Mode, OFlags};
+    use rustix::fs::{linkat, mkdirat, open, openat, renameat, unlinkat, AtFlags, Mode, OFlags};
     use rustix::io::{Errno, Result};
     use std::{fs::File, path::Path};
 
@@ -154,6 +188,9 @@ mod directory {
         }
         pub fn publish(&self) -> Result<()> {
             renameat(&self.0, "staged", &self.0, "content")
+        }
+        pub fn link(&self, from: &str, to: &str) -> Result<()> {
+            linkat(&self.0, from, &self.0, to, AtFlags::empty())
         }
         pub fn remove(&self, name: &str, dir: bool) {
             let _ = unlinkat(&self.0, name, if dir { AtFlags::REMOVEDIR } else { AtFlags::empty() });
@@ -210,6 +247,9 @@ mod directory {
         }
         pub fn publish(&self) -> Result<()> {
             fs::rename(self.0.join("staged"), self.0.join("content"))
+        }
+        pub fn link(&self, from: &str, to: &str) -> Result<()> {
+            fs::hard_link(self.0.join(from), self.0.join(to))
         }
         pub fn remove(&self, name: &str, dir: bool) {
             let path = self.0.join(name);

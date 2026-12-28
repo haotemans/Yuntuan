@@ -193,7 +193,7 @@ jobs:
           cargo test --locked -p yuantuan-core --test tool_usability
           cargo test --locked -p yuantuan-core --test management --test plugin_host
           cargo test --locked -p yuantuan-core --test tool_protocol
-          cargo test --locked -p yuantuan-core --test task_brief
+          cargo test --locked -p yuantuan-core --test task_brief --test task_workbench
           cargo test --locked -p yuantuan-core --test bot_context
           cargo test --locked -p yuantuan-core --test working_context
           cargo test --locked -p yuantuan-core --lib reply_engine::freshness
@@ -226,6 +226,28 @@ jobs:
         with:
           name: yuantuan-sandbox-linux-x86_64
           path: /tmp/yuantuan-sandbox.tar.gz
+
+      - name: Isolated task browser (real Chromium, offline pages)
+        run: |
+          docker build --label org.opencontainers.image.revision=${{ github.sha }} -t yuantuan-task-browser:v1 deploy/browser
+          cargo test --locked -p yuantuan-core --lib tools::sandbox::browser::tests::isolated_chromium -- --ignored --nocapture
+          if [ "${{ github.event_name }}" = push ]; then
+            docker tag yuantuan-task-browser:v1 yuantuan-task-browser:ci-${{ github.sha }}
+            cd /tmp
+            docker save yuantuan-task-browser:ci-${{ github.sha }} | gzip -1 > yuantuan-browser.tar.gz
+            sha256sum yuantuan-browser.tar.gz > yuantuan-browser.sha256
+          fi
+
+      - name: Upload verified task browser
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuantuan-browser-linux-x86_64
+          path: |
+            /tmp/yuantuan-browser.tar.gz
+            /tmp/yuantuan-browser.sha256
+          compression-level: 0
+          retention-days: 3
 
       - name: Quark private worker native execution (no external account)
         run: |

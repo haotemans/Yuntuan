@@ -112,6 +112,66 @@ async fn task_artifacts_require_session_and_matching_task_and_never_take_paths()
 }
 
 #[tokio::test]
+async fn workspace_and_archive_are_authenticated_versioned_and_independent_of_models() {
+    let rig = start().await;
+    let base = "/api/tasks";
+    let create = format!("{base}/workspaces");
+    let anonymous = rig.http.post(format!("{}{}",rig.base,create)).json(&json!({"title":"denied"}))
+        .send().await.unwrap();
+    assert_eq!(anonymous.status().as_u16(),401);
+    assert_eq!(rig.post(&create,json!({"title":" "})).await.0,409);
+    let (code,created) = rig.post(&create,json!({"title":"归档验收"})).await;
+    assert_eq!(code,200);
+    let id=created["task_id"].as_str().unwrap();
+    let task=format!("{base}/{id}");
+    let (_,list)=rig.get("/api/tasks?kind=workspace").await;
+    assert_eq!(list["total"],1);
+    assert_eq!(list["tasks"][0]["task_id"],id);
+    assert_eq!(list["tasks"][0]["used_calls"],0);
+    let (_,detail)=rig.get(&format!("{task}/runtime")).await;
+    assert_eq!(detail["runtime"]["phase"],"manual");
+    assert_eq!(detail["workspace"]["files"],false);
+    assert_eq!(detail["workspace"]["browser"],false);
+    assert_eq!(detail["archives"],json!([]));
+    assert_eq!(detail["deliveries"],json!([]));
+    let op=json!({"revision":1,"action":"file.list","arguments":{}});
+    assert_eq!(rig.post(&format!("{task}/files"),op).await.0,503);
+    let claim=json!({"revision":1,"command":{"op":"claim"}});
+    assert_eq!(rig.post(&format!("{task}/browser"),claim).await.0,503);
+    let invalid=rig.http.post(format!("{}{task}/files",rig.base)).bearer_auth(&rig.token)
+        .json(&json!({"revision":1,"action":"file.list","arguments":{"volume":"other"}}))
+        .send().await.unwrap();
+    assert_eq!(invalid.status().as_u16(),422);
+    let finish=format!("{task}/finish");
+    assert_eq!(rig.post(&finish,json!({"revision":2})).await.0,409);
+    assert_eq!(rig.post(&finish,json!({"revision":1,"summary":"简短记录"})).await.0,200);
+    assert_eq!(rig.post(&finish,json!({"revision":1})).await.0,409);
+    let search=format!("{base}/archives?actor=admin%3Aworkspace&state=finished&task_id={id}");
+    let (code,items)=rig.get(&search).await;
+    assert_eq!(code,200);
+    assert_eq!(items["total"],1);
+    assert_eq!(items["archives"][0]["summary"],"简短记录");
+    assert_eq!(rig.get("/api/tasks/archives?state=running").await.0,409);
+    let archive=format!("{task}/archives/1");
+    for route in [&search,&archive] {
+        assert_eq!(rig.http.get(format!("{}{route}",rig.base)).send().await.unwrap().status().as_u16(),401);
+    }
+    let response=rig.http.get(format!("{}{archive}",rig.base)).bearer_auth(&rig.token).send().await.unwrap();
+    assert_eq!(response.status().as_u16(),200);
+    assert_eq!(response.headers()["cache-control"],"private, no-store");
+    assert!(response.headers()["content-disposition"].to_str().unwrap().starts_with("attachment;"));
+    let doc:Value=response.json().await.unwrap();
+    assert_eq!(doc["task_id"],id);
+    assert_eq!(doc["revision"],1);
+    assert_eq!(doc["summary_source"],"administrator");
+    assert_eq!(doc["scope"]["channel"],"admin");
+    assert_eq!(doc["calls"],json!([]));
+    assert_eq!(rig.get(&format!("{task}/archives/2")).await.0,404);
+    let (_,detail)=rig.get(&format!("{task}/runtime")).await;
+    assert_eq!(detail["archives"][0]["file_state"],"ready");
+}
+
+#[tokio::test]
 async fn task_runtime_exposes_versioned_requirements_and_preserves_legacy_tasks() {
     let rig = start().await;
     let mut c = db::connect(&rig.db_path).await.unwrap();

@@ -2,6 +2,7 @@
 export const taskKinds = [
   { value: 'all', title: '全部执行' },
   { value: 'agent', title: 'Agent 任务' },
+  { value: 'workspace', title: '手动工作区' },
   { value: 'skill', title: '技能直派' },
 ]
 

@@ -125,6 +125,12 @@ pub trait Tool: Send + Sync {
     /// - `ctx` 是调用上下文（chat/sender 等）
     /// - `args` 是已 parse 的参数（命令直派管道已把 `-m/-r/--seed` 等转成结构化 Value）
     async fn call(&self, ctx: &ToolCtx, args: Value) -> Result<ToolOutput>;
+
+    /// Only the task executor supplies the revision it admitted. It must never
+    /// be inferred from model arguments or from a later revision after a pause.
+    async fn call_for_task(&self, ctx: &ToolCtx, _revision: i64, args: Value) -> Result<ToolOutput> {
+        self.call(ctx, args).await
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

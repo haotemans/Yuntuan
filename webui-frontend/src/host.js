@@ -6,6 +6,7 @@ import { ensureWs, disconnectWs, wsConnected } from './ws'
 import router, { currentRoute } from './router'
 import { useUiStore } from './store/ui'
 import { registerData, dataCall } from './native/data-api'
+import { clearTaskBrowser } from './native/task-host'
 import { registerChat, chatCall } from './native/chat-host'
 import { registerDashboard, dashboardCall } from './native/dashboard-host'
 import { registerNavigation } from './native/navigation-host'
@@ -25,6 +26,7 @@ function snapshot() {
 }
 
 function sessionChanged() {
+  clearTaskBrowser()
   recent = undefined
   overview?.controller.abort()
   overview = undefined

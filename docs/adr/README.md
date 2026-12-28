@@ -25,7 +25,7 @@ ADR 保存重要取舍与原因。`accepted` 表示接受该决定，不表示�
 | [0017](0017-owned-meme-participation.md) | 专属图包、文字配图及已发送语境 | 补充ADR-0015/0016，不扩大生图与任务授权 |
 | [0018](0018-lightweight-agent-runtime.md) | Docker部署的轻量通用Agent、工作记忆与任务交接 | accepted；目标设计待实现，细化ADR-0012 |
 | [0019](0019-official-skills-and-service-connectors.md) | 官方 Skill 与服务连接统一扩展设计 | 已确认架构；真实授权和长时调度待完成 |
-| [0020](0020-task-artifacts-browser-archive.md) | 任务成果、浏览器会话与任务归档 | 已实现任务附件副本和认证下载，其余为提案 |
+| [0020](0020-task-artifacts-browser-archive.md) | 任务成果、浏览器会话与任务归档 | 已实现附件、沙箱文件、隔离浏览器及归档，通用渠道文件投递待实现 |
 
 编号保持稳定，修订和取代关系遵循[治理协议](../governance.md)。
 

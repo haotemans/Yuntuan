@@ -1,6 +1,9 @@
 //! Linux Docker 开发沙箱。模型仅控制容器内命令，Docker 参数和工作卷由运行时决定。
 //! 部署、保留策略与隔离边界见 docs/reference/agent-sandbox.md。
 
+pub mod browser;
+pub mod files;
+
 use super::{Tool, ToolCtx, ToolOutput};
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;

@@ -1,10 +1,11 @@
 //! Bounded sources. Every HTTPS redirect is resolved and pinned to public addresses.
+use crate::tools::network::public;
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{redirect::Policy, Url};
 use serde::Deserialize;
 use std::{
-    net::{IpAddr, SocketAddr},
+    net::SocketAddr,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -30,33 +31,6 @@ pub fn filename(name: &str) -> Result<()> {
         "文件名无效"
     );
     Ok(())
-}
-fn public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v) => {
-            !v.is_private()
-                && !v.is_loopback()
-                && !v.is_link_local()
-                && !v.is_multicast()
-                && !v.is_unspecified()
-                && !v.is_broadcast()
-                && !v.is_documentation()
-                && v.octets()[0] != 0
-                && v.octets()[0] < 224
-                && !(v.octets()[0] == 100 && (64..=127).contains(&v.octets()[1]))
-                && !(v.octets()[0] == 198 && [18, 19].contains(&v.octets()[1]))
-        }
-        IpAddr::V6(v) => v
-            .to_ipv4_mapped()
-            .map(|v| public(IpAddr::V4(v)))
-            .unwrap_or_else(|| {
-                !v.is_loopback()
-                    && !v.is_unspecified()
-                    && !v.is_multicast()
-                    && (v.segments()[0] & 0xe000 == 0x2000)
-                    && v.segments()[0] != 0x2001
-            }),
-    }
 }
 fn normalize(value: &str) -> Result<Url> {
     ensure!(value.len() <= 4096, "下载地址过长");

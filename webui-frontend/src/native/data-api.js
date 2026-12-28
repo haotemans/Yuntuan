@@ -1,4 +1,5 @@
 import { galleryCall, galleryImage } from './meme-host'
+import { receipt, taskCall, taskPreview } from './task-host'
 import { effect } from '@preact/signals-core'
 import { api, isLoggedIn } from '../api'
 import { subscribeWs, wsConnected } from '../ws'
@@ -11,22 +12,22 @@ function taskPath(id) {
   return '/tasks/' + encodeURIComponent(id)
 }
 
-async function tasks({ page, kind, state, initial }) {
+async function tasks({ page, kind, state, initial, focus }) {
   if (!Number.isSafeInteger(page) || page < 1 || !taskKinds.some(item => item.value === kind)
       || (state && !taskStates.some(item => item.value === state))) throw Error()
   const params = { page, kind, limit: 24, state: state || undefined }
   const { data } = await api.get('/tasks', { params })
   const rows = [...(data.tasks || [])]
   const total = data.total ?? rows.length
-  const requested = initial ? new URLSearchParams(location.search).get('task') : null
+  const requested = focus || (initial ? new URLSearchParams(location.search).get('task') : null)
   if (requested && !rows.some(item => item.task_id === requested)) {
     const exact = await api.get('/tasks', { params: { kind: 'all', task_id: requested } })
     rows.unshift(...(exact.data.tasks || []))
   }
   return {
-    requested, total, page: data.page || 1,
+    requested, total, page: data.page || 1, workspace: data.workspace,
     rows: rows.map(({ task_id, goal, state, used_calls, budget_max_calls, execution_kind, created_at }) => ({
-      id: task_id, goal, state, skill: execution_kind === 'skill', date: fmtTs(created_at),
+      id: task_id, goal, state, skill: execution_kind === 'skill', manual: execution_kind === 'workspace', date: fmtTs(created_at),
       calls: (used_calls ?? '—') + '/' + (budget_max_calls ?? '—'),
     })),
   }
@@ -38,6 +39,10 @@ const toolStates = {
 
 function message(event) {
   const value = event.payload
+  const activity = { workspace_created: '创建手动工作区', workspace_finished: '结束工作区并归档',
+    browser_waiting: '等待管理员接管浏览器', browser_resolved: '浏览器接管结束', artifact_saved: '已保存任务成果' }
+  if (activity[event.kind]) return { title: activity[event.kind],
+    body: event.kind === 'artifact_saved' ? value?.artifact_id || '' : '' }
   if (event.kind === 'skill_started') {
     return { title: '开始技能执行', body: (value?.skill || '') + (value?.anchor_id ? ' · 来源消息 #' + value.anchor_id : '') }
   }
@@ -53,9 +58,13 @@ async function detail(id) {
   const { runtime, brief } = data
   return {
     phase: runtime?.phase || '', child: !!runtime?.parent_id, delivery: runtime?.delivery_state || '',
+    revision: runtime?.revision || brief?.revision || 0, workspace: data.workspace || {},
+    archives: (data.archives || []).map(a => ({ ...a, date: fmtTs(a.created_at) })),
+    deliveries: (data.deliveries || []).map(receipt),
     stop: runtime?.stop_reason || '', result: runtime?.final_text || '',
     files: (data.artifacts || []).map(file => ({
       id: file.artifact_id || '', name: file.original_name, index: file.source_index,
+      source: ({ workspace: '沙箱', 'browser:screenshot': '网页截图', 'browser:download': '网页下载' })[file.created_by] || '附件',
       revision: file.task_revision, parent: file.parent_artifact_id
         ? data.artifacts.find(other => other.artifact_id === file.parent_artifact_id)?.task_revision : null,
       hash: file.sha256 || '', type: file.media_type || '',
@@ -87,7 +96,7 @@ async function downloadArtifact({ id, artifact }) {
   const response = await api.get(taskPath(id) + '/artifacts/' + artifact, { responseType: 'blob', timeout: 60000 })
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers['content-disposition'] || '')?.[1]
   const name = encoded ? decodeURIComponent(encoded) : artifact
-  if (!response.data.size || !/^[\p{L}\p{N}_.-]{1,200}$/u.test(name)) throw Error()
+  if (!response.data.size || !/^[\p{L}\p{N}_. ()-]{1,200}$/u.test(name)) throw Error()
   const url = URL.createObjectURL(response.data)
   const link = document.createElement('a')
   link.href = url
@@ -147,6 +156,7 @@ function codeBlock() {
 export function registerData(instance) {
   player = instance
   player.registerComponent('yuntuan.GalleryImage', galleryImage)
+  player.registerComponent('yuntuan.TaskPreview', taskPreview)
   player.registerComponent('yuntuan.Calendar', calendar)
   player.registerComponent('yuntuan.JsonCode', codeBlock)
 }
@@ -220,6 +230,13 @@ export async function dataCall(name, args) {
       case 'data.cancelMemes': return await galleryCall(name, args)
       case 'data.tasks': return await tasks(args)
       case 'data.task': return await detail(args.id)
+      case 'data.createWorkspace':
+      case 'data.finishWorkspace':
+      case 'data.workspaceFile':
+      case 'data.uploadWorkspaceFile':
+      case 'data.taskBrowser':
+      case 'data.archives':
+      case 'data.archive': return await taskCall(name, args, taskPath)
       case 'data.saveArtifact':
         if (!Number.isSafeInteger(args.revision) || !Number.isSafeInteger(args.index)) throw Error()
         await api.post(taskPath(args.id) + '/artifacts', { revision: args.revision, source_index: args.index })

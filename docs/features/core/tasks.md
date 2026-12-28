@@ -23,7 +23,7 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 
 ## 统一执行回放
 
-管理页默认合并展示 Agent 的 `tasks/task_events` 和技能直派的 `capability_invocations(kind='skill')`，按真实开始时间倒序分页，标明“Agent 任务”或“技能直派”，支持执行类型和状态筛选。技能无需绕道 Agent 才能留痕；已有回执只读投影，不新建、重放或回填 Agent 任务。`GET /api/tasks` 保持默认仅 Agent 的兼容行为，页面显式请求 `kind=all`，也支持 `kind=agent|skill`、`page`、`limit`（1–500），返回 `total/page/page_size/has_more`；`task_id` 精确查询同样遵循筛选。
+管理页默认按开始时间倒序合并 Agent、手动工作区和技能直派。技能来自 `capability_invocations(kind='skill')` 的只读投影，不会重放或回填 Agent 任务。`GET /api/tasks` 默认仅返回 Agent，页面显式请求 `kind=all`，也支持 `kind=agent|skill|workspace`、`page`、`limit`（1–500）。返回 `total/page/page_size/has_more` 及工作区功能状态，`task_id` 精确查询同样遵循筛选。
 
 技能回放 ID 为 `skill_<正整数回执ID>`，对应的 events/runtime 接口沿用管理员鉴权，只展示已有开始和结束回执的时间、技能名、真实状态及有界摘要。结束时间缺失时不补造结束事件；开始超过10分钟却缺少结束回执时显示“结果待核实”，不宣称进程仍在运行。`unknown` 不冒充成功或失败，摘要隐藏敏感内容并限制4000字，不返回凭据或调用参数。技能页不提供 Agent 控制按钮，服务端明确拒绝技能 ID 的暂停、继续或重放控制。Agent 原有任务、轮次、预算和控制流程不变。运行结果与模型派工能力仍须独立验收，不能把技能数量算成 Agent 任务数。
 
@@ -39,7 +39,7 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 
 任务回放按顺序显示事件标题、正文与时间。取消任务使用普通按钮，执行失败仍有单独的错误提示。
 
-任务回放列表、筛选、详情、分页和取消操作由 NSH 管理。浏览器宿主提供日期选择、复制和可选择的结构化文本。
+任务回放列表、筛选、详情、分页和取消操作由 NSH 管理。宿主提供日期选择、文件选择、认证下载和浏览器画面。用户可从「任务回放 → 新建工作区」开始，处理文件或打开网页，保存成果后点「结束并归档」。在「任务归档」中搜索记录，查看快照或返回原任务。
 
 ## 对应实现（本页负责的主源码）
 
@@ -50,11 +50,16 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 - [`crates/webui/src/tasks_api.rs`](../../../crates/webui/src/tasks_api.rs)
 - [`webui-frontend/src/native/Tasks.tsx`](../../../webui-frontend/src/native/Tasks.tsx)
 - [任务接口与浏览器下载](../../../webui-frontend/src/native/data-api.js)
+- [工作区授权](../../../crates/core/src/agent/workbench.rs)、[管理接口](../../../crates/webui/src/workbench_api.rs)、[沙箱文件](../../../crates/core/src/tools/sandbox/files.rs)与[受控卷读写](../../../crates/core/src/tools/sandbox/workspace.py)
+- [浏览器会话](../../../crates/core/src/tools/sandbox/browser.rs)、[进程协议](../../../crates/core/src/tools/sandbox/browser/process.rs)、[请求转发](../../../crates/core/src/tools/sandbox/browser/network.rs)、[公共地址筛选](../../../crates/core/src/tools/network.rs)、[Chromium 工作进程](../../../deploy/browser/worker.cjs)
+- [快照与文件同步](../../../crates/core/src/agent/archive.rs)、[归档检索](../../../crates/core/src/agent/archive/search.rs)
+- 管理端的[文件区](../../../webui-frontend/src/native/TaskWorkspace.tsx)、[浏览器](../../../webui-frontend/src/native/TaskBrowser.tsx)、[归档](../../../webui-frontend/src/native/TaskArchive.tsx)与[面板宿主](../../../webui-frontend/src/native/task-host.js)
 
 ## 验证入口
 
 - [`crates/core/tests/agent_loop.rs`](../../../crates/core/tests/agent_loop.rs)
 - [`crates/core/tests/sandbox_docker.rs`](../../../crates/core/tests/sandbox_docker.rs)
+- [迁移、范围过滤与归档完整性](../../../crates/core/tests/task_workbench.rs)、[浏览器边界及离线 Chromium 回归](../../../crates/core/src/tools/sandbox/browser/tests.rs)
 
 维护规则：修改上列源码的功能行为时，同一 PR 更新本页；新增、删除或迁移模块时同步更新 `catalog.json`。测试入口只代表可追踪的验证位置，不代表本次执行通过。
 
@@ -62,7 +67,7 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 
 默认2个执行槽，父子任务共享。task_runtime 保存原始会话类型、发起人、锚点、版本、检查点、等待原因、累计预算和回复状态。Decision 可提供 TaskPlan；缺省10轮、300000保守token额度、900秒；运行时硬上限64轮、4000000累计额度、3600秒。额度按请求UTF-8字节加8192输出预留保守扣减，不冒充实际供应商token用量；子任务向根任务原子扣账，恢复不重置。
 
-Agent支持 tool_call/reply/done/delegate/wait_input。每次拆分最多2个子目标、根任务最多8个子任务，不允许递归拆分；等待子任务不占槽，全部结束后唤醒父任务汇总。队列按发起人/会话分组轮转，组间优先早建任务。工具调用先落回执，成功结果和检查点同事务提交；同根任务跨版本/子任务的相同工具参数不重复调用，未知外部结果不自动重放。连续3轮无进展停止，原有解析失败/工具失败及超时限制仍有效。
+Agent支持 tool_call/reply/done/delegate/wait_input。每次拆分最多2个子目标、根任务最多8个子任务，不允许递归拆分。等待子任务不占槽，全部结束后唤醒父任务汇总。队列按发起人/会话分组轮转，组间优先早建任务。工具先落回执，成功结果和检查点同事务提交。文件读取、目录刷新和浏览器的查看、滚动、后退允许多次操作。其他相同参数沿用根任务去重，未知外部结果不自动重放。连续3轮无进展停止，原有解析与工具错误阈值仍有效。
 
 pause/cancel/resume/amend 必须匹配原发起人、会话编号和类型；WebUI管理员入口单独受session认证。任务版本使迟到结果失效，修改/暂停会取消子任务，已经开始的外部动作无法保证撤销。已开始但无完成回执的工具在重启后终止并提示核实，安全检查不交给另一个模型循环。
 
@@ -153,7 +158,21 @@ Bash 仍需独立 Docker 环境及 sandbox 配置。启动预检失败时不注�
 
 副本记录保存时的内容，无法证明原件在更早的投递时刻与之相同。同一任务、同一插件和文件名的后续版本会关联上一份副本。副本占用服务器磁盘，当前无自动清理。文件先写临时文件再改名，随后提交 [V32 登记表](storage.md)，进程崩溃时可能留下未登记文件。备份沿用数据库与文件分开保存的边界。
 
-[存储测试](../../../crates/core/tests/sqlx_storage.rs)覆盖升级、并发、重启、越界与完整性，[接口测试](../../../crates/webui/tests/pages_api.rs)检查鉴权和归属，[桌面和手机回归](../../../webui-frontend/tests/tasks-flow.spec.js)使用模拟接口。[ADR-0020](../../adr/0020-task-artifacts-browser-archive.md) 中的沙箱文件桥接、浏览器会话、终态归档和通用 QQ 文件投递仍属后续计划。
+[存储测试](../../../crates/core/tests/sqlx_storage.rs)覆盖升级、并发、重启、越界与完整性，[接口测试](../../../crates/webui/tests/pages_api.rs)检查鉴权和归属，[桌面和手机回归](../../../webui-frontend/tests/tasks-flow.spec.js)使用模拟接口。真实第三方登录、模型调用与 QQ 文件交付分别验收。通用 QQ 文件投递仍在 [ADR-0020](../../adr/0020-task-artifacts-browser-archive.md) 的后续阶段。
+
+## 沙箱文件和浏览器
+
+- 管理员调用 `POST /api/tasks/workspaces` 传入 1 到 120 字的 `title`，创建不进模型队列、无发送预算的手动工作区。结束时向 `POST /api/tasks/{id}/finish` 提交 `revision` 和可选的 `summary`。工作区结束后禁止写入，原卷仍保留。
+- `POST /api/tasks/{id}/files` 接收 `revision`、`action` 和 `arguments`。工具为 `file.list`、`file.read`、`file.write`、`file.import`、`file.export`、`artifact.register`。最后两项共用导出授权。管理员只能在手动、暂停或等待输入阶段写入。上传走 `POST /api/tasks/{id}/files/upload?revision=…&path=…` 的二进制正文。
+- 相对路径最多 16 层，单目录最多扫描 5000 项，每批 50 项。拒绝隐藏文件、符号链接、硬链接和特殊文件。文本预览和新建上限 16 KiB，上传、导入、导出和浏览器文件上限 8 MiB。路径不存在时可新建目录，已有文件不会覆盖。持久成果每任务版本最多 64 项、总计 30 MiB，插件原附件上限仍为 4 项。导入、网页上传都校验本任务成果 ID 和哈希。只有已保存的副本进入成果目录。
+- `browser.operate` 可打开公开 HTTP(S) 页面、观察、按控件编号跟随链接、后退、重载、滚动、保存截图、下载链接或关闭。登录和验证码页按可见控件与提示识别，不能覆盖所有网站。模型也可主动 `handoff`。非定时根任务在同一工具事务进入 `waiting_input`，管理员在「浏览器接管」选择完成或放弃。此时禁用普通继续操作。销毁页面后按原版本恢复，等待时间从执行时限中扣除，已用调用次数和令牌额度保持不变。没有回执的操作须另行确认。
+- 管理端 `POST /api/tasks/{id}/browser` 使用登录会话、任务版本、命令和轮换票据。支持点击画面、按编号操作、填表和上传。输入或选择文件会把内容交给当前网站，须先核对 HTTPS 域名。显式授权仅允许当前操作向同源发出一次 POST，网页也可能通过 GET 产生副作用。敏感页不保存截图，已登录页面的成果可能包含隐私，请谨慎保存。网络与生命周期限制见[沙箱参考](../../reference/agent-sandbox.md)。
+
+## 任务归档
+
+Agent 根任务、子任务和手动工作区进入终态时，SQLite 同事务保存快照。已有终态任务分批回填。迟到的回执或成果只在事实变化时追加版本。摘要来自已有结果或手动说明，不额外调用模型。交付区显示原 outbox 的尝试时间、状态与可核实的消息 ID，手动保存成果不会触发投递。
+
+`GET /api/tasks/archives` 按最新快照列出任务，支持 `task_id/state/actor/chat_type/chat_id/from_ts/until_ts/page/limit` 以及最多 100 字的 `q`。时间使用结束时刻的 Unix 秒，关键词仅匹配目标、摘要或文件名。管理员可全局查看，工具 `archive.search` 由宿主限定原请求者和会话，每页最多 5 项。任务详情列出最近 64 个版本。`GET /api/tasks/{id}/archives/{version}` 校验 SHA-256 后返回 JSON。文件缺失时可由数据库重建，已有文件校验不符会阻止下载，绝不覆盖或重发原任务。
 
 
 页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。
