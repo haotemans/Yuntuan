@@ -112,6 +112,8 @@ test('early tasks keep unknown fields and clear the verified badge after a faile
   await page.goto('/tasks')
   await page.getByRole('tab', { name: '任务归档' }).click()
   const open = page.getByRole('button', { name: '查看快照' })
+  await expect(page.getByText(/^任务时间 /)).toBeVisible()
+  await expect(page.getByText(/^归档时间 /)).toHaveCount(0)
   await open.click()
   const content = page.getByRole('group', { name: '归档内容' })
   await expect(content).toContainText('未记录会话类型，仅管理员可查看')
@@ -136,7 +138,8 @@ for (const width of [1440, 390]) {
     const hash = 'a2c947b183d0'.repeat(5) + 'f100'
     const snapshot = { task_id: 'w1', goal, actor: 'admin:workspace', state: 'finished',
       version: 1, revision: 1, summary: '核对两份记录', sha256: hash, files: 1,
-      finished_at: 1800000480, created_at: 1800000480, file_state: 'ready' }
+      finished_at: 1800000480, archived_at: 1800000520, created_at: 1800000520, file_state: 'ready' }
+    const displayTime = ts => page.evaluate(t => new Date(t * 1000).toLocaleString('zh-CN', { hour12: false }), ts)
     const artifact = { artifact_id: 'b'.repeat(32), original_name: '核对.txt', sha256: hash,
       media_type: 'text/plain', size_bytes: 14, task_revision: 1, created_by: 'workspace' }
     const entries = [{ name: '周报.txt', directory: false, size_bytes: 36 }]
@@ -267,6 +270,8 @@ for (const width of [1440, 390]) {
     await page.getByLabel('归档说明').fill(snapshot.summary)
     await button('确认归档').click()
     await expect(page.getByRole('group', { name: '归档版本' })).toContainText('归档 #1')
+    const archiveTime = '归档时间 ' + await displayTime(snapshot.archived_at)
+    await expect(page.getByText(archiveTime, { exact: true })).toBeVisible()
     await expect(button('结束并归档')).toHaveCount(0)
     await tab('任务归档').click()
     await page.getByLabel('查询关键词').fill('核对')
@@ -277,6 +282,9 @@ for (const width of [1440, 390]) {
     await expect.poll(() => lastQuery?.q).toBe('核对')
     expect(lastQuery.actor).toBe('admin:workspace')
     expect(+lastQuery.from_ts).toBeGreaterThan(0)
+    await expect(page.getByText('结束时间 ' + await displayTime(snapshot.finished_at), { exact: true })).toBeVisible()
+    await expect(page.getByText(archiveTime, { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await button('查看快照').click()
     await expect(page.getByRole('group', { name: '归档内容' })).toContainText('管理员说明 · 核对两份记录')
     await expect(page.getByRole('group', { name: '归档内容' })).toContainText('管理员手动工作区')

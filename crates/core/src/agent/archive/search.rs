@@ -68,7 +68,8 @@ pub async fn search(
     }
     let rows = sqlx::query(
         "SELECT a.task_id,a.archive_version,a.revision,a.goal,substr(a.summary,1,400) AS summary,
-                a.actor,a.chat_type,a.chat_id,a.state,a.finished_at,a.file_state,a.sha256,
+                a.actor,a.chat_type,a.chat_id,a.state,a.finished_at,a.created_at AS archived_at,
+                a.file_state,a.sha256,
                 json_array_length(a.document,'$.artifacts') AS files, count(*) OVER() AS total
          FROM task_archives a
          WHERE (?1 IS NULL OR a.task_id=?1) AND (?2 IS NULL OR a.actor=?2)
@@ -108,6 +109,7 @@ pub async fn search(
             item["actor"] = json!(r.try_get::<String, _>("actor")?);
             item["chat_id"] = json!(r.try_get::<String, _>("chat_id")?);
             item["chat_type"] = json!(r.try_get::<String, _>("chat_type")?);
+            item["archived_at"] = json!(r.try_get::<i64, _>("archived_at")?);
             item["file_state"] = json!(r.try_get::<String, _>("file_state")?);
             item["sha256"] = json!(r.try_get::<String, _>("sha256")?);
         }

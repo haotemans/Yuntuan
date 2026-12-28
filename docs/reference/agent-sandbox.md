@@ -115,6 +115,8 @@ bash deploy/sandbox/verify.sh
 
 浏览器为独立的 [Linux 镜像](../../deploy/browser/Dockerfile)。部署时从同一 main 提交的 GitHub Actions 下载 `yuantuan-browser-linux-x86_64`，校验制品摘要和内部 `yuantuan-browser.sha256`，在应用使用的专用沙箱 daemon 加载 `yuantuan-browser.tar.gz`。核对镜像 `yuantuan-task-browser:ci-<提交>` 的 revision 标签后再标记为 `yuantuan-task-browser:v1`。重启应用进行协议检查。缺少兼容镜像只关闭浏览器入口，不要求常驻容器或额外端口。
 
+截图由容器内的 Chromium 渲染，使用文泉驿、Liberation 和 DejaVu 字体。镜像构建时以工作进程用户运行 `fc-list`，检查中文、拉丁文、阿拉伯文和希伯来文的代表字形。检查只覆盖指定字符，遇到特殊字体或复杂排版时仍需查看实际截图。
+
 每个实例最多一个会话。按需创建只读、非 root、无宿主挂载的 Chromium 容器，限制 1 CPU、512 MiB、128 进程、3 分钟空闲和 10 分钟总时长。浏览器使用 [Playwright 路由](https://playwright.dev/docs/api/class-route) 和 [独立上下文](https://playwright.dev/docs/api/class-browsercontext)，禁用服务工作线程和 WebSocket。网页请求经标准流交给宿主校验并转发。只允许公网域名的默认 HTTP(S) 端口，限制跳转、固定每次解析得到的地址，拒绝本地、私网及特殊地址。地址范围参考 IANA 的 [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) 和 [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/) 注册表。每次操作最多转发 64 个请求，单响应最多 8 MiB，交给页面的响应体合计最多 24 MiB。
 
 自动操作只转发 GET 和 HEAD，不携带管理员登录状态。人工接管后浏览器只能由面板原会话使用。填写或上传后将后续请求锁定在当前 HTTPS 来源，另开地址将重建上下文。POST 须逐次确认。浏览器的单页、网络、验证码和交互控件限制可能导致特定站点无法使用。提交遇到中断时，先在站点核实结果。验证路径和未实现项见 [ADR-0020](../adr/0020-task-artifacts-browser-archive.md)。
