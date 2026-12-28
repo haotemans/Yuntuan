@@ -4,10 +4,11 @@
 import { api } from '../api'
 import { fmtTs } from '../fmt'
 
-let active, serial = 0, expiry
+let active, serial = 0, expiry, generation = 0
 const views = new Set()
 
 export function clearTaskBrowser() {
+  ++generation
   clearTimeout(expiry)
   active = undefined
   for (const image of views) image.removeAttribute('src')
@@ -53,8 +54,12 @@ export function taskPreview(ctx) {
 async function browser(path, { revision, command, frame }) {
   const key = path + '@' + revision
   const previous = active?.key === key ? active : null
+  const owner = generation
   if (frame && previous?.frame !== frame) return { error: '当前画面已失效，请重新连接' }
-  if (command.op === 'claim' && previous?.ticket) {
+  // The browser survives switching to Files. Re-enter only the current
+  // workspace's existing session, without starting a browser or replaying a command.
+  if (command.op === 'restore' && !previous?.ticket) return { closed: true }
+  if (['claim', 'restore'].includes(command.op) && previous?.ticket) {
     if (!previous.src) return { connected: true, frame: previous.frame,
       expires: Math.max(1, Math.ceil((previous.until - Date.now()) / 1000)) }
     command = { op: 'observe' }
@@ -63,9 +68,11 @@ async function browser(path, { revision, command, frame }) {
   try {
     reply = await api.post(path + '/browser', { revision, command, ticket: previous?.ticket }, { timeout: 50000 })
   } catch (e) {
-    if (previous && (e.response?.status === 401 || /过期|已失效|会话中断/.test(e.response?.data?.error))) clearTaskBrowser()
+    if (previous && previous === active && (e.response?.status === 401 || /过期|已失效|会话中断/.test(e.response?.data?.error))) clearTaskBrowser()
     throw e
   }
+  // A late response from a prior login must not restore its ticket or pixels.
+  if (owner !== generation) return { error: '原浏览器会话已失效' }
   const { preview, ticket, expires_in, error, ...result } = reply.data
   if (result.closed) {
     if (previous) clearTaskBrowser()
@@ -119,7 +126,7 @@ async function archive(path, { id, version, download }) {
   if (!download) {
     const doc = JSON.parse(await data.text())
     return {
-      initial: doc.initial_goal, goal: doc.goal, scope: doc.scope,
+      initial: doc.initial_goal, goal: doc.goal, scope: { ...doc.scope, channel_label: channelName(doc.scope?.channel) },
       requirements: doc.requirements || [], stop: doc.stop_reason, summary: doc.summary,
       source: doc.summary_source, budget: doc.budget, files: doc.artifacts || [],
       receipts: (doc.deliveries || []).map(receipt), tools: (doc.calls || []).length,
@@ -133,9 +140,13 @@ async function archive(path, { id, version, download }) {
   return true
 }
 
+function channelName(key) {
+  return ({ onebot: 'QQ · OneBot', qq_official: 'QQ 官方', web_chat: 'Web 聊天',
+    scheduled: '定时任务', admin: '管理员', unknown: '渠道未记录' })[key] || key || ''
+}
+
 export function receipt(item) {
-  const channel = ({ onebot: 'QQ · OneBot', qq_official: 'QQ 官方', web_chat: 'Web 聊天', unknown: '渠道未记录' })[item.channel] || item.channel || ''
-  return { revision: item.revision, status: item.state, channel, date: fmtTs(item.attempted_at || item.updated_at),
+  return { revision: item.revision, status: item.state, channel: channelName(item.channel), date: fmtTs(item.attempted_at || item.updated_at),
     attempted: !!item.attempted_at, message: item.message_id || '' }
 }
 

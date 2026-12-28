@@ -21,9 +21,9 @@ export type Snapshot = {
   version: number, revision: number, state: string, date: string, file_state: string, sha256: string,
 }
 type Doc = {
-  initial: string, goal: string, scope: { actor: string, chat_id: string, chat_type: string, channel: string },
+  initial: string, goal: string, scope: { actor: string, chat_id: string, chat_type: string | null, channel: string, channel_label: string },
   requirements: { text: string, message_id?: number }[], files: { name: string, sha256: string, revision: number }[],
-  summary: string, source: string, stop: string, tools: number, budget: { used_calls: number, max_calls: number },
+  summary: string, source: string, stop: string, tools: number, budget: { used_calls: number | null, max_calls: number },
   receipts: Receipt[],
 }
 type Hit = Snapshot & { task_id: string, goal: string, actor: string, chat_id: string, summary: string, files: number }
@@ -54,9 +54,11 @@ function Document(props: Theme & { doc: Doc }) {
       <If when={props.doc.initial && props.doc.goal !== props.doc.initial}>
         <Label colors={props.colors} text={'最终目标 · ' + props.doc.goal} />
       </If>
-      <Label colors={props.colors} muted text={!props.doc.scope.chat_type ? '早期任务 · 未记录会话类型，仅管理员可查看'
-        : props.doc.scope.channel === 'admin' ? '管理员手动工作区'
-        : props.doc.scope.channel + ' · ' + props.doc.scope.actor + ' · ' + props.doc.scope.chat_type + ' / ' + props.doc.scope.chat_id} />
+      <Label colors={props.colors} muted text={props.doc.scope.channel === 'admin' ? '管理员手动工作区'
+        : !props.doc.scope.chat_type ? '早期任务 · 未记录会话类型，仅管理员可查看'
+        : props.doc.scope.channel_label + ' · ' + props.doc.scope.actor + ' · '
+          + (props.doc.scope.chat_type === 'private' ? '私聊' : props.doc.scope.chat_type === 'group' ? '群聊' : props.doc.scope.chat_type)
+          + ' / ' + props.doc.scope.chat_id} />
       <Each of={props.doc.requirements}>
         {r => <Label colors={props.colors} text={(r().message_id ? '消息 #' + r().message_id : '任务要求') + ' · ' + r().text} />}
       </Each>
@@ -65,7 +67,8 @@ function Document(props: Theme & { doc: Doc }) {
         <Label colors={props.colors} text={(sources[props.doc.source] || '摘要') + ' · ' + props.doc.summary} />
       </If>
       <Label colors={props.colors} muted text={(props.doc.scope.channel === 'admin' ? '未调用模型' :
-        props.doc.budget.used_calls + '/' + props.doc.budget.max_calls + ' 次模型调用 · ' + props.doc.tools + ' 条工具回执')
+        (props.doc.budget.used_calls == null ? '未记录模型调用次数' : props.doc.budget.used_calls + '/' + props.doc.budget.max_calls + ' 次模型调用')
+          + ' · ' + props.doc.tools + ' 条工具回执')
         + ' · ' + props.doc.files.length + ' 项成果'} />
       <Each of={props.doc.files}>
         {file => <Label colors={props.colors} text={file().name + ' · v' + file().revision + ' · ' + file().sha256.slice(0, 12)} />}
@@ -88,15 +91,17 @@ export function ArchiveVersion(props: Theme & { id: string, item: Snapshot }) {
     try {
       const doc = await read<Doc>('data.archive', { id: props.id, version: props.item.version, download }, '归档不可用，请检查文件完整性')
       if (!disposed) { verified.set(true); if (!download) document.set(doc) }
-    } catch (e) { if (!disposed) error.set((e as Error).message) }
+    } catch (e) {
+      if (!disposed) { verified.set(false); document.set(null); error.set((e as Error).message) }
+    }
     finally { if (!disposed) busy.set(false) }
   }
   return (
     <View style={{ gap: 8, borderTopWidth: 1, borderColor: props.colors.border, paddingTop: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <Label colors={props.colors} strong text={'归档 #' + props.item.version + (props.item.revision ? ' · 任务 v' + props.item.revision : ' · 早期任务')} />
-        <Badge colors={props.colors} text={verified() ? '已校验' : fileState[props.item.file_state] || props.item.file_state}
-          color={verified() ? props.colors.ok : props.item.file_state === 'blocked' ? props.colors.danger : props.colors.secondary} />
+        <Badge colors={props.colors} text={error() ? '待核查' : verified() ? '已校验' : fileState[props.item.file_state] || props.item.file_state}
+          color={verified() ? props.colors.ok : error() || props.item.file_state === 'blocked' ? props.colors.danger : props.colors.secondary} />
       </View>
       <Label colors={props.colors} muted text={props.item.date + ' · SHA-256 ' + props.item.sha256.slice(0, 12) + '…'} />
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
@@ -147,21 +152,21 @@ export function ArchiveSearch(props: Theme & { open: (id: string) => void }) {
             onChange={s => { state.set(s); search() }} />
           <Action colors={props.colors} label={expanded() ? '收起筛选' : '更多条件'} onPress={() => expanded.set(!expanded())} />
           <Action colors={props.colors} label="重置" onPress={clear} />
-          <Action colors={props.colors} label="查询归档" primary disabled={busy()} onPress={() => search()} />
+          <If when={!narrow()}><Action colors={props.colors} label="查询归档" primary disabled={busy()} onPress={() => search()} /></If>
         </View>
         <If when={expanded()}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <View style={{ width: narrow() ? '100%' : 190 }}>
+            <View style={{ flexGrow: narrow() ? 1 : 0, flexBasis: narrow() ? 145 : 190, minWidth: 0 }}>
               <Entry colors={props.colors} label="归档任务 ID" value={task()} placeholder="完整任务 ID" onChange={s => task.set(s)} />
             </View>
+            <ReplayFilter colors={props.colors} label="会话类型" value={kind()} clearable disabled={busy()}
+              options={[{ value: 'private', title: '私聊' }, { value: 'group', title: '群聊' }]} onChange={s => kind.set(s)} />
             <View style={{ flexGrow: 1, flexBasis: 145, minWidth: 0 }}>
               <Entry colors={props.colors} label="归档请求者" value={actor()} placeholder="请求者 ID" onChange={s => actor.set(s)} />
             </View>
             <View style={{ flexGrow: 1, flexBasis: 145, minWidth: 0 }}>
               <Entry colors={props.colors} label="归档会话" value={chat()} placeholder="会话 ID" onChange={s => chat.set(s)} />
             </View>
-            <ReplayFilter colors={props.colors} label="会话类型" value={kind()} clearable disabled={busy()}
-              options={[{ value: 'private', title: '私聊' }, { value: 'group', title: '群聊' }]} onChange={s => kind.set(s)} />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Label colors={props.colors} muted text="从" />
               <Calendar label="开始日期" value={start()} onChange={e => start.set(e.value)}
@@ -174,6 +179,7 @@ export function ArchiveSearch(props: Theme & { open: (id: string) => void }) {
             </View>
           </View>
         </If>
+        <If when={narrow()}><Action colors={props.colors} label="查询归档" primary disabled={busy()} onPress={() => search()} /></If>
       </View>
       <If when={error()}><Text role="alert" style={{ fontSize: 13, color: props.colors.danger }}>{error()}</Text></If>
       <Label colors={props.colors} muted text={busy() ? '查询中…' : data().total ? data().total + ' 个任务 · 每项显示最新归档，可在任务中查看历史版本' : '没有匹配的归档'} />

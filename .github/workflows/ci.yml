@@ -231,6 +231,7 @@ jobs:
         run: |
           docker build --label org.opencontainers.image.revision=${{ github.sha }} -t yuantuan-task-browser:v1 deploy/browser
           cargo test --locked -p yuantuan-core --lib tools::sandbox::browser::tests::isolated_chromium -- --ignored --nocapture
+          cargo test --locked -p yuantuan-webui --test pages_api workspace_http_docker_round_trip -- --ignored --nocapture
           if [ "${{ github.event_name }}" = push ]; then
             docker tag yuantuan-task-browser:v1 yuantuan-task-browser:ci-${{ github.sha }}
             cd /tmp

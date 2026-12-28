@@ -92,6 +92,39 @@ for (const width of [1440, 390]) {
   })
 }
 
+test('early tasks keep unknown fields and clear the verified badge after a failed reread', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
+  await page.routeWebSocket('**/ws**', () => {})
+  const snapshot = { task_id: 'early', goal: '早期报告', state: 'finished', actor: 'user', chat_id: 'room',
+    version: 1, revision: 0, sha256: '3'.repeat(64), files: 0, finished_at: 1800000480, file_state: 'ready' }
+  let reads = 0
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/tasks/archives') return route.fulfill({ json: { archives: [snapshot], total: 1, page: 1 } })
+    if (path === '/api/tasks/early/archives/1') {
+      if (++reads > 1) return route.fulfill({ status: 404, json: { error: '归档未通过完整性校验' } })
+      return route.fulfill({ json: { ...snapshot, revision: null,
+        scope: { channel: 'unknown', chat_type: null, actor: 'user', chat_id: 'room', admin_only: true },
+        budget: { used_calls: null, max_calls: 10 } } })
+    }
+    return route.fulfill({ json: {} })
+  })
+  await page.goto('/tasks')
+  await page.getByRole('tab', { name: '任务归档' }).click()
+  const open = page.getByRole('button', { name: '查看快照' })
+  await open.click()
+  const content = page.getByRole('group', { name: '归档内容' })
+  await expect(content).toContainText('未记录会话类型，仅管理员可查看')
+  await expect(content).toContainText('未记录模型调用次数')
+  await expect(content).not.toContainText('null')
+  await expect(page.getByText('已校验', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '收起快照' }).click()
+  await open.click()
+  await expect(page.getByText('待核查', { exact: true })).toBeVisible()
+  await expect(page.getByText('已校验', { exact: true })).toHaveCount(0)
+  await expect(content).toHaveCount(0)
+})
+
 for (const width of [1440, 390]) {
   test('workspace text, upload, export and archive search at ' + width, async ({ page }) => {
     test.setTimeout(75000)
@@ -109,6 +142,8 @@ for (const width of [1440, 390]) {
     const entries = [{ name: '周报.txt', directory: false, size_bytes: 36 }]
     let phase = '', saved = false, lastQuery = null
     const actions = []
+    const preview = (await page.screenshot({ type: 'jpeg' })).toString('base64')
+    const browserOps = []
     await page.route('**/api/**', async route => {
       const req = route.request(), url = new URL(req.url()), path = url.pathname
       if (path.startsWith('/api/tasks')) expect(req.headers().authorization).toBe('Bearer test-only')
@@ -125,6 +160,16 @@ for (const width of [1440, 390]) {
         runtime: { phase, revision: 1 }, workspace, artifacts: saved ? [artifact] : [],
         archives: phase === 'finished' ? [snapshot] : [],
       } })
+      if (path.endsWith('/browser')) {
+        const { command, ticket } = req.postDataJSON()
+        expect(ticket).toBe(browserOps.length ? 'manual-' + browserOps.length : undefined)
+        browserOps.push(command.op)
+        if (command.op === 'close') return route.fulfill({ json: { closed: true } })
+        return route.fulfill({ json: {
+          ticket: 'manual-' + browserOps.length, expires_in: 180,
+          ...(command.op === 'claim' ? {} : { preview, title: '工作区网站', origin: 'https://fixture.example' }),
+        } })
+      }
       if (path.endsWith('/files')) {
         const { action, revision, arguments: args } = req.postDataJSON()
         expect(revision).toBe(1)
@@ -160,7 +205,8 @@ for (const width of [1440, 390]) {
         return route.fulfill({ json: { archived: true } })
       }
       if (path.endsWith('/archives/1')) return route.fulfill({ json: {
-        ...snapshot, initial_goal: goal, scope: { channel: 'admin' }, budget: { used_calls: 0, max_calls: 0 },
+        ...snapshot, initial_goal: goal, scope: { channel: 'admin', actor: 'admin:workspace', chat_type: 'private', chat_id: 'workspace' },
+        budget: { used_calls: 0, max_calls: 0 },
         artifacts: [{ name: '核对.txt', revision: 1, sha256: hash }], summary_source: 'administrator',
       } })
       if (path.endsWith('/archives')) {
@@ -204,6 +250,19 @@ for (const width of [1440, 390]) {
     await button('上传文件').click()
     await (await chooser).setFiles({ name: 'input.csv', mimeType: 'text/csv', buffer: Buffer.from('demo') })
     await expect(button('预览 input.csv')).toBeVisible()
+    await tab('浏览器').click()
+    await page.getByLabel('网页地址').fill('https://fixture.example/')
+    await button('打开网页').click()
+    await expect(page.getByText('工作区网站')).toBeVisible()
+    await button('允许下一次提交').click()
+    await tab('沙箱文件').click()
+    await expect(button('预览 input.csv')).toBeVisible()
+    await tab('浏览器').click()
+    await expect(page.getByText('工作区网站')).toBeVisible()
+    await expect(button('允许下一次提交')).toBeVisible()
+    await button('关闭浏览器').click()
+    await expect(button('关闭浏览器')).toHaveCount(0)
+    expect(browserOps).toEqual(['claim', 'open', 'observe', 'close'])
     await button('结束并归档').click()
     await page.getByLabel('归档说明').fill(snapshot.summary)
     await button('确认归档').click()
@@ -220,6 +279,7 @@ for (const width of [1440, 390]) {
     expect(+lastQuery.from_ts).toBeGreaterThan(0)
     await button('查看快照').click()
     await expect(page.getByRole('group', { name: '归档内容' })).toContainText('管理员说明 · 核对两份记录')
+    await expect(page.getByRole('group', { name: '归档内容' })).toContainText('管理员手动工作区')
     const download = page.waitForEvent('download')
     await button('下载 JSON').click()
     expect((await download).suggestedFilename()).toBe('task-w1-v1.json')

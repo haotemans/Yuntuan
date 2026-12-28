@@ -79,6 +79,7 @@ export function TaskBrowser(props: Target & { available: boolean, wait?: string,
     entry.set(''); file.set('')
     selected.set(selected()?.reference === control.reference ? null : control)
   }
+  if (props.available) operate('restore')
   return (
     <View role="group" accessibilityLabel="任务浏览器" style={{ gap: 12 }}>
       <If when={props.wait}>

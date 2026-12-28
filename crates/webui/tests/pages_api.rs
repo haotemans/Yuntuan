@@ -172,6 +172,77 @@ async fn workspace_and_archive_are_authenticated_versioned_and_independent_of_mo
 }
 
 #[tokio::test]
+#[ignore = "requires CI's Linux task workspace and Chromium images"]
+async fn workspace_http_docker_round_trip() {
+    let ns = format!("yt-panel-{:016x}", rand::random::<u64>());
+    let rig = start_with_workspace(Some(ns.clone())).await;
+    let (status, created) = rig.post("/api/tasks/workspaces", json!({"title":"面板附件"})).await;
+    assert_eq!(status, 200);
+    let id = created["task_id"].as_str().unwrap();
+    let task = format!("/api/tasks/{id}");
+    let (_, detail) = rig.get(&format!("{task}/runtime")).await;
+    assert_eq!(detail["workspace"]["files"], true);
+    assert_eq!(detail["workspace"]["browser"], true);
+    let browser = format!("{task}/browser");
+    let claim = json!({"revision":1,"command":{"op":"claim"}});
+    let (status, session) = rig.post(&browser, claim).await;
+    assert_eq!(status, 200);
+    assert!(session["ticket"].is_string());
+    let close = json!({"revision":1,"ticket":session["ticket"],"command":{"op":"close"}});
+    assert_eq!(rig.post(&browser, close).await.1["closed"], true);
+
+    // A multipart or default 2 MiB request limit would break this binary route.
+    let file = "附件/数据.bin";
+    let bytes = vec![0u8; 2 * 1024 * 1024 + 1];
+    let upload = || rig.http.post(format!("{}{task}/files/upload", rig.base))
+        .query(&[("revision","1"), ("path",file)])
+        .header("Content-Type", "application/octet-stream");
+    assert_eq!(upload().body("no session").send().await.unwrap().status().as_u16(), 401);
+    let response = upload().bearer_auth(&rig.token).body(bytes.clone()).send().await.unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    let route = format!("{task}/files");
+    let op = |name: &str, args: Value| json!({"revision":1,"action":name,"arguments":args});
+    let read = op("file.read", json!({"path":file}));
+    let (status, meta) = rig.post(&route, read.clone()).await;
+    assert_eq!(status, 200);
+    assert_eq!(meta["binary"], true);
+    assert_eq!(meta["size_bytes"], bytes.len());
+    assert!(meta.get("content").is_none() && meta.get("text").is_none());
+    let export = op("file.export", json!({"path":file}));
+    let (status, saved) = rig.post(&route, export.clone()).await;
+    assert_eq!(status, 200);
+    let result = saved["artifact_id"].as_str().unwrap();
+    let (_, again) = rig.post(&route, export).await;
+    assert_eq!(again["reused"], true);
+    assert_eq!(again["artifact_id"], result);
+    let download = rig.http.get(format!("{}{task}/artifacts/{result}", rig.base))
+        .bearer_auth(&rig.token).send().await.unwrap();
+    assert_eq!(download.status().as_u16(), 200);
+    assert_eq!(download.bytes().await.unwrap().as_ref(), bytes.as_slice());
+    let import = op("file.import", json!({"path":"复制.bin","artifact_id":result}));
+    assert_eq!(rig.post(&route, import.clone()).await.0, 200);
+    assert_eq!(rig.post(&route, import.clone()).await.0, 409);
+    let finish = json!({"revision":1,"summary":"已保存"});
+    assert_eq!(rig.post(&format!("{task}/finish"), finish).await.0, 200);
+    assert_eq!(rig.post(&route, import).await.0, 409);
+    assert_eq!(rig.post(&route, read).await.1, meta);
+    let (_, hits) = rig.get("/api/tasks/archives?q=.bin").await;
+    assert_eq!(hits["total"], 1);
+    let (_, doc) = rig.get(&format!("{task}/archives/1")).await;
+    assert_eq!(doc["artifacts"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["artifacts"][0]["artifact_id"], result);
+    assert_eq!(doc["artifacts"][0]["sha256"], saved["sha256"]);
+    assert_eq!(doc["budget"]["used_calls"], 0);
+    assert_eq!(doc["deliveries"], json!([]));
+    assert!(!doc.to_string().contains(session["ticket"].as_str().unwrap()));
+    let volume = format!("{ns}-workspace-{id}");
+    let status = tokio::process::Command::new("docker").args(["volume","rm",&volume])
+        .status().await.unwrap();
+    assert!(status.success());
+}
+
+#[tokio::test]
 async fn task_runtime_exposes_versioned_requirements_and_preserves_legacy_tasks() {
     let rig = start().await;
     let mut c = db::connect(&rig.db_path).await.unwrap();
@@ -588,6 +659,10 @@ struct Rig {
 }
 
 async fn start() -> Rig {
+    start_with_workspace(None).await
+}
+
+async fn start_with_workspace(namespace: Option<String>) -> Rig {
     let dir = temp_dir("pages-api");
     let db_path = dir.join("yuantuan.db");
     {
@@ -612,6 +687,12 @@ async fn start() -> Rig {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let mut extras = Extras::for_test(cfg_path, prov_path);
+    if let Some(namespace) = namespace {
+        use yuantuan_core::tools::sandbox::{browser::Browser, files, SandboxConfig};
+        extras.sandbox = SandboxConfig { enabled: true, namespace, ..Default::default() };
+        files::register(&extras.tools_registry, &db_path, &extras.sandbox);
+        extras.browser = Some(Browser::new(&db_path, &extras.sandbox).await.unwrap());
+    }
     let extensions=yuantuan_core::extensions::Extensions::new(Default::default(),dir.clone(),extras.tools_registry.clone(),extras.skill_registry.clone());
     extras.plugin_manager = Some(
         yuantuan_core::plugins::PluginManager::load(
