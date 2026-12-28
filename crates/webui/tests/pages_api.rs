@@ -59,6 +59,59 @@ async fn agent_schedules_and_bash_state_are_authenticated_and_do_not_claim_model
 }
 
 #[tokio::test]
+async fn task_artifacts_require_session_and_matching_task_and_never_take_paths() {
+    let rig = start().await;
+    let dir = rig.db_path.parent().unwrap().canonicalize().unwrap().join("plugins/demo/artifacts");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("sample.gif");
+    std::fs::write(&file, b"GIF89a-sample").unwrap();
+    let mut c = db::connect(&rig.db_path).await.unwrap();
+    c.execute_batch("INSERT INTO task_runtime(task_id,root_id,chat_type,phase,deadline,max_tokens,updated_at)
+        VALUES('t1','t1','group','finished',100,1000,1);").await.unwrap();
+    let paths = json!([file]);
+    sqlx::query("INSERT INTO task_outbox(task_id,revision,text,artifacts,state,updated_at)
+        VALUES('t1',1,'sample',?,'sent',1)")
+        .bind(paths.to_string()).execute(&mut *c).await.unwrap();
+    sqlx::query("INSERT INTO task_events(task_id,seq,kind,payload,ts) VALUES('t1',99,'tool_result',?,99)")
+        .bind(json!({"artifacts":paths}).to_string()).execute(&mut *c).await.unwrap();
+    drop(c);
+    let base = "/api/tasks/t1/artifacts";
+    let body = json!({"revision":1,"source_index":0});
+    let denied = rig.http.post(format!("{}{base}",rig.base)).json(&body).send().await.unwrap();
+    assert_eq!(denied.status().as_u16(), 401);
+    let bad = rig.http.post(format!("{}{base}",rig.base)).bearer_auth(&rig.token)
+        .json(&json!({"revision":1,"source_index":0,"path":"private"})).send().await.unwrap();
+    assert_eq!(bad.status().as_u16(),422);
+    assert_eq!(rig.post(base,json!({"revision":2,"source_index":0})).await.0,409);
+    let (_, before) = rig.get("/api/tasks/t1/runtime").await;
+    assert_eq!(before["artifacts"][0]["state"], "unregistered");
+    assert!(!before.to_string().contains("plugins"));
+    let (_, events) = rig.get("/api/tasks/t1/events").await;
+    assert!(events["events"].as_array().unwrap().iter().any(|e| e["payload"]["artifact_count"] == 1));
+    assert!(!events.to_string().contains("sample.gif"));
+    let (status, result) = rig.post(base, body.clone()).await;
+    assert_eq!(status, 200);
+    assert_eq!(rig.post(base,body).await.1, result);
+    let id = result["artifact_id"].as_str().unwrap();
+    let (_, after) = rig.get("/api/tasks/t1/runtime").await;
+    assert_eq!(after["artifacts"][0]["artifact_id"], id);
+    assert_eq!(after["artifacts"][0]["original_name"], "sample.gif");
+    assert_eq!(after["artifacts"][0]["media_type"], "image/gif");
+    assert!(!after.to_string().contains("storage_key"));
+    let url = format!("{}{base}/{id}", rig.base);
+    assert_eq!(rig.http.get(&url).send().await.unwrap().status().as_u16(), 401);
+    assert_eq!(rig.get(&format!("/api/tasks/t2/artifacts/{id}")).await.0, 404);
+    let response = rig.http.get(&url).bearer_auth(&rig.token).send().await.unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    assert!(response.headers()["content-disposition"].to_str().unwrap().starts_with("attachment;"));
+    assert_eq!(&response.bytes().await.unwrap()[..], b"GIF89a-sample");
+    std::fs::remove_file(rig.db_path.parent().unwrap().join("artifacts/tasks/t1").join(id).join("content")).unwrap();
+    assert_eq!(rig.get(&format!("{base}/{id}")).await.0, 404);
+}
+
+#[tokio::test]
 async fn task_runtime_exposes_versioned_requirements_and_preserves_legacy_tasks() {
     let rig = start().await;
     let mut c = db::connect(&rig.db_path).await.unwrap();

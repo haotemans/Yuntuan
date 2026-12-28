@@ -54,6 +54,14 @@ async function detail(id) {
   return {
     phase: runtime?.phase || '', child: !!runtime?.parent_id, delivery: runtime?.delivery_state || '',
     stop: runtime?.stop_reason || '', result: runtime?.final_text || '',
+    files: (data.artifacts || []).map(file => ({
+      id: file.artifact_id || '', name: file.original_name, index: file.source_index,
+      revision: file.task_revision, parent: file.parent_artifact_id
+        ? data.artifacts.find(other => other.artifact_id === file.parent_artifact_id)?.task_revision : null,
+      hash: file.sha256 || '', type: file.media_type || '',
+      size: !file.size_bytes ? '' : file.size_bytes < 1024 ? file.size_bytes + ' B' : file.size_bytes < 1048576
+        ? (file.size_bytes / 1024).toFixed(1) + ' KiB' : (file.size_bytes / 1048576).toFixed(1) + ' MiB',
+    })),
     brief: !brief ? null : {
       goal: brief.goal, revision: brief.revision,
       conditions: (brief.working_context || []).flatMap(work => (work.conditions || []).map(c => ({
@@ -72,6 +80,20 @@ async function detail(id) {
     })),
     events: (history.data.events || []).map(event => ({ ...message(event), date: fmtTs(event.ts) })),
   }
+}
+
+async function downloadArtifact({ id, artifact }) {
+  if (typeof artifact !== 'string' || !/^[a-f0-9]{32}$/.test(artifact)) throw Error()
+  const response = await api.get(taskPath(id) + '/artifacts/' + artifact, { responseType: 'blob', timeout: 60000 })
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers['content-disposition'] || '')?.[1]
+  const name = encoded ? decodeURIComponent(encoded) : artifact
+  if (!response.data.size || !/^[\p{L}\p{N}_.-]{1,200}$/u.test(name)) throw Error()
+  const url = URL.createObjectURL(response.data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  try { link.click() } finally { setTimeout(() => URL.revokeObjectURL(url), 1000) }
+  return true
 }
 
 let player, current, liveId = 0
@@ -198,6 +220,11 @@ export async function dataCall(name, args) {
       case 'data.cancelMemes': return await galleryCall(name, args)
       case 'data.tasks': return await tasks(args)
       case 'data.task': return await detail(args.id)
+      case 'data.saveArtifact':
+        if (!Number.isSafeInteger(args.revision) || !Number.isSafeInteger(args.index)) throw Error()
+        await api.post(taskPath(args.id) + '/artifacts', { revision: args.revision, source_index: args.index })
+        return true
+      case 'data.downloadArtifact': return await downloadArtifact(args)
       case 'data.control':
         if (!['pause', 'resume', 'cancel'].includes(args.action)) throw Error()
         await api.post(taskPath(args.id) + '/control', { action: args.action })

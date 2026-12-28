@@ -1,5 +1,6 @@
 //! Durable bounded Agent execution. See docs/features/core/tasks.md and ADR-0012.
 
+pub mod artifacts;
 pub mod brief;
 pub mod delivery;
 pub mod protocol;

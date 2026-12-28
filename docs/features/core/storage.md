@@ -8,7 +8,9 @@
 
 ## 实际行为
 
-当前数据库版本为 V31。[自身经验迁移](../../../crates/core/src/db/self_experience_v31.sql)新增 `self_experiences` 与 `self_experience_paused`。每条经验以反馈消息为主键，提问、回复和反馈均有消息外键。删除来源联动移除经验，修改正文、归属、引用或时间时由触发器使相关经验失效。复盘沿用 `memory_progress` 和 `memory_batches` 的独立 `experience` 阶段，结果和游标同事务保存。升级不重写既有人设、消息、渠道资料和归纳进度。回归见[自身经验](../../../crates/core/tests/self_experience.rs)。
+当前数据库版本为 V32。[任务成果迁移](../../../crates/core/src/db/task_artifacts_v32.sql) 新增 `task_artifacts`，以任务和版本关联原有 `task_outbox`，并以附件序号避免重复登记。升级不回填文件、不修改历史投递。文件保存在数据目录下的 `artifacts/tasks/<task_id>/<artifact_id>/content`，详见[任务成果](tasks.md#任务成果)。各模块的升级回归使用 `db::SCHEMA_VERSION` 检查是否应用完整迁移序列。
+
+V31 的[自身经验迁移](../../../crates/core/src/db/self_experience_v31.sql)新增 `self_experiences` 与 `self_experience_paused`。每条经验以反馈消息为主键，提问、回复和反馈均有消息外键。删除来源联动移除经验，修改正文、归属、引用或时间时由触发器使相关经验失效。复盘沿用 `memory_progress` 和 `memory_batches` 的独立 `experience` 阶段，结果和游标同事务保存。升级不重写既有人设、消息、渠道资料和归纳进度。回归见[自身经验](../../../crates/core/tests/self_experience.rs)。
 
 V29追加 `chat_model_settings`（会话级Chat模型和可选窗口）与 `llm_call_metrics`（成功请求的用量、耗时及消息归属），不改旧消息、凭据或记忆。指标按30天保留；用量未知存NULL，不用0伪装。V28媒体附件随本轮一同保留。
 

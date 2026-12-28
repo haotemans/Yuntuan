@@ -217,6 +217,8 @@
       "doc": "docs/features/core/tasks.md",
       "source": [
         "crates/core/src/agent.rs",
+        "crates/core/src/agent/artifacts.rs",
+        "crates/core/src/agent/artifacts/files.rs",
         "crates/core/src/tools.rs",
         "crates/core/src/tools/sandbox.rs",
         "crates/webui/src/tasks_api.rs",
@@ -231,6 +233,7 @@
       ],
       "tests": [
         "crates/core/tests/agent_loop.rs",
+        "crates/core/tests/sqlx_storage.rs",
         "crates/core/tests/sandbox_docker.rs",
         "crates/core/tests/context_runtime.rs",
         "webui-frontend/tests/tasks-flow.spec.js",

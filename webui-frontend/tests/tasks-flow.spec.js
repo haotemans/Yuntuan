@@ -60,6 +60,65 @@ for (const width of [1280, 390]) {
   })
 }
 
+for (const width of [390, 1440]) {
+  test('save a task attachment and download the verified copy at width ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
+    await page.routeWebSocket('**/ws**', () => {})
+    const artifact = 'a'.repeat(32)
+    const writes = []
+    let saved = false, missing = false
+    await page.route('**/api/**', async route => {
+      const request = route.request()
+      const path = new URL(request.url()).pathname
+      if (path === '/api/tasks') return route.fulfill({ json: { tasks: [
+        { task_id: 't1', goal: '整理图片', state: 'finished', used_calls: 1, budget_max_calls: 4 },
+      ] } })
+      if (path.endsWith('/events')) return route.fulfill({ json: { events: [] } })
+      if (path.endsWith('/runtime')) return route.fulfill({ json: {
+        runtime: { phase: 'finished', delivery_state: 'unknown' },
+        artifacts: [{ task_revision: 2, source_index: 0, original_name: '成果.gif',
+          ...(saved ? { artifact_id: artifact, state: 'ready', media_type: 'image/gif',
+            sha256: '123456789abc'.repeat(5) + '0000', size_bytes: 13 } : { state: 'unregistered' }) }],
+      } })
+      if (request.method() === 'POST') {
+        writes.push([path, request.postDataJSON()])
+        if (writes.length === 1) return route.fulfill({ status: 409, json: { error: '原附件不可用' } })
+        saved = true
+        return route.fulfill({ json: { artifact_id: artifact } })
+      }
+      if (path === '/api/tasks/t1/artifacts/' + artifact) {
+        expect(request.headers().authorization).toBe('Bearer test-only')
+        if (missing) return route.fulfill({ status: 404, json: { error: '副本不存在' } })
+        return route.fulfill({ body: 'GIF89a-sample', contentType: 'application/octet-stream',
+          headers: { 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('成果.gif') } })
+      }
+      return route.fulfill({ json: {} })
+    })
+    await page.goto('/tasks')
+    const files = page.getByRole('group', { name: '任务成果' })
+    const save = files.getByRole('button', { name: '保存副本' })
+    await expect(files).toContainText('成果.gif')
+    expect(writes).toEqual([])
+    await save.click()
+    await expect(page.getByRole('alert')).toContainText('原附件不可用')
+    await save.click()
+    await expect(files).toContainText('image/gif · 13 B')
+    await expect(files).toContainText('SHA-256 123456789abc')
+    await expect(save).toHaveCount(0)
+    await expect(page.getByText('送达待核实', { exact: true })).toBeVisible()
+    const button = files.getByRole('button', { name: '下载', exact: true })
+    const download = page.waitForEvent('download')
+    await button.click()
+    expect((await download).suggestedFilename()).toBe('成果.gif')
+    missing = true
+    await button.click()
+    await expect(page.getByRole('alert')).toContainText('下载失败')
+    expect(writes).toEqual(Array(2).fill(['/api/tasks/t1/artifacts', { revision: 2, source_index: 0 }]))
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
+
 test('task controls expose waiting, delivery and errors without repeating a rejected action', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
   await page.routeWebSocket('**/ws**', () => {})

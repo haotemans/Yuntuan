@@ -7,6 +7,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
+use yuantuan_core::agent::artifacts;
 use yuantuan_core::db::params;
 use yuantuan_core::db::SqliteExt;
 
@@ -136,17 +137,77 @@ pub async fn events(
     let rows = stmt
         .query_map(params![task_id], |r| {
             let payload_raw: Option<String> = r.try_get(3)?;
+            let mut payload = payload_raw.and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .unwrap_or(Value::Null);
+            if let Some(fields) = payload.as_object_mut() {
+                // Old tool events contain host paths. Show only the count in the timeline.
+                if let Some(Value::Array(paths)) = fields.remove("artifacts") {
+                    fields.insert("artifact_count".into(), json!(paths.len()));
+                }
+            }
             Ok(json!({
                 "id": r.try_get::<i64, _>(0)?,
                 "seq": r.try_get::<i64, _>(1)?,
                 "kind": r.try_get::<String, _>(2)?,
-                "payload": payload_raw.and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null),
+                "payload": payload,
                 "ts": r.try_get::<i64, _>(4)?,
             }))
         }).await
         .map_err(|e| err(&format!("查询失败: {e}")))?;
     let items: Vec<Value> = rows.filter_map(|r| r.ok()).collect();
     Ok(Json(json!({ "events": items })))
+}
+
+// Limit simultaneous hashing and file reads, including during slow imports.
+static FILE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+fn file_slot() -> Result<tokio::sync::SemaphorePermit<'static>, (StatusCode, Json<Value>)> {
+    FILE_SLOTS.try_acquire().map_err(|_| (
+        StatusCode::TOO_MANY_REQUESTS, Json(json!({"error":"正在处理其他附件，请稍后再试"}))
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaveArtifact {
+    revision: i64,
+    source_index: usize,
+}
+
+pub async fn save_artifact(
+    State(state): State<AppState>, Path(task): Path<String>, Json(input): Json<SaveArtifact>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let permit = file_slot()?;
+    // Finish publishing or cleaning up even if the browser disconnects during commit.
+    let id = tokio::spawn(async move {
+        let _permit = permit;
+        artifacts::import(&state.db_path, &task, input.revision, input.source_index).await
+    }).await.map_err(|_| err("保存任务附件失败"))?.map_err(|_| (
+        StatusCode::CONFLICT,
+        Json(json!({"error":"无法保存。请刷新任务，检查原附件是否仍可用、总大小是否超过 30 MiB。"}))
+    ))?;
+    Ok(Json(json!({"artifact_id":id})))
+}
+
+pub async fn download_artifact(
+    State(state): State<AppState>, Path((task, id)): Path<(String, String)>,
+) -> Result<impl axum::response::IntoResponse, (StatusCode, Json<Value>)> {
+    let _permit = file_slot()?;
+    let (name, bytes) = artifacts::download(&state.db_path, &task, &id).await.map_err(|_| (
+        StatusCode::NOT_FOUND, Json(json!({"error":"成果不存在或未通过完整性校验"}))
+    ))?;
+    // Only plugin media extensions may be suggested directly to the browser.
+    let safe_name = match name.rsplit_once('.') {
+        Some((_, "png" | "gif" | "jpg" | "jpeg" | "webp" | "mp4")) => name,
+        _ => format!("{id}.bin"),
+    };
+    let filename: String = safe_name.bytes().map(|b| format!("%{b:02X}")).collect();
+    Ok(([
+        ("Content-Type", "application/octet-stream".to_owned()),
+        ("Content-Disposition", format!("attachment; filename*=UTF-8''{filename}")),
+        ("Cache-Control", "private, no-store".to_owned()),
+        ("X-Content-Type-Options", "nosniff".to_owned()),
+    ], bytes))
 }
 
 pub(crate) fn skill_id(id: &str) -> Option<i64> {

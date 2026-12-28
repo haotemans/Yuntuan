@@ -44,10 +44,12 @@ Agent模型调用指标按任务的会话与原始锚点关联，模型角色在
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/agent.rs`](../../../crates/core/src/agent.rs)
+- [成果登记](../../../crates/core/src/agent/artifacts.rs)与[文件读写](../../../crates/core/src/agent/artifacts/files.rs)
 - [`crates/core/src/tools.rs`](../../../crates/core/src/tools.rs)
 - [`crates/core/src/tools/sandbox.rs`](../../../crates/core/src/tools/sandbox.rs)
 - [`crates/webui/src/tasks_api.rs`](../../../crates/webui/src/tasks_api.rs)
 - [`webui-frontend/src/native/Tasks.tsx`](../../../webui-frontend/src/native/Tasks.tsx)
+- [任务接口与浏览器下载](../../../webui-frontend/src/native/data-api.js)
 
 ## 验证入口
 
@@ -139,16 +141,19 @@ V23 每日计划复用本执行器，任务与触发记录共享创建事务，�
 
 Bash 仍需独立 Docker 环境及 sandbox 配置。启动预检失败时不注册工具并记录 WARN，主应用继续服务；管理员可在定时任务页查看不可用状态并检查环境，修复后重启。运行参数页新增启停、镜像、网络、内存与命令时限配置，保存提示重启。预检仅证明 daemon/镜像可达，实际退出码与输出以工具回执为准。CI 新增真实 Linux Docker 集成测试及带提交标签的沙箱镜像制品；rootless/生产链路需独立现场验收。隔离与文件保留边界见[沙箱参考](../../reference/agent-sandbox.md)。
 
-## 任务成果、浏览器会话与任务归档设计提案
+## 任务成果
 
-详细提案见 [ADR-0020](../../adr/0020-task-artifacts-browser-archive.md)。本节只标出与当前任务契约直接相关的边界，**尚未实现**。
+在「任务回放」中选择有插件附件的 Agent 任务，点击「保存副本」。原文件仍需存在。保存后可查看任务版本、文件名、检测类型、大小和 SHA-256 短指纹，再点「下载」。保存和下载均不调用模型、不重跑工具、不改动原件或渠道投递回执。没有附件的任务和技能直派记录不显示此区块。
 
-- 任务生成、下载、转换或接收的文件统一登记为不透明 `artifact_id`，模型和插件不能把宿主绝对路径当作权限凭据。现有插件 `artifacts` 路径和 `task_outbox.artifacts` JSON 继续兼容读取，迁移期间通过受控导入登记。
-- 文件成果、任务终态和渠道投递分别记录。任务完成不等于文件已发送，超时或缺少消息 ID 的发送保持 `delivery_unknown`，不自动重放有副作用上传。
-- 沙箱只获得当前任务的工作区，浏览器只使用任务短时能力票据。浏览器下载形成当前任务的成果，人工登录或验证码通过 `wait_input` 接回原任务，不把 Cookie 或 Token 写入模型上下文和任务事件。
-- 终态任务写入不可变归档快照，保存目标、要求来源、回执编号、成果 ID、哈希和交付状态。自然语言摘要是有来源的可选投影，失败不阻止归档，也不能改变事实字段。
+以下接口使用管理面板登录会话。
 
-阶段 A–D、逻辑字段、WebUI 入口和真实验收边界以 ADR-0020 为准。当前代码仍以 [Agent 沙箱参考](../../reference/agent-sandbox.md) 中的命名卷和既有插件附件链路为准，不据此宣称已有浏览器或通用文件闭环。
+- `GET /api/tasks/{id}/runtime` 的 `artifacts` 列出最近 100 个已登记成果及当前版本未保存的附件。旧工具事件的附件路径列表在任务时间轴中只显示数量。打开详情不会复制文件。
+- `POST /api/tasks/{id}/artifacts` 只接收 `revision` 和从 0 开始的 `source_index`。服务端从该任务当前版本的 `task_outbox.artifacts` 选取文件，只接受数据目录下 `plugins/<插件>/artifacts/<文件名>` 的普通文件。已取消、版本变化、原件丢失、符号链接或超限会拒绝保存。每版最多 4 个，合计 30 MiB。并发保存同一项返回同一个随机成果 ID。
+- `GET /api/tasks/{id}/artifacts/{artifact_id}` 同时校验任务归属、存储键、大小与 SHA-256，强制附件下载，禁止缓存。跨任务、缺失或校验不符返回 404。旧版本的已保存副本仍可下载。
+
+副本记录保存时的内容，无法证明原件在更早的投递时刻与之相同。同一任务、同一插件和文件名的后续版本会关联上一份副本。副本占用服务器磁盘，当前无自动清理。文件先写临时文件再改名，随后提交 [V32 登记表](storage.md)，进程崩溃时可能留下未登记文件。备份沿用数据库与文件分开保存的边界。
+
+[存储测试](../../../crates/core/tests/sqlx_storage.rs)覆盖升级、并发、重启、越界与完整性，[接口测试](../../../crates/webui/tests/pages_api.rs)检查鉴权和归属，[桌面和手机回归](../../../webui-frontend/tests/tasks-flow.spec.js)使用模拟接口。[ADR-0020](../../adr/0020-task-artifacts-browser-archive.md) 中的沙箱文件桥接、浏览器会话、终态归档和通用 QQ 文件投递仍属后续计划。
 
 
 页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。

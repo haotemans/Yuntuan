@@ -468,7 +468,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
             SELECT msg_id,message_key FROM platform_messages WHERE platform='qq_official';
     "#),
     ("V0.31 云团自身经验", include_str!("db/self_experience_v31.sql")),
+    ("V0.32 任务成果副本", include_str!("db/task_artifacts_v32.sql")),
 ];
+
+pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {
     let current: u32 = conn

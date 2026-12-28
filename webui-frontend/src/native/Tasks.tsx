@@ -8,12 +8,17 @@ import { taskKinds, taskStates } from './data-options'
 type Row = { id: string, goal: string, state: string, date: string, skill: boolean, calls: string }
 type Page = { rows: Row[], total: number, page: number, requested?: string }
 type Requirement = { text: string, source: string }
+type TaskFile = {
+  id: string, name: string, index: number, revision: number, parent?: number | null,
+  hash: string, type: string, size: string,
+}
 type Brief = {
   revision: number, goal: string, request?: Requirement, changes: Requirement[],
   conditions: { label: string, quote: string, source: string }[],
   versions: { revision: number, kind: string, source?: number }[],
 }
 type Detail = {
+  files: TaskFile[],
   phase: string, delivery: string, child: boolean, stop: string, result: string, brief?: Brief,
   calls: { title: string, source: string, error: string }[], events: { title: string, body: string, date: string }[],
 }
@@ -102,7 +107,37 @@ function canControl(row: Row, detail: Detail) {
     && !['cancelled', 'finished', 'failed'].includes(detail.phase)
 }
 
-function Timeline(props: Theme & { row: Row, detail: Detail, busy: boolean, act: (action: string) => void }) {
+function TaskFiles(props: Theme & { files: TaskFile[], busy: boolean, useFile: (file: TaskFile) => void }) {
+  return (
+    <View role="group" accessibilityLabel="任务成果" style={{ gap: 10, padding: 12, borderRadius: 10, backgroundColor: props.colors.surfaceSoft }}>
+      <Label strong colors={props.colors} text="任务成果" />
+      <Each of={props.files}>
+        {file => (
+          <View style={{ borderTopWidth: 1, borderColor: props.colors.border, paddingTop: 10, gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                <Text style={{ color: props.colors.text, fontSize: 13, fontWeight: '600', numberOfLines: 1 }}>{file().name}</Text>
+                <Label colors={props.colors} muted text={'v' + file().revision + ' · ' + (file().id
+                  ? file().type + ' · ' + file().size : '原附件尚未保存为副本')} />
+              </View>
+              <Action colors={props.colors} disabled={props.busy} label={file().id ? '下载' : '保存副本'}
+                onPress={() => props.useFile(file())} />
+            </View>
+            <If when={file().id}>
+              <Label colors={props.colors} muted text={'SHA-256 ' + file().hash.slice(0, 12) + '…'
+                + (file().parent ? ' · 上一版 v' + file().parent : '')} />
+            </If>
+          </View>
+        )}
+      </Each>
+      <Label colors={props.colors} muted text="副本保存在服务器上。每个版本合计最多 30 MiB，保存和下载均不会重新发送消息。" />
+    </View>
+  )
+}
+
+function Timeline(props: Theme & {
+  row: Row, detail: Detail, busy: boolean, act: (action: string) => void, useFile: (file: TaskFile) => void,
+}) {
   const resume = computed(() => ['paused', 'waiting_input'].includes(props.detail.phase))
   return (
     <View style={{ gap: 12 }}>
@@ -122,6 +157,9 @@ function Timeline(props: Theme & { row: Row, detail: Detail, busy: boolean, act:
       </If>
       <If when={props.detail.stop}><Label colors={props.colors} text={props.detail.stop} /></If>
       <If when={props.detail.result}><Label colors={props.colors} text={props.detail.result} /></If>
+      <If when={props.detail.files.length}>
+        <TaskFiles colors={props.colors} files={props.detail.files} busy={props.busy} useFile={props.useFile} />
+      </If>
       <If when={props.detail.brief}>{brief => <Description colors={props.colors} brief={brief()} />}</If>
       <If when={props.detail.calls.length}>
         <Section colors={props.colors} title={props.row.skill ? '技能执行回执' : '工具执行记录'}>
@@ -196,6 +234,25 @@ export function Tasks(props: PageProps) {
       if (token === lists) listError.set((e as Error).message)
     } finally {
       if (token === lists) ready.set(true)
+    }
+  }
+
+  async function useFile(file: TaskFile) {
+    const row = selected(), token = requests
+    if (!row || row.skill || controlling()) return
+    controlling.set(true)
+    detailError.set('')
+    try {
+      if (file.id) {
+        await read('data.downloadArtifact', { id: row.id, artifact: file.id }, '下载失败，请确认副本仍存在且校验通过')
+      } else {
+        await read('data.saveArtifact', { id: row.id, revision: file.revision, index: file.index }, '保存附件失败')
+        if (requests === token) await open(row)
+      }
+    } catch (e) {
+      if (requests === token) detailError.set((e as Error).message)
+    } finally {
+      if (!disposed) controlling.set(false)
     }
   }
 
@@ -289,7 +346,7 @@ export function Tasks(props: PageProps) {
                     <Text role="alert" style={{ fontSize: 13, color: colors().danger }}>{detailError()}</Text>
                   </If>
                   <If when={detail()}>
-                    {data => <Timeline colors={colors()} row={row()} detail={data()} busy={controlling()} act={control} />}
+                    {data => <Timeline colors={colors()} row={row()} detail={data()} busy={controlling()} act={control} useFile={useFile} />}
                   </If>
                 </View>
               )}
