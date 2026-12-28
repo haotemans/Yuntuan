@@ -86,6 +86,8 @@ V12接入有界Chat→Decision再路由、按需历史检索、来源受限人�
 
 当群友用一句完整的“闭嘴”类呵斥接话时，只有上一条确实是云团 60 秒内对同一人的回复，未点名、未 @ 的原话才会转入即时判断。群友随后补发单独 @ 的情形有一项例外。对 60 秒内同一人的这类原话，补发 @ 直接承接本轮情绪，不发“上一条还在处理”。旧接话按时效检查让位，发送仍以当前 @ 为锚点。普通任务与问题保留原有在途去重。模拟回归覆盖原话晚完成、补发 @、重复挑衅和其他群友继续提问。
 
+模拟回归还会把没有指向云团的呵斥送入普通群聊批次，检查批次完整性、无目标静默时的情绪隔离，以及下一批次不再借用原话。详见[参与判断与状态](decision.md#当面呵斥与普通收尾)。
+
 `dialogue.pending_requests`来自固定快照内当前作者的真实判断/执行状态，最多3项，每项正文160字并标记截断。它可以说明请求尚在处理，不能证明卡死、故障原因或已完成。关联与上下文边界见[记忆功能](memory.md)，普通文字承接策略见[参与判断](decision.md)。
 
 回归：`bot::dispatch_tests::bare_mention_reads_ignored_question_and_does_not_duplicate_inflight_work`与`bot_context::bare_attention_retains_unanswered_same_author_input_without_replacing_the_anchor`复现先提问再补@，属于mock/本地数据库验证，不能作为真实QQ时延证明。

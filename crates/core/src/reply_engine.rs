@@ -1678,7 +1678,12 @@ impl std::error::Error for ExecutionRequest {}
 // Even a malformed social completion must not turn a retort into a tool call,
 // a ping, an image or a promise to stop talking to the group.
 fn pushback_line(raw: &str) -> &str {
-    const FALLBACK: &str = "有话好好说，这么凶我可不乐意。";
+    const FALLBACK: &str = "哼，好好说话，我也有脾气的！";
+    // The first turn establishes this utterance only, never a pattern of abuse.
+    const UNSUPPORTED: &[&str] = &[
+        "一直", "老是", "总是", "每次", "每回", "又来", "一再", "反复", "几次了",
+        "我会闭嘴", "不再说话", "再也不说", "永久闭麦", "自闭了",
+    ];
     raw.split(['\n', '‖'])
         .map(str::trim)
         .find(|s| !s.is_empty() && !s.starts_with("::"))
@@ -1686,9 +1691,10 @@ fn pushback_line(raw: &str) -> &str {
             s.chars().count() <= 60
                 && !s.starts_with(['{', '[', '`', '@'])
                 && !s.contains("::")
-                && !["我闭嘴", "我会闭嘴", "不再说话", "再也不说", "永久闭麦", "自闭了"]
-                    .iter()
-                    .any(|phrase| s.contains(phrase))
+                && !s.split(['，', ',', '。', '！', '!']).any(|part| {
+                    part.trim().starts_with("我闭嘴") || part.trim().starts_with("我不说了")
+                })
+                && !UNSUPPORTED.iter().any(|phrase| s.contains(phrase))
         })
         .unwrap_or(FALLBACK)
 }
@@ -1730,12 +1736,16 @@ pub async fn prepare_and_enqueue(
             "本次回复长度：long（建议）。先给结论，再按步骤解释；数学问题保留必要推导，调试给出可执行检查与最小修复。按问题需要展开，避免重复和无依据扩写。"
         }
     };
-    let mode_hint = out.reply_mode.instruction();
+    let mode_hint = if out.pushback {
+        "只回应眼前这一句的语气。只知道对方刚说了这句话，不推测对方的动机，不编造过去的争执或次数。"
+    } else {
+        out.reply_mode.instruction()
+    };
     let social = out.reply_mode == crate::engagement::ReplyMode::Social;
     let inventory = out.meme_requested;
     let attention_only = snapshot.dialogue["attention_request"].is_object();
     let routing_hint = if out.pushback {
-        "对方刚当面呵斥你，单独@时原话见dialogue.attention_request.source。你有点生气，用自己的口吻对这种态度顶一句，俏皮或直接都行。只说一句短话就收住，不道歉讨好，不承诺闭嘴或消失，不骂人、不反问纠缠，不带@、表情指令或工具请求。"
+        "对方刚当面呵斥你，单独@时原话见dialogue.attention_request.source。你有点生气，用自己的口吻直说你对这种态度的不满。用一句简短的陈述或感叹收住，可以俏皮，不道歉讨好，不承诺闭嘴或消失，不骂人、不反问纠缠，不带@、表情指令或工具请求。"
     } else if attention_only {
         "当前是用户补发单独@，结合dialogue.attention_request.source接上原问题，只输出文字回复，不输出execution_request、不重新执行旧工具/任务。原问题确实需要执行动作时只澄清本次要执行的具体要求。"
     } else if inventory {
@@ -2109,7 +2119,7 @@ mod tests {
     }
 
     #[test]
-    fn angry_reply_never_accepts_execution_or_an_indefinite_mute() {
+    fn angry_reply_is_grounded_in_one_turn_without_execution_or_self_silencing() {
         let fallback = pushback_line("");
         assert!(!fallback.is_empty());
         for raw in [
@@ -2117,10 +2127,14 @@ mod tests {
             "::at\n::meme 生气",
             "好，我闭嘴。",
             "那我再也不说话了。",
+            "哼，谁让你一直吼我？",
+            "你怎么每次都这么凶！",
         ] {
             assert_eq!(pushback_line(raw), fallback);
         }
         assert_eq!(pushback_line("::at\n凶什么呀。‖再见。"), "凶什么呀。");
+        let retort = "上来就让我闭嘴，我可不乐意。";
+        assert_eq!(pushback_line(retort), retort);
     }
 
     #[test]
