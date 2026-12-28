@@ -408,7 +408,7 @@ messages追加decision_error TEXT。pending/deciding之后可以进入failed，�
 
 ## V20：任务成果、浏览器会话与归档设计提案
 
-以下是 [ADR-0020](../adr/0020-task-artifacts-browser-archive.md) 的目标模型。当前 [V32 迁移](../../crates/core/src/db/task_artifacts_v32.sql) 只新增 `task_artifacts`，以任务、投递版本和附件序号唯一标识一份已保存的插件输出副本。浏览器、独立投递回执和归档仍为提案。
+以下是 [ADR-0020](../adr/0020-task-artifacts-browser-archive.md) 的目标模型。[V32](../../crates/core/src/db/task_artifacts_v32.sql) 支持按投递版本和附件序号保存原附件。[V33](../../crates/core/src/db/task_outputs_v33.sql) 将任务级成果扩展至沙箱和网页，保留原 ID 和父版本。独立成果投递和清理策略仍在设计中。
 
 ### 成果登记
 
@@ -429,7 +429,7 @@ messages追加decision_error TEXT。pending/deciding之后可以进入failed，�
 
 ### 归档索引
 
-建议新增 `task_archives` 元数据表并保留 `data/archive/tasks/<task_id>.json` 的不可变快照。索引保存任务版本、请求者、会话范围、终态、摘要来源、成果 ID 列表、归档 schema 版本和快照哈希。归档不复制成果文件，不把自然语言摘要当作事实来源。首期检索按任务 ID、请求者、会话、日期、状态和有界关键词完成，权限仍复用原会话范围。
+[V33 工作区表](../../crates/core/src/db/task_workbench_v33.sql) 的 `task_archives` 以任务 ID 和归档版本为主键，存储不可变 JSON、SHA-256 和可检索元数据。`task_archive_queue` 承接历史回填和迟到回执。`task_browser_wait` 只保存任务版本、等待原因和开始时间，`task_send_attempts` 记录尝试时间。详情见[任务归档](../features/core/tasks.md#任务归档)。
 
 ### 兼容与迁移
 

@@ -132,9 +132,17 @@ pub async fn execute(
     registry: &Registry,
     ctx: &ToolCtx,
     s: &Checkpoint,
-    call: ToolCall,
+    mut call: ToolCall,
     protocol: ToolProtocol,
 ) -> Result<Execution> {
+    if call.name == "browser.operate" && !sandbox::browser::valid_model_request(&call.arguments) {
+        // Even rejected calls enter history. Never echo text or credential URLs.
+        call.arguments = json!({});
+        let mut rejection = rejected(&call, ctx, s, ToolErrorKind::InvalidArguments,
+            "浏览器只接受公开网址及页面控件编号，输入、提交、上传请用 handoff 交给管理员");
+        rejection.protocol = protocol;
+        return Ok(rejection);
+    }
     let reject = |kind, message: String| {
         let mut r = rejected(&call, ctx, s, kind, message);
         r.protocol = protocol;
@@ -190,7 +198,7 @@ pub async fn execute(
     };
     let timeout = Duration::from_millis(definition.policy.timeout_ms).min(remaining);
     let future =
-        std::panic::AssertUnwindSafe(tool.call(ctx, call.arguments.clone())).catch_unwind();
+        std::panic::AssertUnwindSafe(tool.call_for_task(ctx, s.revision, call.arguments.clone())).catch_unwind();
     let run = async {
         match tokio::time::timeout(timeout, future).await {
             Ok(Ok(out)) => out,

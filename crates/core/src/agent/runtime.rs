@@ -189,8 +189,11 @@ async fn begin_invocation_inner(
     }
     let previous:i64=sqlx::query_scalar("SELECT COUNT(*) FROM task_invocations i JOIN task_runtime r ON r.task_id=i.task_id WHERE r.root_id=?1 AND i.tool_name=?2 AND i.args=?3")
         .bind(&s.root).bind(name).bind(args.to_string()).fetch_one(&mut *tx).await?;
+    // These projections can change while a task works on the same volume/page.
+    let inspect = matches!(name, "file.read" | "file.list") || (name == "browser.operate"
+        && matches!(args["op"].as_str(), Some("observe" | "scroll" | "back")));
     ensure!(
-        previous == 0,
+        previous == 0 || inspect,
         "相同参数的工具已调用，先使用已保存结果或核实，不重复外部动作"
     );
     let receipt = super::new_task_id();
@@ -276,6 +279,7 @@ async fn complete_invocation_inner(
     )
     .await?;
     ensure!(receipt_changed == 1, "工具回执不存在、已完成或归属不一致");
+    let browser_receipt = meta.as_ref().is_some_and(|(report, _)| report.name == "browser.operate");
     if let Some((report, audit)) = meta {
         let changed=tx.execute("UPDATE tool_invocation_records SET status=?2,error_json=?3,elapsed_ms=?4 WHERE invocation_id=?1 AND task_id=?5 AND revision=?6 AND call_id=?7 AND status='started'",params![receipt,serde_json::to_value(report.status)?.as_str().unwrap(),report.error.as_ref().map(|e|serde_json::to_string(e).unwrap()),report.elapsed_ms as i64,id,s.revision,report.call_id]).await?;
         ensure!(changed == 1, "工具回执重复完成或调用编号不匹配");
@@ -283,6 +287,21 @@ async fn complete_invocation_inner(
     }
     let changed=tx.execute("UPDATE task_runtime SET history=?3,no_progress=?4,updated_at=?5 WHERE task_id=?1 AND revision=?2 AND phase='executing'",
         params![id,s.revision,serde_json::to_string(&s.history)?,s.no_progress,now_secs()]).await?;
+    if changed == 1 && state == "succeeded" && result["data"]["requires_input"] == true
+        && browser_receipt
+    {
+        let reason = result["data"]["reason"].as_str().unwrap_or("confirmation");
+        let message = "管理员可在任务回放中接管浏览器。请勿在聊天中发送密码或验证码。";
+        let waiting = tx.execute("UPDATE task_runtime SET phase='waiting_input',delivery_state='none',final_text=?3
+            WHERE task_id=?1 AND revision=?2 AND parent_id IS NULL
+              AND NOT EXISTS(SELECT 1 FROM agent_schedule_runs WHERE task_id=?1)",
+            params![id,s.revision,message]).await?;
+        if waiting == 1 {
+            tx.execute("INSERT INTO task_browser_wait(task_id,revision,reason) VALUES(?1,?2,?3)",
+                params![id,s.revision,reason]).await?;
+            record_event_static(&mut tx,id,"browser_waiting",json!({"revision":s.revision,"reason":reason})).await?;
+        }
+    }
     tx.commit().await?;
     ensure!(changed == 1, "任务版本已变化，结果仅存档");
     Ok(())
@@ -364,6 +383,7 @@ async fn control_inner(
     let r=sqlx::query("SELECT r.* FROM task_runtime r JOIN tasks t USING(task_id) WHERE r.task_id=?1 AND t.created_by_pid=?2 AND t.chat_id=?3 AND r.chat_type=?4 AND t.state='running' AND r.parent_id IS NULL")
         .bind(id).bind(actor).bind(chat).bind(kind).fetch_one(&mut *tx).await?;
     let revision: i64 = r.try_get("revision")?;
+    ensure!(r.try_get::<String,_>("phase")? != "manual", "手动工作区请使用结束并归档");
     ensure!(
         expected_revision.is_none_or(|v| v == revision),
         "任务版本已变化，请重新确认当前要求"
@@ -375,6 +395,9 @@ async fn control_inner(
         _ => bail!("无效任务操作"),
     };
     if phase == "queued" {
+        let handoff: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM task_browser_wait WHERE task_id=?)")
+            .bind(id).fetch_one(&mut *tx).await?;
+        ensure!(!handoff, "请先在浏览器页面完成或放弃接管");
         let pending:i64=sqlx::query_scalar("SELECT COUNT(*) FROM task_invocations i JOIN task_runtime r ON r.task_id=i.task_id WHERE r.root_id=? AND i.state='started'")
             .bind(id).fetch_one(&mut *tx).await?;
         ensure!(pending == 0, "外部动作结果未确认，不能自动恢复");
@@ -397,6 +420,13 @@ async fn control_inner(
         .await?;
     }
     record_event_static(&mut tx, id, "control", json!({"action":action,"text":text})).await?;
+    let ended: Vec<String> = sqlx::query_scalar(
+        "SELECT r.task_id FROM task_runtime r JOIN task_archive_queue q USING(task_id)
+         WHERE r.root_id=? AND r.phase='cancelled'"
+    ).bind(id).fetch_all(&mut *tx).await?;
+    for child in ended {
+        super::archive::capture(&mut tx, &child).await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -462,6 +492,7 @@ pub async fn wake_parents(path: &Path) -> Result<()> {
         tx.execute("UPDATE task_runtime SET phase='failed',delivery_state='none',final_text=NULL,stop_reason=?2,updated_at=unixepoch() WHERE task_id=?1",
             params![id,error]).await?;
         record_event_static(&mut tx, &id, "failed", json!({"error":error})).await?;
+        super::archive::capture(&mut tx, &id).await?;
     }
     let rows=sqlx::query("SELECT p.task_id,p.history FROM task_runtime p WHERE p.phase='waiting_children' AND NOT EXISTS(SELECT 1 FROM task_runtime r JOIN tasks t USING(task_id) WHERE r.parent_id=p.task_id AND t.state='running') LIMIT 16")
         .fetch_all(&mut *tx).await?;

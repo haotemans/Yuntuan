@@ -1,5 +1,5 @@
 //! 备份系统（docs/changes/backup-page-workbench.md 裁决 Q-B01..Q-B07）：
-//! 数据 = yuantuan.db + memes/ + artifacts/ + plugins/（暂不存在也跳过）
+//! 数据 = yuantuan.db + memes/ + artifacts/ + archive/tasks/ + plugins/（不存在则跳过）
 //! 出物 = data/backups/<UTC>.tar.gz
 //! 推送 = 启用时 git add+commit+push 到配置的 GitHub 私有仓
 //! 滚动 = 本地 backups/ 保留最近 keep_days 天（默认 7）
@@ -57,7 +57,7 @@ pub struct BackupArtifact {
 }
 
 /// 备份范围（相对 data/ 的路径）。logs/backups 不入备份。
-const INCLUDE: &[&str] = &["yuantuan.db", "memes", "artifacts", "plugins"];
+const INCLUDE: &[&str] = &["yuantuan.db", "memes", "artifacts", "archive/tasks", "plugins"];
 const RESTORE_PENDING: &str = ".restore-pending";
 
 /// 执行一次备份：tar.gz → 滚动清理 → 可选 git push

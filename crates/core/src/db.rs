@@ -469,6 +469,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     "#),
     ("V0.31 云团自身经验", include_str!("db/self_experience_v31.sql")),
     ("V0.32 任务成果副本", include_str!("db/task_artifacts_v32.sql")),
+    ("V0.33 工作区、浏览器接管和任务归档", include_str!("db/task_workbench_v33.sql")),
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -567,6 +568,15 @@ pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {
                 "TEXT NOT NULL DEFAULT '[]'",
             )
             .await?;
+        }
+        if version == 33 {
+            // V32 requires a legacy outbox slot. File and browser outputs have no QQ side effects.
+            let upgraded: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('task_artifacts') WHERE name='source_key')"
+            ).fetch_one(&mut *tx).await?;
+            if !upgraded {
+                tx.execute_batch(include_str!("db/task_outputs_v33.sql")).await?;
+            }
         }
         tx.execute_batch(sql)
             .await

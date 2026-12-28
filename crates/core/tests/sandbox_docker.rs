@@ -17,6 +17,87 @@ fn ctx(id: &str) -> ToolCtx {
     }
 }
 
+#[tokio::test]
+#[ignore = "requires the Linux task workspace image"]
+async fn files_share_the_task_volume_but_never_a_host_path_or_another_task() {
+    use serde_json::Value;
+    use yuantuan_core::{
+        agent::{
+            artifacts,
+            workbench::{self, Grant},
+        },
+        db,
+        tools::sandbox::files,
+    };
+    let ns = format!("yt-fs-{:016x}", rand::random::<u64>());
+    let dir = std::env::temp_dir().join(&ns);
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("yuantuan.db");
+    let mut c = db::connect(&path).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    let cfg = SandboxConfig {
+        enabled: true,
+        namespace: ns.clone(),
+        ..Default::default()
+    };
+    let first = workbench::create(&path, "workspace one").await.unwrap();
+    let second = workbench::create(&path, "workspace two").await.unwrap();
+    let a = Grant::load(&path, &first, 1, None).await.unwrap();
+    let b = Grant::load(&path, &second, 1, None).await.unwrap();
+    let op = |action: &'static str, args: Value| {
+        files::operate(
+            &path,
+            &cfg,
+            &a,
+            action,
+            serde_json::from_value(args).unwrap(),
+            None,
+        )
+    };
+    let result: anyhow::Result<()> = async {
+        for bad in ["/etc/passwd","..","../secret","out/../../x","a\\b",".home/config","file://abc","out//name"] {
+            assert!(op("file.read",json!({"path":bad})).await.is_err());
+        }
+        op("file.write",json!({"path":"out/工作 1.txt","text":"hello"})).await?;
+        assert!(op("file.write",json!({"path":"out/工作 1.txt","text":"overwritten"})).await.is_err());
+        assert_eq!(op("file.read",json!({"path":"out/工作 1.txt"})).await?["text"],"hello");
+        let shell = SandboxExecTool::new(cfg.clone())?;
+        let status = shell.call(&ctx(&first),json!({"command":"set -e; test -f 'out/工作 1.txt'; ln -s /etc/passwd bad; ln -s out redirect; ln 'out/工作 1.txt' second; mkfifo pipe; printf 'one' > out/new.txt; printf '\\000' > bytes; truncate -s 8388609 huge"})).await?;
+        assert_eq!(status.data["exit_code"],0);
+        for invalid in ["bad","redirect/new.txt","second","pipe","huge","out"] {
+            assert!(op("file.export",json!({"path":invalid})).await.is_err());
+        }
+        assert_eq!(op("file.read",json!({"path":"bytes"})).await?["binary"],true);
+        assert_eq!(op("file.list",json!({"path":"out"})).await?["entries"][0]["name"],"new.txt");
+        let saved = op("file.export",json!({"path":"out/new.txt"})).await?;
+        let id = saved["artifact_id"].as_str().unwrap();
+        assert_eq!(op("artifact.register",json!({"path":"out/new.txt"})).await?["artifact_id"],id);
+        assert_eq!(artifacts::download(&path,&first,id).await?.1,b"one");
+        let import = json!({"path":"copy.txt","artifact_id":id});
+        assert!(files::operate(&path,&cfg,&b,"file.import",serde_json::from_value(import.clone())?,None).await.is_err());
+        assert!(files::operate(&path,&cfg,&b,"file.read",serde_json::from_value(json!({"path":"out/new.txt"}))?,None).await.is_err());
+        op("file.import",import).await?;
+        assert_eq!(op("file.read",json!({"path":"copy.txt"})).await?["text"],"one");
+        shell.call(&ctx(&first),json!({"command":"printf two > out/new.txt"})).await?;
+        let changed = op("file.export",json!({"path":"out/new.txt"})).await?;
+        assert_ne!(changed["artifact_id"],id);
+        assert_eq!(artifacts::list(&mut c,&first,1).await?[0]["parent_artifact_id"],id);
+        let outbox:i64 = sqlx::query_scalar("SELECT COUNT(*) FROM task_outbox").fetch_one(&mut *c).await?;
+        assert_eq!(outbox,0);
+        workbench::finish(&path,&first,1,"done").await?;
+        assert!(op("file.write",json!({"path":"late","text":"stale"})).await.is_err());
+        Ok(())
+    }.await;
+    for id in [&first, &second] {
+        let _ = docker(&["volume", "rm", &format!("{ns}-workspace-{id}")]).await;
+    }
+    let pool = c.database();
+    drop(c);
+    pool.close().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+    result.unwrap();
+}
+
 async fn docker(args: &[&str]) -> std::process::Output {
     tokio::time::timeout(
         Duration::from_secs(10),

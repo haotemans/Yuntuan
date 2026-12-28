@@ -107,9 +107,17 @@ bash deploy/sandbox/verify.sh
 - 工作卷**不会自动删除，也没有逐任务磁盘配额**。应为专用 daemon 的数据目录配置容量约束并安排运维清理；没有复用跨任务包缓存。默认关闭沙箱，适合先在受控任务中验收。
 - 查看容器：`docker ps -a --filter label=yuantuan.sandbox=yuantuan`。查看工作卷：`docker volume ls --filter name=yuantuan-workspace-`。这些命令都必须指向沙箱 daemon。
 - 任务完成且文件已取出后，由管理员针对明确的卷执行 `docker volume rm <完整卷名>`。不要对整个服务器执行 volume prune 作为沙箱清理。
-- 文件目前留在命名卷，不属于后端 `data/artifacts`，也不进入现有备份。管理员可通过临时只读挂载该卷的容器提取文件；网页下载、产物导出 API、自动保留/回收、私有仓凭据和长期开发服务待后续实现。
+- 命名卷不纳入备份。需要保留的文件应在[任务回放](../features/core/tasks.md#沙箱文件和浏览器)中保存为成果，已保存的副本与归档 JSON 随数据目录备份。尚无自动卷回收。
 
-后续统一成果和归档设计见 [ADR-0020](../adr/0020-task-artifacts-browser-archive.md)。在该设计落地前，沙箱卷仍不是 `artifact_id` 目录，不能通过任务页下载，也不能把命名卷路径写入模型可见结果。浏览器服务、文件桥接和归档索引都属于后续阶段，不能由当前 `sandbox_exec` 的容器测试代替验收。
+## 文件桥和任务浏览器
+
+启用沙箱并通过预检后，文件操作在同一任务卷的独立容器运行，固定使用 Python 3 的隔离模式。只读操作以只读方式挂载。文件容器和浏览器始终使用 [Docker none 网络](https://docs.docker.com/engine/network/drivers/none/)，即使 Bash 选择 bridge 也不改变此限制。
+
+浏览器为独立的 [Linux 镜像](../../deploy/browser/Dockerfile)。部署时从同一 main 提交的 GitHub Actions 下载 `yuantuan-browser-linux-x86_64`，校验制品摘要和内部 `yuantuan-browser.sha256`，在应用使用的专用沙箱 daemon 加载 `yuantuan-browser.tar.gz`。核对镜像 `yuantuan-task-browser:ci-<提交>` 的 revision 标签后再标记为 `yuantuan-task-browser:v1`。重启应用进行协议检查。缺少兼容镜像只关闭浏览器入口，不要求常驻容器或额外端口。
+
+每个实例最多一个会话。按需创建只读、非 root、无宿主挂载的 Chromium 容器，限制 1 CPU、512 MiB、128 进程、3 分钟空闲和 10 分钟总时长。浏览器使用 [Playwright 路由](https://playwright.dev/docs/api/class-route) 和 [独立上下文](https://playwright.dev/docs/api/class-browsercontext)，禁用服务工作线程和 WebSocket。网页请求经标准流交给宿主校验并转发。只允许公网域名的默认 HTTP(S) 端口，限制跳转、固定每次解析得到的地址，拒绝本地、私网及特殊地址。地址范围参考 IANA 的 [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) 和 [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/) 注册表。每次操作最多转发 64 个请求，单响应最多 8 MiB，交给页面的响应体合计最多 24 MiB。
+
+自动操作只转发 GET 和 HEAD，不携带管理员登录状态。人工接管后浏览器只能由面板原会话使用。填写或上传后将后续请求锁定在当前 HTTPS 来源，另开地址将重建上下文。POST 须逐次确认。浏览器的单页、网络、验证码和交互控件限制可能导致特定站点无法使用。提交遇到中断时，先在站点核实结果。验证路径和未实现项见 [ADR-0020](../adr/0020-task-artifacts-browser-archive.md)。
 
 ## 验证状态
 

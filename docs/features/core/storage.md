@@ -8,7 +8,11 @@
 
 ## 实际行为
 
-当前数据库版本为 V32。[任务成果迁移](../../../crates/core/src/db/task_artifacts_v32.sql) 新增 `task_artifacts`，以任务和版本关联原有 `task_outbox`，并以附件序号避免重复登记。升级不回填文件、不修改历史投递。文件保存在数据目录下的 `artifacts/tasks/<task_id>/<artifact_id>/content`，详见[任务成果](tasks.md#任务成果)。各模块的升级回归使用 `db::SCHEMA_VERSION` 检查是否应用完整迁移序列。
+早期无 `task_runtime` 的终态任务只加入归档队列，保留任务表和事件原样。索引以 0 和 unknown 标识缺失的版本和会话类型，JSON 保留 null。工具检索明确排除这些归档。
+
+当前数据库版本为 V33。[成果扩展](../../../crates/core/src/db/task_outputs_v33.sql) 保留 [V32](../../../crates/core/src/db/task_artifacts_v32.sql) 的 ID、版本链与附件序号，改由任务外键约束无投递的沙箱与浏览器成果。每条记录只使用附件序号或受控来源键之一。内容仍位于 `artifacts/tasks/<task_id>/<artifact_id>/content`。详见[任务成果](tasks.md#任务成果)。
+
+[归档迁移](../../../crates/core/src/db/task_workbench_v33.sql) 新增终态快照、回填队列、浏览器等待原因及发送尝试时间。快照正文和索引字段不可原地修订，文件写入状态可更新。历史终态入队，未记录的旧发送时间不补猜。迁移不移动成果、重跑任务或重发消息。升级回归使用 `db::SCHEMA_VERSION` 检查完整迁移序列。
 
 V31 的[自身经验迁移](../../../crates/core/src/db/self_experience_v31.sql)新增 `self_experiences` 与 `self_experience_paused`。每条经验以反馈消息为主键，提问、回复和反馈均有消息外键。删除来源联动移除经验，修改正文、归属、引用或时间时由触发器使相关经验失效。复盘沿用 `memory_progress` 和 `memory_batches` 的独立 `experience` 阶段，结果和游标同事务保存。升级不重写既有人设、消息、渠道资料和归纳进度。回归见[自身经验](../../../crates/core/tests/self_experience.rs)。
 

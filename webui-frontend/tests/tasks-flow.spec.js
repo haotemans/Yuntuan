@@ -2,6 +2,297 @@ import { expectCentered } from './modal-geometry.js'
 import { expect, test } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 
+for (const width of [1440, 390]) {
+  test('browser takeover binds one-use tickets and confirms one submit at ' + width, async ({ page }) => {
+    test.setTimeout(60000)
+    await page.setViewportSize({ width: 1024, height: 640 })
+    await page.setContent('<main style="padding:80px;font:24px sans-serif"><h1>Project reports</h1><p>Weekly summary</p><a href="#">Download report</a></main>')
+    const preview = (await page.screenshot({ type: 'jpeg' })).toString('base64')
+    await page.setViewportSize({ width, height: 960 })
+    await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
+    await page.routeWebSocket('**/ws**', () => {})
+    const commands = []
+    let ticket, waiting = true
+    await page.route('**/api/**', async route => {
+      const req = route.request(), path = new URL(req.url()).pathname
+      if (path === '/api/tasks') return route.fulfill({ json: { tasks: [
+        { task_id: 'agent1', goal: '保存公开报告', state: 'running', execution_kind: 'agent', used_calls: 2, budget_max_calls: 8, created_at: 1800000000 },
+      ] } })
+      if (path.endsWith('/runtime')) return route.fulfill({ json: {
+        runtime: { revision: 3, phase: waiting ? 'waiting_input' : 'queued' },
+        workspace: { files: true, browser: true, browser_wait: waiting ? 'confirmation' : null },
+      } })
+      if (path.endsWith('/browser')) {
+        const data = req.postDataJSON()
+        expect(data.revision).toBe(3)
+        expect(data.ticket).toBe(ticket)
+        expect(req.url()).not.toContain('one-time-')
+        const cmd = data.command
+        commands.push(cmd)
+        ticket = 'one-time-' + commands.length
+        if (cmd.op === 'back') {
+          return route.fulfill({ json: { ticket, expires_in: 180, error: '返回失败，请核实网页状态' } })
+        }
+        if (cmd.op === 'complete') {
+          waiting = false
+          return route.fulfill({ json: { closed: true } })
+        }
+        return route.fulfill({ json: {
+          ticket, preview, expires_in: 180, title: 'Project reports', origin: 'https://fixture.example',
+          controls: [{ reference: 1, label: '周报', kind: 'link' }, { reference: 2, label: '搜索', kind: 'field' }],
+          artifact: cmd.op === 'download' ? { original_name: 'report.csv' } : null,
+        } })
+      }
+      return route.fulfill({ json: {} })
+    })
+    const button = name => page.getByRole('button', { name, exact: true })
+    await page.goto('/tasks')
+    await expect(button('继续')).toHaveCount(0)
+    await button('接管浏览器').click()
+    const image = page.getByAltText('浏览器当前页面')
+    await expect(image).toBeVisible()
+    await expect(page.getByText('已接管 · 人工确认')).toBeVisible()
+    await button('原始大小').click()
+    await expect.poll(() => image.evaluate(e => e.clientWidth)).toBe(1024)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await button('适应宽度').click()
+    await expect.poll(() => image.evaluate(e => e.clientWidth)).toBeLessThan(width)
+    await image.scrollIntoViewIfNeeded()
+    await mkdir('../data/artifacts', { recursive: true })
+    await page.screenshot({ path: '../data/artifacts/tasks-unified-browser-' + width + '.png' })
+    await button('后退').click()
+    await expect(page.getByText('返回失败，请核实网页状态')).toBeVisible()
+    await expect(image).toHaveCount(0)
+    await button('重新获取画面').click()
+    await expect(image).toBeVisible()
+    await image.click()
+    await expect.poll(() => commands.at(-1).op).toBe('click')
+    expect(commands.at(-1).x).toBeGreaterThan(490)
+    expect(commands.at(-1).x).toBeLessThan(530)
+    expect(commands.at(-1).allow_post).toBe(false)
+    await button('输入 搜索').click()
+    await page.getByLabel('网页输入内容').fill('示例查询')
+    await button('填入网页').click()
+    await expect(page.getByLabel('网页输入内容')).toHaveCount(0)
+    expect(commands.at(-1)).toMatchObject({ op: 'fill', reference: 2, text: '示例查询' })
+    await button('允许下一次提交').click()
+    await button('回车').click()
+    await expect.poll(() => commands.at(-1).op).toBe('enter')
+    expect(commands.at(-1).allow_post).toBe(true)
+    await button('链接 周报').click()
+    await button('下载为成果').click()
+    await expect(page.getByText('已保存成果 report.csv')).toBeVisible()
+    expect(commands.at(-1)).toMatchObject({ op: 'download', reference: 1, allow_post: false })
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('one-time-')
+    await button('完成接管').click()
+    await expect(page.getByText('排队中', { exact: true })).toBeVisible()
+    await expect(image).toHaveCount(0)
+    expect(commands.map(c => c.op)).toEqual(['claim', 'back', 'observe', 'click', 'fill', 'enter', 'download', 'complete'])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
+
+test('early tasks keep unknown fields and clear the verified badge after a failed reread', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
+  await page.routeWebSocket('**/ws**', () => {})
+  const snapshot = { task_id: 'early', goal: '早期报告', state: 'finished', actor: 'user', chat_id: 'room',
+    version: 1, revision: 0, sha256: '3'.repeat(64), files: 0, finished_at: 1800000480, file_state: 'ready' }
+  let reads = 0
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/tasks/archives') return route.fulfill({ json: { archives: [snapshot], total: 1, page: 1 } })
+    if (path === '/api/tasks/early/archives/1') {
+      if (++reads > 1) return route.fulfill({ status: 404, json: { error: '归档未通过完整性校验' } })
+      return route.fulfill({ json: { ...snapshot, revision: null,
+        scope: { channel: 'unknown', chat_type: null, actor: 'user', chat_id: 'room', admin_only: true },
+        budget: { used_calls: null, max_calls: 10 } } })
+    }
+    return route.fulfill({ json: {} })
+  })
+  await page.goto('/tasks')
+  await page.getByRole('tab', { name: '任务归档' }).click()
+  const open = page.getByRole('button', { name: '查看快照' })
+  await open.click()
+  const content = page.getByRole('group', { name: '归档内容' })
+  await expect(content).toContainText('未记录会话类型，仅管理员可查看')
+  await expect(content).toContainText('未记录模型调用次数')
+  await expect(content).not.toContainText('null')
+  await expect(page.getByText('已校验', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '收起快照' }).click()
+  await open.click()
+  await expect(page.getByText('待核查', { exact: true })).toBeVisible()
+  await expect(page.getByText('已校验', { exact: true })).toHaveCount(0)
+  await expect(content).toHaveCount(0)
+})
+
+for (const width of [1440, 390]) {
+  test('workspace text, upload, export and archive search at ' + width, async ({ page }) => {
+    test.setTimeout(75000)
+    await page.setViewportSize({ width, height: 930 })
+    await page.addInitScript(() => localStorage.setItem('yt_token', 'test-only'))
+    await page.routeWebSocket('**/ws**', () => {})
+    const workspace = { files: true, browser: true }
+    const goal = '整理本周实验记录'
+    const hash = 'a2c947b183d0'.repeat(5) + 'f100'
+    const snapshot = { task_id: 'w1', goal, actor: 'admin:workspace', state: 'finished',
+      version: 1, revision: 1, summary: '核对两份记录', sha256: hash, files: 1,
+      finished_at: 1800000480, created_at: 1800000480, file_state: 'ready' }
+    const artifact = { artifact_id: 'b'.repeat(32), original_name: '核对.txt', sha256: hash,
+      media_type: 'text/plain', size_bytes: 14, task_revision: 1, created_by: 'workspace' }
+    const entries = [{ name: '周报.txt', directory: false, size_bytes: 36 }]
+    let phase = '', saved = false, lastQuery = null
+    const actions = []
+    const preview = (await page.screenshot({ type: 'jpeg' })).toString('base64')
+    const browserOps = []
+    await page.route('**/api/**', async route => {
+      const req = route.request(), url = new URL(req.url()), path = url.pathname
+      if (path.startsWith('/api/tasks')) expect(req.headers().authorization).toBe('Bearer test-only')
+      if (path === '/api/tasks') return route.fulfill({ json: { workspace, tasks: !phase ? [] : [
+        { task_id: 'w1', goal, execution_kind: 'workspace', state: phase === 'manual' ? 'running' : 'finished', created_at: 1800000000 },
+      ] } })
+      if (path === '/api/tasks/workspaces') {
+        expect(req.postDataJSON()).toEqual({ title: goal })
+        phase = 'manual'
+        return route.fulfill({ json: { task_id: 'w1', revision: 1 } })
+      }
+      if (path.endsWith('/events')) return route.fulfill({ json: { events: [] } })
+      if (path.endsWith('/runtime')) return route.fulfill({ json: {
+        runtime: { phase, revision: 1 }, workspace, artifacts: saved ? [artifact] : [],
+        archives: phase === 'finished' ? [snapshot] : [],
+      } })
+      if (path.endsWith('/browser')) {
+        const { command, ticket } = req.postDataJSON()
+        expect(ticket).toBe(browserOps.length ? 'manual-' + browserOps.length : undefined)
+        browserOps.push(command.op)
+        if (command.op === 'close') return route.fulfill({ json: { closed: true } })
+        return route.fulfill({ json: {
+          ticket: 'manual-' + browserOps.length, expires_in: 180,
+          ...(command.op === 'claim' ? {} : { preview, title: '工作区网站', origin: 'https://fixture.example' }),
+        } })
+      }
+      if (path.endsWith('/files')) {
+        const { action, revision, arguments: args } = req.postDataJSON()
+        expect(revision).toBe(1)
+        actions.push(action)
+        if (action === 'file.list') return route.fulfill({ json: { entries, total: entries.length, has_more: false } })
+        if (action === 'file.write') {
+          expect(args.text).toBe('核对完成')
+          if (args.path === '周报.txt') return route.fulfill({ status: 409, json: { error: '同名文件已存在，请换个名称' } })
+          entries.push({ name: args.path, directory: false, size_bytes: 14 })
+          return route.fulfill({ json: { size_bytes: 14 } })
+        }
+        if (action === 'file.read') return route.fulfill({ json: { text: '核对完成', size_bytes: 14 } })
+        if (action === 'file.export') {
+          expect(args.path).toBe('核对.txt')
+          saved = true
+          return route.fulfill({ json: artifact })
+        }
+        if (action === 'file.import') {
+          expect(args.artifact_id).toBe(artifact.artifact_id)
+          entries.push({ name: args.path, directory: false, size_bytes: 14 })
+          return route.fulfill({ json: { size_bytes: 14 } })
+        }
+      }
+      if (path.endsWith('/files/upload')) {
+        expect(url.searchParams.get('path')).toBe('input.csv')
+        expect(req.postDataBuffer().toString()).toBe('demo')
+        entries.push({ name: 'input.csv', directory: false, size_bytes: 4 })
+        return route.fulfill({ json: { size_bytes: 4 } })
+      }
+      if (path.endsWith('/finish')) {
+        expect(req.postDataJSON()).toEqual({ revision: 1, summary: snapshot.summary })
+        phase = 'finished'
+        return route.fulfill({ json: { archived: true } })
+      }
+      if (path.endsWith('/archives/1')) return route.fulfill({ json: {
+        ...snapshot, initial_goal: goal, scope: { channel: 'admin', actor: 'admin:workspace', chat_type: 'private', chat_id: 'workspace' },
+        budget: { used_calls: 0, max_calls: 0 },
+        artifacts: [{ name: '核对.txt', revision: 1, sha256: hash }], summary_source: 'administrator',
+      } })
+      if (path.endsWith('/archives')) {
+        lastQuery = Object.fromEntries(url.searchParams)
+        return route.fulfill({ json: { archives: [snapshot], total: 1, page: 1, has_more: false } })
+      }
+      return route.fulfill({ json: {} })
+    })
+    const button = name => page.getByRole('button', { name, exact: true })
+    const tab = name => page.getByRole('tab', { name, exact: true })
+    await page.goto('/tasks')
+    await expect(page.getByText('暂无执行记录')).toBeVisible()
+    await button('新建工作区').click()
+    await page.getByLabel('工作区名称').fill(goal)
+    await button('创建工作区').click()
+    await expect(button('预览 周报.txt')).toBeVisible()
+    await expect(button('暂停')).toHaveCount(0)
+    await button('新建文本').click()
+    await page.getByLabel('相对文件名').fill('周报.txt')
+    await page.getByLabel('文件正文').fill('核对完成')
+    await button('写入文件').click()
+    await expect(page.getByRole('alert')).toContainText('同名文件已存在')
+    await page.getByLabel('相对文件名').fill('核对.txt')
+    await button('写入文件').click()
+    await button('预览 核对.txt').click()
+    await expect(page.getByRole('group', { name: '文件预览' })).toContainText('核对完成')
+    await button('保存成果').last().click()
+    await expect(page.getByRole('group', { name: '任务成果' })).toContainText('核对.txt')
+    await mkdir('../data/artifacts', { recursive: true })
+    await page.screenshot({ path: '../data/artifacts/tasks-unified-files-' + width + '.png' })
+    await button('编辑副本').click()
+    await expect(page.getByLabel('相对文件名')).toHaveValue('核对 (副本).txt')
+    await expect(page.getByLabel('文件正文')).toHaveValue('核对完成')
+    await button('取消').click()
+    await button('导入成果').click()
+    await button('选择 核对.txt').click()
+    await page.getByLabel('相对文件名').fill('复本.txt')
+    await button('确认导入').click()
+    await expect(button('预览 复本.txt')).toBeVisible()
+    const chooser = page.waitForEvent('filechooser')
+    await button('上传文件').click()
+    await (await chooser).setFiles({ name: 'input.csv', mimeType: 'text/csv', buffer: Buffer.from('demo') })
+    await expect(button('预览 input.csv')).toBeVisible()
+    await tab('浏览器').click()
+    await page.getByLabel('网页地址').fill('https://fixture.example/')
+    await button('打开网页').click()
+    await expect(page.getByText('工作区网站')).toBeVisible()
+    await button('允许下一次提交').click()
+    await tab('沙箱文件').click()
+    await expect(button('预览 input.csv')).toBeVisible()
+    await tab('浏览器').click()
+    await expect(page.getByText('工作区网站')).toBeVisible()
+    await expect(button('允许下一次提交')).toBeVisible()
+    await button('关闭浏览器').click()
+    await expect(button('关闭浏览器')).toHaveCount(0)
+    expect(browserOps).toEqual(['claim', 'open', 'observe', 'close'])
+    await button('结束并归档').click()
+    await page.getByLabel('归档说明').fill(snapshot.summary)
+    await button('确认归档').click()
+    await expect(page.getByRole('group', { name: '归档版本' })).toContainText('归档 #1')
+    await expect(button('结束并归档')).toHaveCount(0)
+    await tab('任务归档').click()
+    await page.getByLabel('查询关键词').fill('核对')
+    await button('更多条件').click()
+    await page.getByLabel('归档请求者').fill('admin:workspace')
+    await page.getByLabel('开始日期').fill('2025-01-02')
+    await button('查询归档').click()
+    await expect.poll(() => lastQuery?.q).toBe('核对')
+    expect(lastQuery.actor).toBe('admin:workspace')
+    expect(+lastQuery.from_ts).toBeGreaterThan(0)
+    await button('查看快照').click()
+    await expect(page.getByRole('group', { name: '归档内容' })).toContainText('管理员说明 · 核对两份记录')
+    await expect(page.getByRole('group', { name: '归档内容' })).toContainText('管理员手动工作区')
+    const download = page.waitForEvent('download')
+    await button('下载 JSON').click()
+    expect((await download).suggestedFilename()).toBe('task-w1-v1.json')
+    await page.screenshot({ path: '../data/artifacts/tasks-unified-archive-' + width + '.png' })
+    await button('查看任务').click()
+    await tab('沙箱文件').click()
+    await expect(button('预览 input.csv')).toBeVisible()
+    await expect(button('新建文本')).toHaveCount(0)
+    expect(actions.filter(a => a === 'file.export')).toHaveLength(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
+
 for (const width of [1280, 390]) {
   test(`unified replay paginates and filters read-only skill receipts at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })

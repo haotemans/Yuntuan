@@ -25,7 +25,7 @@ pub async fn list(
     Query(q): Query<TasksQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let kind = q.kind.as_deref().unwrap_or("agent");
-    if !["all", "agent", "skill"].contains(&kind) || q.page.is_some_and(|p| p < 1) {
+    if !["all", "agent", "skill", "workspace"].contains(&kind) || q.page.is_some_and(|p| p < 1) {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({"error":"执行类型或页码无效"})),
@@ -59,14 +59,16 @@ pub async fn list(
         .map_err(|_| err("执行记录格式无效"))?;
     tx.commit().await.map_err(|_| err("读取执行记录失败"))?;
     Ok(Json(
-        json!({"tasks":rows,"total":total,"page":page,"page_size":limit,"has_more":page*limit<total}),
+        json!({"tasks":rows,"total":total,"page":page,"page_size":limit,"has_more":page*limit<total,
+            "workspace":crate::workbench_api::availability(&state)}),
     ))
 }
 
 // Read-only projection: existing skill receipts are never rewritten as Agent tasks.
 const EXECUTIONS:&str="WITH executions AS (
  SELECT task_id,goal,state,budget_max_calls,used_calls,created_by_pid,chat_id,created_at,finished_at,
- 'agent' AS execution_kind,NULL AS skill_name,NULL AS skill_state FROM tasks
+ CASE WHEN created_by_pid='admin:workspace' THEN 'workspace' ELSE 'agent' END AS execution_kind,
+ NULL AS skill_name,NULL AS skill_state FROM tasks
  UNION ALL
  SELECT 'skill_'||id,name,
  CASE WHEN state='succeeded' THEN 'finished' WHEN state IN ('failed','rejected') THEN 'failed'
@@ -196,9 +198,10 @@ pub async fn download_artifact(
     let (name, bytes) = artifacts::download(&state.db_path, &task, &id).await.map_err(|_| (
         StatusCode::NOT_FOUND, Json(json!({"error":"成果不存在或未通过完整性校验"}))
     ))?;
-    // Only plugin media extensions may be suggested directly to the browser.
+    // Serve as an attachment. Keep unfamiliar extensions out of the suggested name.
     let safe_name = match name.rsplit_once('.') {
-        Some((_, "png" | "gif" | "jpg" | "jpeg" | "webp" | "mp4")) => name,
+        Some((_, "png" | "gif" | "jpg" | "jpeg" | "webp" | "mp4" | "pdf" | "txt" | "md"
+            | "json" | "csv" | "tsv" | "xlsx" | "pptx" | "docx" | "zip")) => name,
         _ => format!("{id}.bin"),
     };
     let filename: String = safe_name.bytes().map(|b| format!("%{b:02X}")).collect();

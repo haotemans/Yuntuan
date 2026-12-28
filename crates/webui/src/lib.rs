@@ -26,6 +26,7 @@ mod schedule_api;
 mod state;
 mod static_files;
 mod tasks_api;
+mod workbench_api;
 mod ws;
 
 use anyhow::{Context, Result};
@@ -155,6 +156,14 @@ pub async fn serve_on(
         .route("/api/tasks/{id}/control", post(runtime_api::control))
         .route("/api/tasks/{id}/artifacts", post(tasks_api::save_artifact))
         .route("/api/tasks/{id}/artifacts/{artifact}", get(tasks_api::download_artifact))
+        .route("/api/tasks/workspaces", post(workbench_api::create))
+        .route("/api/tasks/{id}/finish", post(workbench_api::finish))
+        .route("/api/tasks/{id}/files", post(workbench_api::operate))
+        .route("/api/tasks/{id}/files/upload", post(workbench_api::upload).layer(
+            axum::extract::DefaultBodyLimit::max(yuantuan_core::agent::artifacts::BRIDGE_LIMIT)))
+        .route("/api/tasks/{id}/browser", post(workbench_api::browser))
+        .route("/api/tasks/archives", get(workbench_api::archives))
+        .route("/api/tasks/{id}/archives/{version}", get(workbench_api::download))
         .route("/api/tasks", get(tasks_api::list))
         .route("/api/tasks/{id}/events", get(tasks_api::events))
         .route("/api/kb/status", get(kb_status))

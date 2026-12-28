@@ -201,11 +201,26 @@ async fn main() -> Result<()> {
 
     // 由构建清单生成插件目录，宿主统一校验配置并装配能力。
     let tools_registry = yuantuan_core::tools::Registry::new();
+    tools_registry.register(yuantuan_core::agent::archive::SearchTool(db_path.clone()));
+    {
+        let path = db_path.clone();
+        supervisor.spawn("task_archives", move || yuantuan_core::agent::archive::spawn(path.clone()));
+    }
+    let mut browser = None;
     if cfg.sandbox.enabled {
         let sandbox = yuantuan_core::tools::sandbox::SandboxExecTool::new(cfg.sandbox.clone())?;
         match sandbox.check_available().await {
             Ok(()) => {
+                yuantuan_core::tools::sandbox::files::register(&tools_registry, &db_path, &cfg.sandbox);
                 tools_registry.register(sandbox);
+                match yuantuan_core::tools::sandbox::browser::Browser::new(&db_path, &cfg.sandbox).await {
+                    Ok(ready) => {
+                        tools_registry.register_arc(ready.clone());
+                        browser = Some(ready);
+                        info!("任务浏览器已就绪");
+                    }
+                    Err(error) => warn!(%error, "任务浏览器未启用，文件工作区仍可使用"),
+                }
                 info!(image = %cfg.sandbox.image, "Docker 开发沙箱已就绪");
             }
             Err(error) => warn!(%error, "Bash 环境不可用，未注册 sandbox_exec；请在定时任务页查看状态，修复后重启"),
@@ -519,6 +534,7 @@ async fn main() -> Result<()> {
             },
         )],
         sandbox: cfg.sandbox.clone(),
+        browser,
         extensions: Some(extensions.clone()),
         account_owner: cfg.security.super_admin_qq,
         management:Some(management),
@@ -583,6 +599,7 @@ async fn finish_shutdown(
     for name in [
         "pipeline",
         "task_runner",
+        "task_archives",
         "steal_listener",
         "scheduled_tools",
     ] {

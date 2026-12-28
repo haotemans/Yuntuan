@@ -179,11 +179,21 @@ pub async fn task(State(s): State<AppState>, Path(id): Path<String>) -> Response
         .await
         .map_err(error)?;
     let Some(r) = row else {
-        return Ok(Json(json!({"runtime":null})));
+        let archives=yuantuan_core::agent::archive::versions(&mut c,&id).await
+            .map_err(|_|error("读取历史归档失败"))?;
+        return Ok(Json(json!({"runtime":null,"archives":archives})));
     };
     let revision = r.try_get::<i64, _>("revision").map_err(error)?;
     let artifacts = yuantuan_core::agent::artifacts::list(&mut c, &id, revision)
         .await.map_err(|_| error("读取任务成果失败"))?;
+    let archives = yuantuan_core::agent::archive::versions(&mut c, &id)
+        .await.map_err(|_| error("读取任务归档失败"))?;
+    let deliveries = yuantuan_core::agent::archive::deliveries(&mut c, &id)
+        .await.map_err(|_| error("读取交付回执失败"))?;
+    let mut workspace = crate::workbench_api::availability(&s);
+    let wait: Option<String> = sqlx::query_scalar("SELECT reason FROM task_browser_wait WHERE task_id=? AND revision=?")
+        .bind(&id).bind(revision).fetch_optional(&mut *c).await.map_err(error)?;
+    workspace["browser_wait"] = json!(wait);
     let brief = yuantuan_core::agent::brief::current(&mut c, &id)
         .await
         .map_err(error)?;
@@ -192,6 +202,7 @@ pub async fn task(State(s): State<AppState>, Path(id): Path<String>) -> Response
     let calls=sqlx::query("SELECT i.id,i.tool_name,i.state,i.revision,i.started_at,i.finished_at,m.call_id,m.protocol,m.status,m.error_json,m.elapsed_ms FROM task_invocations i LEFT JOIN tool_invocation_records m ON m.invocation_id=i.id WHERE i.task_id=? ORDER BY i.started_at,i.id LIMIT 100").bind(&id).fetch_all(&mut *c).await.map_err(error)?;
     let calls:Result<Vec<_>,sqlx::Error>=calls.iter().map(|r|Ok(json!({"id":r.try_get::<String,_>("id")?,"tool":r.try_get::<String,_>("tool_name")?,"call_id":r.try_get::<Option<String>,_>("call_id")?,"revision":r.try_get::<i64,_>("revision")?,"protocol":r.try_get::<Option<String>,_>("protocol")?,"status":r.try_get::<Option<String>,_>("status")?,"error":r.try_get::<Option<String>,_>("error_json")?.and_then(|v|serde_json::from_str::<Value>(&v).ok()),"elapsed_ms":r.try_get::<Option<i64>,_>("elapsed_ms")?,"state":r.try_get::<String,_>("state")?,"started_at":r.try_get::<i64,_>("started_at")?,"finished_at":r.try_get::<Option<i64>,_>("finished_at")?}))).collect();
     Ok(Json(
-        json!({"runtime":{"root_id":r.try_get::<String,_>("root_id").map_err(error)?,"parent_id":r.try_get::<Option<String>,_>("parent_id").map_err(error)?,"phase":r.try_get::<String,_>("phase").map_err(error)?,"revision":r.try_get::<i64,_>("revision").map_err(error)?,"budget_reserved":r.try_get::<i64,_>("spent_tokens").map_err(error)?,"budget_limit":r.try_get::<i64,_>("max_tokens").map_err(error)?,"delivery_state":r.try_get::<String,_>("delivery_state").map_err(error)?,"stop_reason":r.try_get::<Option<String>,_>("stop_reason").map_err(error)?,"final_text":r.try_get::<Option<String>,_>("final_text").map_err(error)?},"brief":brief,"brief_versions":versions.map_err(error)?,"artifacts":artifacts,"invocations":calls.map_err(error)?}),
+        json!({"workspace":workspace,"archives":archives,"deliveries":deliveries,
+            "runtime":{"root_id":r.try_get::<String,_>("root_id").map_err(error)?,"parent_id":r.try_get::<Option<String>,_>("parent_id").map_err(error)?,"phase":r.try_get::<String,_>("phase").map_err(error)?,"revision":revision,"budget_reserved":r.try_get::<i64,_>("spent_tokens").map_err(error)?,"budget_limit":r.try_get::<i64,_>("max_tokens").map_err(error)?,"delivery_state":r.try_get::<String,_>("delivery_state").map_err(error)?,"stop_reason":r.try_get::<Option<String>,_>("stop_reason").map_err(error)?,"final_text":r.try_get::<Option<String>,_>("final_text").map_err(error)?},"brief":brief,"brief_versions":versions.map_err(error)?,"artifacts":artifacts,"invocations":calls.map_err(error)?}),
     ))
 }
