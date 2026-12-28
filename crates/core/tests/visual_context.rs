@@ -67,6 +67,9 @@ async fn images_and_person_context_share_sources_without_promoting_visual_guesse
             seen.fetch_add(1,Ordering::Relaxed);
             assert_eq!(body["tool_choice"], "none");
             assert_eq!(body["max_tokens"],4096);
+            assert_eq!(body["temperature"],json!(0.1));
+            let system = body["messages"][0]["content"].as_str().unwrap();
+            assert!(system.contains("逐字核对") && system.contains("uncertainty"));
             assert_eq!(body["response_format"]["type"],"json_object");
             let parts = body["messages"][1]["content"].as_array().unwrap();
             let ctx:Value = serde_json::from_str(parts[0]["text"].as_str().unwrap()).unwrap();
