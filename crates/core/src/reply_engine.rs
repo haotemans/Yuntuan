@@ -1675,6 +1675,24 @@ impl std::fmt::Display for ExecutionRequest {
 }
 impl std::error::Error for ExecutionRequest {}
 
+// Even a malformed social completion must not turn a retort into a tool call,
+// a ping, an image or a promise to stop talking to the group.
+fn pushback_line(raw: &str) -> &str {
+    const FALLBACK: &str = "有话好好说，这么凶我可不乐意。";
+    raw.split(['\n', '‖'])
+        .map(str::trim)
+        .find(|s| !s.is_empty() && !s.starts_with("::"))
+        .filter(|s| {
+            s.chars().count() <= 60
+                && !s.starts_with(['{', '[', '`', '@'])
+                && !s.contains("::")
+                && !["我闭嘴", "我会闭嘴", "不再说话", "再也不说", "永久闭麦", "自闭了"]
+                    .iter()
+                    .any(|phrase| s.contains(phrase))
+        })
+        .unwrap_or(FALLBACK)
+}
+
 /// Decision=reply 之后：组装 Bot Context → 调 bot_chat → Bubbleizer → 入队。
 /// ctx_cfg/reply_cfg 由调用方从热应用槽读取传入（每消息取当前值）。
 pub async fn prepare_and_enqueue(
@@ -1716,7 +1734,9 @@ pub async fn prepare_and_enqueue(
     let social = out.reply_mode == crate::engagement::ReplyMode::Social;
     let inventory = out.meme_requested;
     let attention_only = snapshot.dialogue["attention_request"].is_object();
-    let routing_hint = if attention_only {
+    let routing_hint = if out.pushback {
+        "对方刚当面呵斥你，单独@时原话见dialogue.attention_request.source。你有点生气，用自己的口吻对这种态度顶一句，俏皮或直接都行。只说一句短话就收住，不道歉讨好，不承诺闭嘴或消失，不骂人、不反问纠缠，不带@、表情指令或工具请求。"
+    } else if attention_only {
         "当前是用户补发单独@，结合dialogue.attention_request.source接上原问题，只输出文字回复，不输出execution_request、不重新执行旧工具/任务。原问题确实需要执行动作时只澄清本次要执行的具体要求。"
     } else if inventory {
         "本轮用户索取库存表情，只用可用图包和真实::meme指令，可简短配文；不提出execution_request，不调用生图或派工，不用动作描述冒充发图。要云团自己的表情就选self图包，缺货则直说。"
@@ -1742,7 +1762,7 @@ pub async fn prepare_and_enqueue(
     });
     let mut ctx = context_builder::render_bot_context_with_skills(
         &focused_snapshot,
-        mood.get(),
+        if out.pushback { out.mood } else { mood.get() },
         &budget,
         skill_catalog,
     )?;
@@ -1788,6 +1808,9 @@ pub async fn prepare_and_enqueue(
             engine.skipped(&msg.chat_id, reason);
             return Ok(());
         }
+    }
+    if out.pushback {
+        raw = pushback_line(&raw).to_owned();
     }
     if let Ok(value) = serde_json::from_str::<Value>(raw.trim()) {
         if value["type"] == "execution_request" {
@@ -2083,6 +2106,21 @@ mod tests {
             .unwrap()
             .unwrap();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn angry_reply_never_accepts_execution_or_an_indefinite_mute() {
+        let fallback = pushback_line("");
+        assert!(!fallback.is_empty());
+        for raw in [
+            r#"{"type":"execution_request","goal":"停止服务"}"#,
+            "::at\n::meme 生气",
+            "好，我闭嘴。",
+            "那我再也不说话了。",
+        ] {
+            assert_eq!(pushback_line(raw), fallback);
+        }
+        assert_eq!(pushback_line("::at\n凶什么呀。‖再见。"), "凶什么呀。");
     }
 
     #[test]

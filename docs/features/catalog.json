@@ -98,13 +98,15 @@
         "crates/core/src/bot.rs",
         "crates/core/src/prefilter.rs",
         "crates/core/src/window.rs",
-        "crates/core/src/bot/dispatch_tests.rs"
+        "crates/core/src/bot/dispatch_tests.rs",
+        "crates/core/src/bot/dispatch_tests/boundaries.rs"
       ],
       "tests": [
         "crates/adapter-qq/tests/pipeline.rs",
         "crates/adapter-qq/tests/reply.rs",
         "crates/core/tests/bot_context.rs",
         "crates/core/src/bot/dispatch_tests.rs",
+        "crates/core/src/bot/dispatch_tests/boundaries.rs",
         "crates/core/src/window/tests.rs"
       ],
       "module": "core"
@@ -116,12 +118,15 @@
       "doc": "docs/features/core/decision.md",
       "source": [
         "crates/core/src/decision.rs",
+        "crates/core/src/decision/boundary.rs",
         "crates/core/src/engagement.rs",
         "crates/core/src/engagement/activity.rs",
         "crates/core/src/state.rs"
       ],
       "tests": [
         "crates/core/examples/verify_participation.rs",
+        "crates/core/src/decision/boundary.rs",
+        "crates/core/src/bot/dispatch_tests/boundaries.rs",
         "crates/core/tests/bot_context.rs"
       ],
       "module": "core"
@@ -138,6 +143,8 @@
       ],
       "tests": [
         "crates/adapter-qq/tests/reply.rs",
+        "crates/core/src/reply_engine.rs",
+        "crates/core/src/bot/dispatch_tests/boundaries.rs",
         "crates/adapter-qq/tests/delayed_delivery.rs"
       ],
       "module": "core"

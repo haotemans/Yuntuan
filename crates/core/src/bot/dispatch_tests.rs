@@ -8,9 +8,13 @@ use std::sync::{
 };
 use std::time::Duration;
 
+#[path = "dispatch_tests/boundaries.rs"]
+mod boundaries;
+
 #[derive(Clone, Default)]
 struct Model {
     inputs: Arc<Mutex<Vec<Value>>>,
+    conversation: Option<fn(&Value, &str) -> String>,
     block: Arc<AtomicBool>,
     started: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
@@ -46,7 +50,9 @@ async fn completion(
         model.started.notify_one();
         model.release.notified().await;
     }
-    let content = if model.tool_work.load(Ordering::SeqCst) {
+    let content = if let Some(respond) = model.conversation {
+        respond(&input, messages[0]["content"].as_str().unwrap())
+    } else if model.tool_work.load(Ordering::SeqCst) {
         if input["task_brief"].is_object() {
             let history = input["execution_history"].as_array().unwrap();
             if history.iter().any(|r| r["result"]["status"] == "succeeded") {
@@ -109,6 +115,11 @@ async fn fixture(model: Model) -> PipelineDeps {
     )
     .await
     .unwrap();
+    let chat_role = if model.conversation.is_some() {
+        "bot_chat = { provider = \"mock\", model = \"m\" }\n"
+    } else {
+        ""
+    };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -122,7 +133,7 @@ async fn fixture(model: Model) -> PipelineDeps {
         .unwrap();
     });
     let providers = dir.join("providers.toml");
-    std::fs::write(&providers,format!("[provider.mock]\nbase_url = \"http://127.0.0.1:{port}/v1\"\napi_key_env = \"\"\n[roles]\ndecision = {{ provider = \"mock\", model = \"m\" }}\n")).unwrap();
+    std::fs::write(&providers,format!("[provider.mock]\nbase_url = \"http://127.0.0.1:{port}/v1\"\napi_key_env = \"\"\n[roles]\ndecision = {{ provider = \"mock\", model = \"m\" }}\n{chat_role}")).unwrap();
     PipelineDeps {
         bus: EventBus::default(),
         db_path: db,
@@ -149,12 +160,22 @@ async fn message(
     person: &str,
     text: &str,
 ) -> MessageReceivedPayload {
+    message_in(deps, "42", at_me, person, text).await
+}
+
+async fn message_in(
+    deps: &PipelineDeps,
+    chat: &str,
+    at_me: bool,
+    person: &str,
+    text: &str,
+) -> MessageReceivedPayload {
     let mut conn = crate::db::connect(&deps.db_path).await.unwrap();
-    conn.execute("INSERT INTO messages(chat_id,chat_type,sender_pid,text,at_me,ts) VALUES('42','group',?1,?2,?3,?4)",params![person,text,at_me as i64,crate::window::now()]).await.unwrap();
+    conn.execute("INSERT INTO messages(chat_id,chat_type,sender_pid,text,at_me,ts) VALUES(?5,'group',?1,?2,?3,?4)",params![person,text,at_me as i64,crate::window::now(),chat]).await.unwrap();
     MessageReceivedPayload {
         msg_id: conn.last_insert_rowid().await.unwrap(),
         chat_type: "group".into(),
-        chat_id: "42".into(),
+        chat_id: chat.into(),
         sender_pid: person.into(),
         text: text.into(),
         at_me,

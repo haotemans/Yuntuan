@@ -28,6 +28,7 @@
 ## 对应实现（本页负责的主源码）
 
 - [`crates/core/src/decision.rs`](../../../crates/core/src/decision.rs)
+- [`crates/core/src/decision/boundary.rs`](../../../crates/core/src/decision/boundary.rs)
 - [`crates/core/src/engagement.rs`](../../../crates/core/src/engagement.rs)
 - [`crates/core/src/engagement/activity.rs`](../../../crates/core/src/engagement/activity.rs)
 - [`crates/core/src/state.rs`](../../../crates/core/src/state.rs)
@@ -35,6 +36,7 @@
 ## 验证入口
 
 - [`crates/core/examples/verify_participation.rs`](../../../crates/core/examples/verify_participation.rs)
+- [`crates/core/src/bot/dispatch_tests/boundaries.rs`](../../../crates/core/src/bot/dispatch_tests/boundaries.rs)
 - [`crates/core/tests/bot_context.rs`](../../../crates/core/tests/bot_context.rs)
 
 维护规则：修改上列源码的功能行为时，同一 PR 更新本页；新增、删除或迁移模块时同步更新 `catalog.json`。测试入口只代表可追踪的验证位置，不代表本次执行通过。
@@ -89,3 +91,9 @@ Router输入增加tool_capabilities，从实际工具注册表读取名称、用
 即时群消息只 @ 云团时优先回应问题和调侃。模型建议 ignore 且没有明确静默依据时，可纠正为简短文字回复，记录原建议和调整原因，清空派工、控制、技能和写入字段。停止、收尾、重复、多人提及、指定他人、无效依据、空消息和模型失败均不触发纠正。模型可用 silence_reason 标记 stop、closing、spam、abuse 或 other_target。周期群聊、任务回传、执行反馈不走此纠正。
 
 模型返回 length 时丢弃整条输出，改用精简输出要求立即重试，与结构校验共用一次重试额度。第二次仍截断时明确记为输出超限，本轮终止。定向输入的8000字符限制和模型输出令牌上限分别处理。模拟回归覆盖引用调侃、停止、多目标、截断恢复及连续截断。
+
+## 当面呵斥与普通收尾
+
+策略版本 6 把“能不能请你闭嘴？”一类完整呵斥与“别回复了”等正常停止请求分开。直接面向云团、有可见消息依据、模型判断对象为云团的首次呵斥，可以按 `reply + social + angry` 简短回应一次。若用户先发原话再单独 @，模型依据须同时包含原话和本次 @。即便模型把这一轮标为 `stop / closing / repeated`，宿主也会按实际发言核实是否重复。原建议、最终动作与原因可在决策记录中核对。
+
+同一会话同一人 60 秒内重复呵斥不继续应战。转述、否定、正常请求停止、多人提及、面向他人、依据无效、刷屏或严重攻击均不触发这一纠正。周期判断不主动补发气话。宿主清空本次呵斥附带的执行、任务、记忆和画像写入，情绪只用于当前 Chat，不写入全局状态。具体发送边界见[回复分泡](replies.md)。

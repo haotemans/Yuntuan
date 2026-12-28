@@ -81,6 +81,7 @@ fn is_self_message(deps: &PipelineDeps, m: &MessageReceivedPayload) -> bool {
 
 async fn is_immediate(deps: &PipelineDeps, m: &MessageReceivedPayload) -> bool {
     is_direct_message(m, &deps.self_ids)
+        || decision::boundary::follows_reply(&deps.db_path, m).await
         || is_image_command(&m.text)
         || matches!(match_plugin_message(deps, m), Ok(Some(_)))
         || crate::prefilter::indexed_reply_to_self(&deps.db_path, m).await
@@ -418,12 +419,15 @@ async fn handle_inner(
                     enqueue_direct_reply(deps, m, "在呢。");
                     return None;
                 }
-                if snapshot.dialogue["pending_requests"]
-                    .as_array()
-                    .is_some_and(|rows| {
-                        rows.iter()
-                            .any(|r| r["message"]["msg_id"].as_i64() == source)
-                    })
+                // A bare @ supersedes the perishable social turn. It is not
+                // a request for the status of a tool or a running task.
+                if decision::boundary::attention_source(&snapshot).is_none()
+                    && snapshot.dialogue["pending_requests"]
+                        .as_array()
+                        .is_some_and(|rows| {
+                            rows.iter()
+                                .any(|r| r["message"]["msg_id"].as_i64() == source)
+                        })
                 {
                     enqueue_direct_reply(deps, m, "上一条还在处理。");
                     return None;

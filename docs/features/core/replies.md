@@ -36,6 +36,7 @@ QQ 官方机器人回复队列携带会话和原始消息锚点，由对应适�
 ## 验证入口
 
 - [`crates/adapter-qq/tests/reply.rs`](../../../crates/adapter-qq/tests/reply.rs)
+- [`crates/core/src/bot/dispatch_tests/boundaries.rs`](../../../crates/core/src/bot/dispatch_tests/boundaries.rs)
 - [`crates/adapter-qq/tests/delayed_delivery.rs`](../../../crates/adapter-qq/tests/delayed_delivery.rs)
 
 维护规则：修改上列源码的功能行为时，同一 PR 更新本页；新增、删除或迁移模块时同步更新 `catalog.json`。测试入口只代表可追踪的验证位置，不代表本次执行通过。
@@ -63,6 +64,8 @@ Decision的合法表情计划可与Chat正文合成一次回复，既有Chat表�
 通用文件成果、Chat统一对接与交付回执的目标见 [ADR-0018](../../adr/0018-lightweight-agent-runtime.md)。现有媒体/outbox路径不等于所有文件格式与Docker共享目录均已验收。
 
 ## 回复时效
+
+当[参与判断](decision.md)确认云团当面受到呵斥时，Chat 使用本轮的 `angry` 和现有人设表达不满。只保留第一段有效短文字，最多 60 字，不追加 @、图片或执行请求。空白、超长、控制指令或承诺永久闭麦等不合适的生成结果会改用一句克制的短回应。仍使用普通 social 的时效和让位机制。模拟发送检查回复锚点、文字段和后一位成员的正常回答，不代表真实 QQ 送达。
 
 对同一条模糊请求的澄清在会话发送队列中检查原请求锚点。如果该锚点已留有成功发送记录，队列合并重复澄清。正文、路由与原请求信息的关联见[会话调度](conversation.md)。
 
