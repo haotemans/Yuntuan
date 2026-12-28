@@ -10,11 +10,16 @@ fn conversation(input: &Value, system: &str) -> String {
     if input["current_mood"].is_string() {
         if input["current_mood"] == "angry" {
             assert!(system.contains("当面呵斥"));
+            assert!(system.contains("只回应眼前这一句"));
             return "::at\n说话这么冲，我可不乐意。‖还想再吵？\n::meme 生气".into();
         }
         return "四。".into();
     }
     if input["trigger"] == "periodic" {
+        if input["pending_messages"][0]["text"] == RETORT {
+            return json!({"action":"ignore","mood":"angry","reason":"有人呵斥，未选回复对象"})
+                .to_string();
+        }
         return json!({"action":"ignore","reason":"普通群聊"}).to_string();
     }
     let id = &anchor["msg_id"];
@@ -49,9 +54,20 @@ async fn rebukes_need_real_addressing_and_cannot_set_group_policy() {
     let rebuke = message_in(&deps, CHAT, false, "p_1", RETORT).await;
     assert!(!is_immediate(&deps, &rebuke).await);
     let mut db = crate::db::connect(&deps.db_path).await.unwrap();
-    crate::window::complete(&deps.db_path, &[rebuke.msg_id])
-        .await
-        .unwrap();
+    deps.mood.set(MoodValue::Happy);
+    handle_periodic(
+        &deps,
+        crate::window::pending(&deps.db_path)
+            .await
+            .unwrap()
+            .remove(0),
+    )
+    .await;
+    assert_eq!(
+        deps.mood.get(),
+        MoodValue::Happy,
+        "无目标 ignore 不改变全局心情"
+    );
     let next = message_in(&deps, CHAT, false, "p_2", "新的公开话题").await;
     handle_periodic(
         &deps,
@@ -63,9 +79,10 @@ async fn rebukes_need_real_addressing_and_cannot_set_group_policy() {
     .await;
     {
         let inputs = model.inputs.lock().unwrap();
-        assert_eq!(inputs.len(), 1);
-        assert_eq!(inputs[0]["pending_messages"][0]["msg_id"], next.msg_id);
-        assert!(!inputs[0]["recent_messages"].to_string().contains("闭嘴"));
+        assert_eq!(inputs.len(), 2);
+        assert_eq!(inputs[0]["pending_messages"][0]["msg_id"], rebuke.msg_id);
+        assert_eq!(inputs[1]["pending_messages"][0]["msg_id"], next.msg_id);
+        assert!(!inputs[1]["recent_messages"].to_string().contains("闭嘴"));
     }
     let gw = deps.llm.read().unwrap().clone().unwrap();
     let direct = message_in(&deps, CHAT, true, "p_2", "云团，闭嘴！").await;
@@ -92,7 +109,7 @@ async fn rebukes_need_real_addressing_and_cannot_set_group_policy() {
     assert!(!result.output.mention);
     assert_eq!(result.output.mood, MoodValue::Angry);
     assert!(result.output.history_query.is_none() && result.output.memory_write.is_none());
-    assert_eq!(deps.mood.get(), MoodValue::Calm);
+    assert_eq!(deps.mood.get(), MoodValue::Happy);
     db.execute(
         "UPDATE messages SET mentions='[\"self\",\"p_1\"]' WHERE msg_id=?1",
         params![direct.msg_id],
