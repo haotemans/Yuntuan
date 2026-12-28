@@ -14,7 +14,7 @@
 
 [归档迁移](../../../crates/core/src/db/task_workbench_v33.sql) 新增终态快照、回填队列、浏览器等待原因及发送尝试时间。快照正文和索引字段不可原地修订，文件写入状态可更新。历史终态入队，未记录的旧发送时间不补猜。迁移不移动成果、重跑任务或重发消息。升级回归使用 `db::SCHEMA_VERSION` 检查完整迁移序列。
 
-V31 的[自身经验迁移](../../../crates/core/src/db/self_experience_v31.sql)新增 `self_experiences` 与 `self_experience_paused`。每条经验以反馈消息为主键，提问、回复和反馈均有消息外键。删除来源联动移除经验，修改正文、归属、引用或时间时由触发器使相关经验失效。复盘沿用 `memory_progress` 和 `memory_batches` 的独立 `experience` 阶段，结果和游标同事务保存。升级不重写既有人设、消息、渠道资料和归纳进度。回归见[自身经验](../../../crates/core/tests/self_experience.rs)。
+V31 的[自身经验迁移](../../../crates/core/src/db/self_experience_v31.sql)新增 `self_experiences` 与 `self_experience_paused`。每条经验以反馈消息为主键，提问、回复和反馈均有消息外键。删除来源联动移除经验，修改正文、归属、引用或时间时由触发器使相关经验失效。复盘沿用 `memory_progress` 和 `memory_batches` 的独立 `experience` 阶段，结果和游标同事务保存。失败保留原游标，已记录的批次上界和 `self_review_runs` 的错误类型用于下次缩小输入，提交前按相同范围重新核对来源。升级不重写既有人设、消息、渠道资料和归纳进度。回归见[自身经验](../../../crates/core/tests/self_experience.rs)。
 
 V29追加 `chat_model_settings`（会话级Chat模型和可选窗口）与 `llm_call_metrics`（成功请求的用量、耗时及消息归属），不改旧消息、凭据或记忆。指标按30天保留；用量未知存NULL，不用0伪装。V28媒体附件随本轮一同保留。
 

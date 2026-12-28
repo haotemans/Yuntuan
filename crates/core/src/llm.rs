@@ -714,12 +714,13 @@ impl LlmGateway {
         user: &str,
         png: &[u8],
     ) -> Result<String> {
-        self.image_data_request(system, user, png, "low", 8192)
+        self.image_data_request(system, user, png, "low", 8192, 0.7)
             .await
     }
 
     pub async fn observe_image_data(&self, system: &str, user: &str, png: &[u8]) -> Result<String> {
-        self.image_data_request(system, user, png, "auto", 4096)
+        // Reading characters and positions needs less variation than dialogue.
+        self.image_data_request(system, user, png, "auto", 4096, 0.1)
             .await
     }
 
@@ -730,6 +731,7 @@ impl LlmGateway {
         png: &[u8],
         detail: &str,
         max_output_tokens: usize,
+        temperature: f64,
     ) -> Result<String> {
         use base64::Engine;
         anyhow::ensure!(
@@ -745,8 +747,15 @@ impl LlmGateway {
             {"type":"text","text":user},
             {"type":"image_url","image_url":{"url":url,"detail":detail}}
         ]);
-        self.chat_content_limited(Role::BotChat, system, parts, true, max_output_tokens)
-            .await
+        self.chat_content_limited(
+            Role::BotChat,
+            system,
+            parts,
+            true,
+            max_output_tokens,
+            temperature,
+        )
+        .await
     }
 
     async fn chat_content(
@@ -756,7 +765,8 @@ impl LlmGateway {
         user: Value,
         json_mode: bool,
     ) -> Result<String> {
-        self.chat_content_limited(role, system, user, json_mode, 8192)
+        let temperature = if role == Role::Decision { 0.2 } else { 0.7 };
+        self.chat_content_limited(role, system, user, json_mode, 8192, temperature)
             .await
     }
 
@@ -767,6 +777,7 @@ impl LlmGateway {
         user: Value,
         json_mode: bool,
         max_output_tokens: usize,
+        temperature: f64,
     ) -> Result<String> {
         if role == Role::Decision {
             if let Some(reason) = self.decision_blocked_reason() {
@@ -820,7 +831,7 @@ impl LlmGateway {
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            "temperature": if role == Role::Decision { 0.2 } else { 0.7 },
+            "temperature": temperature,
             // 本接口没有声明任何工具。上游编码代理可能擅自返回 bash 调用，
             // 必须显式禁用；Agent 原生工具调用使用独立 chat_with_tools 入口。
             "tool_choice": "none",

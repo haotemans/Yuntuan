@@ -416,5 +416,73 @@ async fn failure_keeps_progress_and_shared_quota_survives_reconnect() {
         .await
         .unwrap()
         .is_none());
-    assert_eq!(calls.lock().unwrap().len(), 3);
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 3);
+    assert!(calls[1].get("output_budget").is_none(), "unrelated chat");
+    assert_eq!(calls[2]["output_budget"]["self_notes"], 1);
+}
+
+#[tokio::test]
+async fn malformed_review_reduces_the_next_budgeted_input_without_skipping_older_pairs() {
+    let path = fixture();
+    seed(&path).await;
+    let mut c = db::connect(&path).await.unwrap();
+    // Eighteen complete exchanges, then three more after the first failed
+    // attempt. The initial latest-16 selection is feedback IDs 38..=83.
+    c.execute_batch(
+        "UPDATE memory_progress SET cursor=CASE WHEN owner_id='room' THEN 83 ELSE 0 END;
+         WITH RECURSIVE ids(n) AS (VALUES(30) UNION ALL SELECT n+3 FROM ids WHERE n<90),
+         roles(i,person,body) AS (VALUES(0,'alice','给个例子'),(1,'self','先看最小示例'),(2,'alice','这个示例很有用'))
+         INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts,reply_anchor_id)
+         SELECT n+i,'room','group',person,body,1000+n+i,CASE WHEN i=1 THEN n END
+         FROM ids CROSS JOIN roles ORDER BY n+i;",
+    )
+    .await
+    .unwrap();
+    let calls = Arc::new(Mutex::new(vec![]));
+    let gateway = mock(&path, calls.clone(), true).await;
+    let scope = processing::Scope {
+        stage: "experience",
+        owner_id: "room".into(),
+        chat_type: "group".into(),
+    };
+    assert!(experience::review_next(&path, &gateway, 20).await.is_err());
+    assert_eq!(processing::cursor(&mut c, &scope).await.unwrap(), 0);
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    c.execute_batch(
+        "UPDATE memory_progress SET cursor=92 WHERE owner_id='room' AND stage='conversation';",
+    )
+    .await
+    .unwrap();
+    let small = experience::review_next(&path, &gateway, 20).await.unwrap();
+    assert_eq!((small.inspected, small.learned, small.drafts), (4, 1, 1));
+    assert_eq!(processing::cursor(&mut c, &scope).await.unwrap(), 47);
+    let rest = experience::review_next(&path, &gateway, 20).await.unwrap();
+    assert_eq!(rest.inspected, 12);
+    assert_eq!(processing::cursor(&mut c, &scope).await.unwrap(), 83);
+    assert_eq!(
+        experience::review_next(&path, &gateway, 20)
+            .await
+            .unwrap()
+            .status,
+        "deferred"
+    );
+    let seen = calls.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(
+        seen[1]["output_budget"],
+        json!({"experiences":1,"self_notes":1})
+    );
+    assert!(seen[2].get("output_budget").is_none());
+    let ids = |call: &Value| {
+        call["interactions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["feedback_id"].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let original = ids(&seen[0]);
+    assert_eq!(original, (38_i64..=83).step_by(3).collect::<Vec<_>>());
+    assert_eq!([ids(&seen[1]), ids(&seen[2])].concat(), original);
 }
