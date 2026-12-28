@@ -104,6 +104,62 @@ async function openMemories(page, options = {}) {
   }
   return state
 }
+test('YunTuan has a personal library outside the channel and person directories', async ({ page }) => {
+  const state = await openMemories(page, { stayOnHub: true })
+  const items = [{ id: 1, kind: 'lesson', status: 'pending', revision: 1, origin: 'reflection',
+    created_at: 1700000000, content: '我发现一个具体的小例子能说清很多事。' }]
+  const changes = []
+  await page.route('**/api/memories/self*', async route => {
+    const req = route.request(), q = new URL(req.url()).searchParams
+    expect(q.has('platform')).toBe(false)
+    if (req.method() === 'POST') {
+      const op = req.postDataJSON()
+      changes.push(op)
+      if (op.action === 'add') {
+        items.unshift({ id: 2, origin: 'manual', revision: 1, status: 'active', created_at: 1700000001, ...op })
+      } else {
+        const item = items.find(i => i.id === op.id)
+        expect(op.revision).toBe(item.revision)
+        if (op.action === 'delete') items.splice(items.indexOf(item), 1)
+        if (op.action === 'edit') item.content = op.content
+        if (op.action === 'set_active') item.status = op.active ? 'active' : 'paused'
+        item.revision++
+      }
+      return route.fulfill({ json: { ok: true } })
+    }
+    const rows = items.filter(i => (!q.get('status') || q.get('status') === i.status) && i.content.includes(q.get('search') || ''))
+    const counts = { all: items.length, active: 0, pending: 0, paused: 0 }
+    for (const i of items) counts[i.status]++
+    return route.fulfill({ json: { items: rows, total: rows.length, counts, page: 1, more: false } })
+  })
+  const button = name => page.getByRole('button', { name, exact: true })
+  await button('打开云团记忆').click()
+  await expect(page).toHaveURL('/memories/self')
+  await expect(page.getByRole('heading', { name: '云团自己的记忆' })).toBeVisible()
+  await button('确认启用').click()
+  await button('启用').click()
+  await expect(button('暂停')).toBeVisible()
+  await button('暂停').click()
+  await expect(button('恢复')).toBeVisible()
+  await button('新增记忆').click()
+  await button('偏好').click()
+  await page.getByLabel('记忆内容').fill('我喜欢看雨后的彩虹。')
+  await button('保存并启用').click()
+  await expect(page.getByText('我喜欢看雨后的彩虹。')).toBeVisible()
+  await page.getByLabel('搜索云团记忆').fill('彩虹')
+  await expect(button('恢复')).toHaveCount(0)
+  await button('编辑').click()
+  await page.getByLabel('记忆内容').fill('我喜欢画雨后的彩虹。')
+  await button('保存').click()
+  await expect(page.getByText('我喜欢画雨后的彩虹。')).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button('删除').click()
+  await button('确认删除').click()
+  await expect(page.getByText('没有匹配的记忆')).toBeVisible()
+  expect(changes.map(c => c.action)).toEqual(['set_active', 'set_active', 'add', 'edit', 'delete'])
+  expect(state.requests.some(r => r.path === '/api/memories/people')).toBe(false)
+})
+
 const person = (page, id) => page.getByRole('button', { name: /^选择人物 / }).filter({ hasText: id })
 
 test('official identities stay compact and real avatars display with fallback on failure', async ({ page }) => {

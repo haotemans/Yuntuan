@@ -75,6 +75,27 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
+/// Only decoded and bounded pixels reach disk. Never accept a client URL,
+/// filename, or local path as an incoming attachment.
+pub struct UploadedImage(Vec<u8>);
+
+impl UploadedImage {
+    pub async fn parse(encoded: String) -> Result<Self> {
+        const LIMIT: usize = 8 * 1024 * 1024;
+        static DECODERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        ensure!(encoded.len() <= LIMIT.div_ceil(3) * 4, "图片超过 8 MiB");
+        let permit = DECODERS.try_acquire().context("图片处理繁忙，请稍后再试")?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let bytes = BASE64.decode(encoded).context("图片编码无效")?;
+            sniff_mime("image", &bytes)?;
+            yuantuan_core::llm::LlmGateway::encode_image_pixels(bytes)
+                .map(Self)
+                .map_err(|_| anyhow::anyhow!("无法读取图片，请检查格式、尺寸和大小"))
+        }).await?
+    }
+}
+
 fn normalize_text(text: &str) -> Result<String> {
     let trimmed = text.trim();
     ensure!(!trimmed.is_empty(), "消息内容不能为空");
@@ -260,7 +281,7 @@ impl WebChat {
         let rows = sqlx::query(
             "SELECT m.msg_id,m.sender_pid,COALESCE(NULLIF(m.nickname,''),'云团') AS nickname,
                 COALESCE(m.text,'') AS text,m.ts,m.has_image,m.decision_state,m.reply_anchor_id,
-                (SELECT COALESCE(json_group_array(mi.url),'[]') FROM message_images mi WHERE mi.msg_id=m.msg_id) AS images,
+                (SELECT COALESCE(json_group_array(mi.url),'[]') FROM message_images mi WHERE mi.msg_id=m.msg_id AND mi.url<>'') AS images,
                 (SELECT COALESCE(json_group_array(json_object('url','/api/chat/media/'||wm.id,'mime',wm.mime)),'[]') FROM web_chat_media wm
                  WHERE wm.chat_id=m.chat_id AND wm.platform_message_id=m.external_msg_id) AS media
              FROM messages m WHERE m.chat_id=?1 AND m.msg_id>?2 ORDER BY m.msg_id LIMIT ?3",
@@ -300,11 +321,16 @@ impl WebChat {
 
     /// 用户发言：登记原生记忆空间路由 → 落 messages → 发布 MessageReceived。
     pub async fn send_user_message(&self, chat_id: &str, text: &str) -> Result<i64> {
+        self.send_user_input(chat_id, text, None).await
+    }
+
+    pub async fn send_user_input(&self, chat_id: &str, text: &str, image: Option<UploadedImage>) -> Result<i64> {
         ensure!(
             web_chat_session(chat_id).is_some(),
             "会话标识无效"
         );
-        let text = normalize_text(text)?;
+        let has_image = image.is_some();
+        let text = if has_image && text.trim().is_empty() { String::new() } else { normalize_text(text)? };
         let ts = now_secs();
         let mut conn = db::connect(&self.0.db_path).await?;
         let mut tx = conn.begin_immediate().await.context("开启聊天事务失败")?;
@@ -327,21 +353,33 @@ impl WebChat {
             params![OPERATOR_PID, WEB_CHAT_ID],
         )
         .await?;
+        let platform_id = if let Some(UploadedImage(png)) = image {
+            let file = self.write_media("image", &png).await?;
+            Some(Self::record_media(&mut tx, chat_id, &[file], ts).await?)
+        } else {
+            None
+        };
         let msg_id: i64 = sqlx::query_scalar(
-            "INSERT INTO messages(chat_id,chat_type,sender_pid,nickname,text,mentions,at_me,has_image,ts)
-             VALUES(?1,?2,?3,?4,?5,'[]',0,0,?6) RETURNING msg_id",
+            "INSERT INTO messages(chat_id,chat_type,sender_pid,nickname,text,mentions,at_me,has_image,ts,external_msg_id)
+             VALUES(?1,?2,?3,?4,?5,'[]',0,?6,?7,?8) RETURNING msg_id",
         )
         .bind(chat_id)
         .bind(CHAT_TYPE)
         .bind(OPERATOR_PID)
         .bind(OPERATOR_NAME)
         .bind(&text)
+        .bind(has_image)
         .bind(ts)
+        .bind(platform_id)
         .fetch_one(&mut *tx)
         .await?;
+        if has_image {
+            tx.execute("INSERT INTO message_images(msg_id,image_index,url) VALUES(?1,0,'')",params![msg_id]).await?;
+        }
+        let title = if text.is_empty() { "图片" } else { text.as_str() };
         tx.execute(
             "UPDATE web_chat_sessions SET title=CASE WHEN title='' THEN substr(?3,1,40) ELSE title END,updated_at=?2 WHERE chat_id=?1",
-            params![chat_id, ts, text],
+            params![chat_id, ts, title],
         )
         .await?;
         tx.commit().await.context("提交聊天事务失败")?;
@@ -352,7 +390,7 @@ impl WebChat {
             sender_pid: OPERATOR_PID.into(),
             text,
             at_me: false,
-            has_image: false,
+            has_image,
             reply_to: None,
             sender_bot: false,
             image_urls: Vec::new(),
@@ -411,26 +449,34 @@ impl WebChat {
         Ok(receipt)
     }
 
-    async fn store_media(&self, chat_id: &str, sources: &[(&'static str, String)]) -> Result<i64> {
+    async fn write_media(&self, kind: &str, bytes: &[u8]) -> Result<(PathBuf, &'static str, i64)> {
+        ensure!(!bytes.is_empty() && bytes.len() <= MAX_MEDIA_BYTES, "媒体为空或超过 16MiB");
+        let mime = sniff_mime(kind, bytes)?;
         let dir = media_dir(&self.0.db_path);
         tokio::fs::create_dir_all(&dir).await?;
+        let path = dir.join(format!("{:016x}.bin", rand::random::<u64>()));
+        tokio::fs::write(&path, bytes).await?;
+        Ok((path, mime, bytes.len() as i64))
+    }
+
+    async fn store_media(&self, chat_id: &str, sources: &[(&'static str, String)]) -> Result<i64> {
         let mut stored = Vec::new();
         for (kind, source) in sources {
             let bytes = read_source(&self.0.db_path, source).await?;
-            ensure!(
-                !bytes.is_empty() && bytes.len() <= MAX_MEDIA_BYTES,
-                "媒体为空或超过 16MiB"
-            );
-            let mime = sniff_mime(kind, &bytes)?;
-            let path = dir.join(format!("{:016x}.bin", rand::random::<u64>()));
-            tokio::fs::write(&path, &bytes).await?;
-            stored.push((path, mime, bytes.len() as i64));
+            stored.push(self.write_media(kind, &bytes).await?);
         }
-        let ts = now_secs();
         let mut conn = db::connect(&self.0.db_path).await?;
         let mut tx = conn.begin_immediate().await?;
+        let id = Self::record_media(&mut tx, chat_id, &stored, now_secs()).await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    async fn record_media(tx: &mut sqlx::SqliteConnection, chat_id: &str,
+        stored: &[(PathBuf, &'static str, i64)], ts:i64) -> Result<i64> {
+        ensure!(!stored.is_empty(), "缺少媒体");
         let mut ids = Vec::new();
-        for (path, mime, bytes) in &stored {
+        for (path, mime, bytes) in stored {
             tx.execute(
                 "INSERT INTO web_chat_media(chat_id,platform_message_id,path,mime,bytes,created_at) VALUES(?1,0,?2,?3,?4,?5)",
                 params![chat_id, path.to_string_lossy().to_string(), mime, bytes, ts],
@@ -446,7 +492,6 @@ impl WebChat {
             )
             .await?;
         }
-        tx.commit().await?;
         Ok(platform_message_id)
     }
 

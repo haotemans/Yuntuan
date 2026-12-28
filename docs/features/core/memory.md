@@ -165,7 +165,7 @@ Linux CI在工作区全量回归前先执行visual_context与visual_followup专�
 
 Context为实际发送来源或精确文件命中附加registered_asset，包含character_name、category、owner_person_id及来源；Decision与Chat可直接说明已登记虚构角色归属，不把“未确认现实身份”误解为不能认识自己的表情。这不是新做的画面细节分析；未描述的动作细节仍不能据登记推断。同会话纠正仍优先，公开登记可跨会话识别，私人纠正不跨会话复用。
 
-图片观察失败的安全类别以vision:failure:<msg_id>:<image_index>键保存在state_kv，与观察状态同事务写入；只保存timeout、invalid_observation、image_or_provider，不含URL、正文或模型原错，成功后清除。context.failure可区分服务超时/返回不合规/读取或服务失败；历史未保存原因时保持未知，不补造“图片模糊”。
+图片观察失败类型与状态同事务保存。`image_download` 表示未取得原图，`image_decode` 表示图片解码失败，`image_provider` 表示请求视觉服务失败，`invalid_observation` 表示结果未通过校验，`image_storage` 表示处理中读写记录失败，`timeout` 表示超时。旧的 `image_or_provider` 记录保留原因不确定性。成功后清除错误码。状态不包含地址、正文或服务原始错误，也不能据此推断图片模糊。
 
 视觉请求锚点原文限1000字并标记截断，辅助人物/关系/引文按整体6000字符预算裁剪；仍保留原消息编号和固定图片来源。输出上限4096，普通聊天与Decision原输出预算不变；原40秒/图、3张/轮及总期限保持，不用追加重试或延长总等待掩盖问题。新实现[`vision/registered.rs`](../../../crates/core/src/vision/registered.rs)，回归[`visual_registered.rs`](../../../crates/core/tests/visual_registered.rs)覆盖已知图零视觉调用、陌生图不继承名字、来源与字节校验、会话隔离、纠正、预算及失败恢复。
 
@@ -174,9 +174,9 @@ Context为实际发送来源或精确文件命中附加registered_asset，包含
 
 ## 补发@的待答上下文
 
-即时判断、周期判断和 Chat 组装可选背景时，会略过旧的整句呵斥，并省略群内近期回复中对应的 `source_anchor` 原话。发送记录、回复归属、明确引用、本轮补发 @ 关联的原话和待处理批次均保留。原始快照及数据库原文不变。整句呵斥只在 60 秒内允许补发 @ 承接，带图片或引用时不借用。重复判定在同一数据库快照中检查同一会话同一人的近期发言，即使提示词仅保留一条消息也生效。个人一时的呵斥不会成为全群的长期指令。
+即时判断、周期判断和 Chat 保留对话原意供模型理解语气。有人补发单独 @ 时，带图来源最多回看 3 分钟，回怼另要求来源在 60 秒内。回复去重以实际发送为准，详见[参与判断](decision.md#根据语境回怼或收尾)。
 
-[`crates/core/src/context_builder/conversation.rs`](../../../crates/core/src/context_builder/conversation.rs)在同一快照内补充`dialogue.attention_request.source`：仅关联当前作者在同一chat_id/chat_type、当前消息之前近5分钟的最近非空发言，且未被实际Bot发送记录回答。它与`anchor`分别保留真实消息编号、作者、时间和原文截断标记；`execution_authorization=false`，不会把旧指令拼进当前原话。明确面向其他人、过期或已有回答的发言不命中，后来的消息不能进入旧快照；参考保留在固定JSON字段，不依赖最近消息列表是否被裁剪。
+[`crates/core/src/context_builder/conversation.rs`](../../../crates/core/src/context_builder/conversation.rs)在同一快照内补充`dialogue.attention_request.source`：仅关联当前作者在同一chat_id/chat_type、当前消息之前最近一条发言（文字 5 分钟内，图片 3 分钟内），且未被实际Bot发送记录回答。它与`anchor`分别保留真实消息编号、作者、时间和原文截断标记；`execution_authorization=false`，不会把旧指令拼进当前原话。明确面向其他人、过期或已有回答的发言不命中，后来的消息不能进入旧快照；参考保留在固定JSON字段，不依赖最近消息列表是否被裁剪。
 
 未关联到本轮请求的群聊图片仅在已有观察时作为背景进入 `visual_context`。显式附件、引用图片和成功关联的追问继续保留识图状态。收到图片但未触发识图时，数据库中的 `pending` 表示等待识图；进入处理后失败才有对应的失败状态。文字引用附近的未处理图片不会被投影为本轮识图失败。
 
@@ -229,3 +229,17 @@ Context为实际发送来源或精确文件命中附加registered_asset，包含
 ## 官方 QQ 引用上下文
 
 官方渠道只沿已解析的本地索引，在同会话、同类型和当前消息之前展开至多三层引用。未命中时，平台提供的匹配摘要最多300字，置于 dialogue.unverified_quote，不提供已验证作者、任务来源或执行授权。OneBot 仍按外部消息编号解析。
+
+## 云团自己的记忆库
+
+[V34 表结构](../../../crates/core/src/db/self_memory_v34.sql)为云团单独保存经历、偏好、心得和笔记。[记忆库](../../../crates/core/src/memory/library.rs)与个人画像、会话摘要、渠道空间和工作记忆分开。管理入口位于[云团记忆页](../../../webui-frontend/src/native/SelfMemory.tsx)。[管理接口](../../../crates/webui/src/memories/library.rs)在登录后提供 `GET /api/memories/self` 和 `POST /api/memories/self`，支持检索、分页、新增、编辑、确认、暂停、恢复和删除。写入核对修订号，自动经历只能暂停和恢复。
+
+- 升级时根据已保存的回复、实际发出的表情、图片观察和复盘记录补入有证据的经历。新经历也会自动记录，使用首次记录的日期，不保存聊天对象、消息正文或渠道名称。
+- 复盘模型可在既有请求中写下最多两条第一人称心得。每条都要匹配真实交互和云团已发出的连续原话，经筛选后进入待确认区。旧的本地复盘仍只在原会话使用，模型输出不会直接启用。经管理员确认的心得才可跨渠道召回。修改来源、删除原消息或改变来源的渠道归属会使对应的心得失效。
+- 管理员可手动新增 2 至 160 字的单行记忆，保存即启用。即时判断、周期判断和 Chat 按问题文字相关性与更新时间选取最多 4 条，按快照上界过滤证据，预算紧张时可裁掉。只提供内容、类别、记录日期和来源类型。回忆不能替代当前事实、授权、身份或执行回执。
+
+验证见[复盘与来源失效](../../../crates/core/tests/self_experience.rs)、[接口鉴权与冲突](../../../crates/webui/tests/chat_api.rs)及[面板流程](../../../webui-frontend/tests/memories-flow.spec.js)。
+
+## 临时图片与引用
+
+[图片附件处理](../../../crates/core/src/vision/attachments.rs)对 QQ 官方群聊未直接提及的临时图片作有限预取。仅接受指定 HTTPS 下载端点，禁止跳转，最多两个并发，每条最多三张。原字节只在内存中保留 10 分钟，总计最多 32 张、24 MiB。会话、类型、消息、图片序号和地址均须一致才能取用，未命中仍可正常下载。此步骤不触发模型。单独 @ 会关联同一人的未答图片，不借用其他人插入的新图。网页上传只从同一消息和会话绑定的受管媒体文件读取。已观察图片继续按同会话内容摘要和更正记录复用。

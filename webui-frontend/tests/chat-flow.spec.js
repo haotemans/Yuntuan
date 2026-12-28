@@ -116,6 +116,28 @@ test('default route opens the chat view and sends a message that reaches the bot
   expect(state.reads.at(-1).chatId).toBe(CHAT_ID)
 })
 
+test('chat attaches, previews, removes and sends a local image without a URL', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto('/chat')
+  const bytes = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const picker = page.getByLabel('选择聊天图片')
+  await expect(page.getByRole('button', { name: '添加图片' })).toBeEnabled()
+  const opened = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '添加图片' }).click()
+  await (await opened).setFiles({ name: 'test.png', mimeType: 'image/png', buffer: Buffer.from(bytes, 'base64') })
+  await expect(page.getByAltText('待发送图片')).toBeVisible()
+  const send = page.getByRole('button', { name: '发送', exact: true })
+  await expect(send).toBeEnabled()
+  await page.getByRole('button', { name: '移除图片' }).click()
+  await expect(send).toBeDisabled()
+  await picker.setInputFiles({ name: 'test.png', mimeType: 'image/png', buffer: Buffer.from(bytes, 'base64') })
+  await page.getByLabel('消息输入框').fill('图里是什么？')
+  await send.click()
+  await expect.poll(() => state.sends).toEqual([{ chat_id: CHAT_ID, text: '图里是什么？', image_base64: bytes }])
+  await expect(page.getByAltText('待发送图片')).toBeHidden()
+  await expect(page.getByLabel('消息输入框')).toHaveValue('')
+})
+
 test('live updates preserve media, reconcile receipts and follow a full window', async ({ page }) => {
   const state = await setup(page)
   state.messages = Array.from({ length: 300 }, (_, i) => userMessage({ msg_id: i + 1, text: '消息 ' + (i + 1) }))

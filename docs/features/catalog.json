@@ -155,6 +155,10 @@
       "status": "已实现（代码入口）",
       "doc": "docs/features/core/memory.md",
       "source": [
+        "crates/core/src/memory/library.rs",
+        "crates/core/src/vision/attachments.rs",
+        "crates/webui/src/memories/library.rs",
+        "webui-frontend/src/native/SelfMemory.tsx",
         "crates/core/src/consolidation.rs",
         "crates/core/src/context_builder.rs",
         "crates/core/src/memory.rs",
@@ -176,6 +180,8 @@
         "crates/core/src/working_context.rs"
       ],
       "tests": [
+        "crates/webui/tests/chat_api.rs",
+        "crates/core/src/vision/attachments.rs",
         "crates/core/tests/bot_context.rs",
         "crates/core/tests/consolidation.rs",
         "crates/core/tests/visual_context.rs",
@@ -420,6 +426,7 @@
         "crates/core/src/event.rs"
       ],
       "tests": [
+        "crates/core/tests/self_experience.rs",
         "crates/core/tests/sqlx_storage.rs"
       ],
       "module": "core"

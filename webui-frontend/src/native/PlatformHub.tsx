@@ -117,6 +117,17 @@ export default function PlatformHub(props: { dark: boolean, preset?: string, ini
             <Text style={{ color: colors().text, fontSize: 14 }}>{busy() ? '刷新中…' : '刷新'}</Text>
           </Button>
         </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14,
+          backgroundColor: colors().primarySoft, borderRadius: 14, paddingVertical: 16, paddingHorizontal: 20 }}>
+          <View style={{ flex: 1, minWidth: 200, gap: 5 }}>
+            <Text style={{ fontSize: 17, fontWeight: '600', color: colors().text }}>云团自己的记忆</Text>
+            <Text style={{ fontSize: 13, lineHeight: 20, color: colors().secondary }}>查看云团经历过的事、喜欢的东西和复盘心得。启用的记忆可以在各个渠道使用。</Text>
+          </View>
+          <Button accessibilityLabel="打开云团记忆" onPress={() => host.post('app.navigate', { url: '/memories/self' })}
+            hoverStyle={{ opacity: .85 }} style={{ backgroundColor: colors().primary, paddingHorizontal: 15, paddingVertical: 10, borderRadius: 9 }}>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: colors().onPrimary }}>打开云团记忆</Text>
+          </Button>
+        </View>
         <If when={error()}>
           <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 8, padding: 12, backgroundColor: colors().dangerSoft }}>
             <Text role="alert" style={{ flex: 1, fontSize: 14, color: colors().danger }}>{error()}</Text>

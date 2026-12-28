@@ -470,6 +470,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V0.31 云团自身经验", include_str!("db/self_experience_v31.sql")),
     ("V0.32 任务成果副本", include_str!("db/task_artifacts_v32.sql")),
     ("V0.33 工作区、浏览器接管和任务归档", include_str!("db/task_workbench_v33.sql")),
+    ("V0.34 云团自己的记忆库", include_str!("db/self_memory_v34.sql")),
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -581,6 +582,9 @@ pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {
         tx.execute_batch(sql)
             .await
             .with_context(|| format!("执行迁移 v{version} 失败"))?;
+        if version == 34 {
+            crate::memory::library::bootstrap(&mut tx).await?;
+        }
         if version == 25 {
             crate::memory::spaces::migrate_legacy(&mut tx).await?;
         }

@@ -101,6 +101,15 @@ function requestFor(args) {
 }
 
 export async function memoriesCall(name, args) {
+  if (name === 'memories.self' || name === 'memories.changeSelf') {
+    try {
+      if (name === 'memories.changeSelf') return (await api.post('/memories/self', args)).data
+      const { data } = await api.get('/memories/self', { params: { search: args.search, status: args.status, page: args.page } })
+      return { ...data, items: data.items.map(item => ({ ...item, time: fmtTs(item.created_at) })) }
+    } catch (error) {
+      return { error: error.response?.data?.error || '云团记忆库暂时不可用，请重试' }
+    }
+  }
   const { session, slot } = args
   if (name === 'memories.cancel') { cancel(session, slot); return true }
   if (name !== 'memories.read' && name !== 'memories.refresh') throw Error()

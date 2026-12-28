@@ -92,6 +92,7 @@ export const domains: DomainSpec[] = [
       {
         label: '全部渠道',
         items: [
+          { key: 'self-memory', path: '/memories/self', label: '云团记忆', icon: 'memories', menu: 'memories', keywords: 'self 云团自己 偏好 心得' },
           { key: 'memories', path: '/memories', label: '记忆库', icon: 'memories', menu: 'memories', keywords: 'memories hub 记忆库 渠道' },
           { key: 'relations', path: '/relations', label: '关系图谱', icon: 'relations', menu: 'relations', keywords: 'relations graph 关系图谱 渠道' },
         ],
@@ -187,6 +188,7 @@ function detail(menu: string, param: string, name: string, view: string): Route 
 export const routes = [
   page('login', 'Login', '管理员登录', 'chat'),
   ...topLevel,
+  { ...page('self-memory', 'SelfMemory', '云团记忆', 'memory', 'memories'), path: '/memories/self', menu: 'memories' },
   detail('memories', 'platform', 'memories-platform', 'Memories'),
   detail('relations', 'platform', 'relations-platform', 'Relations'),
   detail('plugins', 'name', 'plugin-settings', 'PluginSettings'),

@@ -1647,8 +1647,11 @@ async fn insert_self_message_with_image(
                     .execute(&mut *tx).await?;
             }
         }
+        use crate::memory::library::{mark, Milestone};
+        mark(&mut tx, Milestone::Reply, id, now).await?;
         if let Some(meme_id) = meme_id {
             tx.execute("INSERT INTO message_images(msg_id,image_index,url,meme_id) SELECT ?1,0,'',id FROM meme_library WHERE id=?2",params![id,meme_id]).await?;
+            mark(&mut tx, Milestone::Meme, id, now).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -1675,28 +1678,12 @@ impl std::fmt::Display for ExecutionRequest {
 }
 impl std::error::Error for ExecutionRequest {}
 
-// Even a malformed social completion must not turn a retort into a tool call,
-// a ping, an image or a promise to stop talking to the group.
-fn pushback_line(raw: &str) -> &str {
-    const FALLBACK: &str = "哼，好好说话，我也有脾气的！";
-    // The first turn establishes this utterance only, never a pattern of abuse.
-    const UNSUPPORTED: &[&str] = &[
-        "一直", "老是", "总是", "每次", "每回", "又来", "一再", "反复", "几次了",
-        "我会闭嘴", "不再说话", "再也不说", "永久闭麦", "自闭了",
-    ];
+// Preserve model wording. Only the text channel and length are enforced here.
+fn retort_text(raw: &str) -> Option<&str> {
     raw.split(['\n', '‖'])
         .map(str::trim)
         .find(|s| !s.is_empty() && !s.starts_with("::"))
-        .filter(|s| {
-            s.chars().count() <= 60
-                && !s.starts_with(['{', '[', '`', '@'])
-                && !s.contains("::")
-                && !s.split(['，', ',', '。', '！', '!']).any(|part| {
-                    part.trim().starts_with("我闭嘴") || part.trim().starts_with("我不说了")
-                })
-                && !UNSUPPORTED.iter().any(|phrase| s.contains(phrase))
-        })
-        .unwrap_or(FALLBACK)
+        .filter(|s| s.chars().count() <= 80 && !s.starts_with(['{', '[', '`', '@']) && !s.contains("::"))
 }
 
 /// Decision=reply 之后：组装 Bot Context → 调 bot_chat → Bubbleizer → 入队。
@@ -1736,16 +1723,13 @@ pub async fn prepare_and_enqueue(
             "本次回复长度：long（建议）。先给结论，再按步骤解释；数学问题保留必要推导，调试给出可执行检查与最小修复。按问题需要展开，避免重复和无依据扩写。"
         }
     };
-    let mode_hint = if out.pushback {
-        "只回应眼前这一句的语气。只知道对方刚说了这句话，不推测对方的动机，不编造过去的争执或次数。"
-    } else {
-        out.reply_mode.instruction()
-    };
-    let social = out.reply_mode == crate::engagement::ReplyMode::Social;
+    let mode_hint = out.reply_mode.instruction();
+    let retort = out.reply_mode == crate::engagement::ReplyMode::Retort;
+    let social = out.reply_mode.is_social();
     let inventory = out.meme_requested;
     let attention_only = snapshot.dialogue["attention_request"].is_object();
-    let routing_hint = if out.pushback {
-        "对方刚当面呵斥你，单独@时原话见dialogue.attention_request.source。你有点生气，用自己的口吻直说你对这种态度的不满。用一句简短的陈述或感叹收住，可以俏皮，不道歉讨好，不承诺闭嘴或消失，不骂人、不反问纠缠，不带@、表情指令或工具请求。"
+    let routing_hint = if retort {
+        "以当前作者刚才的话为靶子，若只补发了@，原话在dialogue.attention_request.source。专挑这句话的槽点下嘴，能回敬就别只说不高兴。直接输出一条短促、有梗的回击，80字内。不用称呼、表情指令、解释、工具请求或舞台动作。"
     } else if attention_only {
         "当前是用户补发单独@，结合dialogue.attention_request.source接上原问题，只输出文字回复，不输出execution_request、不重新执行旧工具/任务。原问题确实需要执行动作时只澄清本次要执行的具体要求。"
     } else if inventory {
@@ -1772,7 +1756,7 @@ pub async fn prepare_and_enqueue(
     });
     let mut ctx = context_builder::render_bot_context_with_skills(
         &focused_snapshot,
-        if out.pushback { out.mood } else { mood.get() },
+        if crate::decision::boundary::local_only(out) { out.mood } else { mood.get() },
         &budget,
         skill_catalog,
     )?;
@@ -1819,8 +1803,12 @@ pub async fn prepare_and_enqueue(
             return Ok(());
         }
     }
-    if out.pushback {
-        raw = pushback_line(&raw).to_owned();
+    if retort {
+        let Some(line) = retort_text(&raw) else {
+            engine.skipped(&msg.chat_id, "回怼缺少合规的短文字，跳过本轮");
+            return Ok(());
+        };
+        raw = line.to_owned();
     }
     if let Ok(value) = serde_json::from_str::<Value>(raw.trim()) {
         if value["type"] == "execution_request" {
@@ -2119,22 +2107,13 @@ mod tests {
     }
 
     #[test]
-    fn angry_reply_is_grounded_in_one_turn_without_execution_or_self_silencing() {
-        let fallback = pushback_line("");
-        assert!(!fallback.is_empty());
-        for raw in [
-            r#"{"type":"execution_request","goal":"停止服务"}"#,
-            "::at\n::meme 生气",
-            "好，我闭嘴。",
-            "那我再也不说话了。",
-            "哼，谁让你一直吼我？",
-            "你怎么每次都这么凶！",
-        ] {
-            assert_eq!(pushback_line(raw), fallback);
+    fn retort_preserves_the_models_words_but_cannot_execute_or_ping() {
+        for raw in ["", r#"{"type":"execution_request","goal":"停止服务"}"#, "::at\n::meme 生气", "@someone"] {
+            assert_eq!(retort_text(raw), None);
         }
-        assert_eq!(pushback_line("::at\n凶什么呀。‖再见。"), "凶什么呀。");
-        let retort = "上来就让我闭嘴，我可不乐意。";
-        assert_eq!(pushback_line(retort), retort);
+        assert_eq!(retort_text(&"句".repeat(81)), None);
+        let answer = "每次都拿空气当论据，倒是挺环保。";
+        assert_eq!(retort_text(&format!("::at\n{answer}‖多余一泡")), Some(answer));
     }
 
     #[test]

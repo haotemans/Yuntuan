@@ -164,7 +164,7 @@ impl ReplyFreshness {
         msg: &MessageReceivedPayload,
         out: &DecisionOutput,
     ) -> Self {
-        let social = out.reply_mode == crate::engagement::ReplyMode::Social;
+        let social = out.reply_mode.is_social();
         Self {
             cutoff: snapshot.cutoff,
             expires_at: msg.ts.saturating_add(if social { 60 } else { 180 }),

@@ -3,6 +3,15 @@ import { api, TOKEN_KEY } from '../api'
 import { subscribeWs } from '../ws'
 
 const MAX_TEXT = 4000
+
+function imagePayload(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1])
+    reader.onerror = reader.onabort = () => reject(Error('读取图片失败'))
+    reader.readAsDataURL(file)
+  })
+}
 const KEEP_MESSAGES = 300
 const PAGE_SIZE = 200
 const isWebChat = id => typeof id === 'string' && id.startsWith('web-chat_private_')
@@ -86,6 +95,7 @@ export function createChatSession() {
   const messagesError = signal('')
   const status = signal(null)
   const input = signal('')
+  const attachment = signal(null)
   const sending = signal(false)
   const sendError = signal('')
   const decisions = signal([])
@@ -122,7 +132,7 @@ export function createChatSession() {
   const modelNotReady = computed(() => status.value?.model_ready === false)
   const thinking = computed(() => messages.value.some(inFlight))
   const canSend = computed(() => !!activeId.value && !sending.value && !modelSaving.value && !modelDirty.value &&
-    input.value.trim().length > 0 && input.value.length <= MAX_TEXT)
+    (!!attachment.value || input.value.trim().length > 0) && input.value.length <= MAX_TEXT)
 
   // Reads belong to a selection, writes to a chat id. A late response from
   // the first A in A → B → A cannot replace the second A's messages.
@@ -315,9 +325,9 @@ export function createChatSession() {
       return
     }
     if (activeId.value) {
-      const draft = { text: input.value }
+      const draft = { text: input.value, image: attachment.value }
       if (modelDirty.value || current.restoreSelection) draft.selection = [draftModel.value, draftWindow.value]
-      if (draft.text || draft.selection) drafts.set(activeId.value, draft)
+      if (draft.text || draft.image || draft.selection) drafts.set(activeId.value, draft)
       else drafts.delete(activeId.value)
     }
     current?.controller.abort()
@@ -328,6 +338,7 @@ export function createChatSession() {
     batch(() => {
       activeId.value = id
       input.value = draft?.text || ''
+      attachment.value = draft?.image || null
       sendError.value = ''
       sending.value = pendingSends.has(id)
       runtime.value = null
@@ -377,16 +388,22 @@ export function createChatSession() {
     if (!canSend.value || lifetime.signal.aborted) return
     const chatId = activeId.value
     const draft = input.value
+    const file = attachment.value
     pendingSends.add(chatId)
     sending.value = true
     sendError.value = ''
     try {
-      await api.post('/chat/send', { chat_id: chatId, text: draft.trim() }, { signal: lifetime.signal })
+      const body = { chat_id: chatId, text: draft.trim() }
+      if (file) body.image_base64 = await imagePayload(file)
+      if (lifetime.signal.aborted) return
+      await api.post('/chat/send', body, { signal: lifetime.signal })
       if (lifetime.signal.aborted) return
       const saved = drafts.get(chatId)
       if (saved?.text === draft) saved.text = ''
+      if (file && saved?.image === file) saved.image = null
       if (activeId.value === chatId) {
         if (input.value === draft) input.value = ''
+        if (attachment.value === file) attachment.value = null
         void readMessages(current)
       }
       void loadSessions()
@@ -442,11 +459,12 @@ export function createChatSession() {
     clearInterval(statusTimer)
     clearTimeout(refreshTimer)
     drafts.clear()
+    attachment.value = null
   }
 
   return {
     start, dispose, sessions, sessionsLoading, sessionsError, creating, activeId, activeSession,
-    messages, lastId, messagesLoading, messagesError, status, modelNotReady, input, sending, sendError, thinking,
+    messages, lastId, messagesLoading, messagesError, status, modelNotReady, input, attachment, sending, sendError, thinking,
     decisions, failures, panelOpen, modelMenuOpen, runtime, runtimeError, draftModel, draftWindow, modelSaving,
     modelError, modelDirty, modelOptions, activeModel, reasoning, latestCall, contextPercent, binding,
     canSend, send, selectSession, createSession, loadSessions, loadRuntime, applyModel, sessionTitle, fmtClock,

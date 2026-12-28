@@ -1,0 +1,200 @@
+import { cleanup, computed, host, signal, Text, View, windowSize } from 'nsh'
+import { Action, Field } from './ProfileFields'
+import { Badge, Label, read, surface } from './DataControls'
+import { CenteredDialog } from './Modal'
+import { Panel, type PageProps } from './Panel'
+import { palette } from './palette'
+
+const statuses = { all: '全部', active: '使用中', pending: '待确认', paused: '已暂停' }
+const kinds = { milestone: '经历', preference: '偏好', lesson: '心得', note: '笔记' }
+const origins = { manual: '手动记录', reflection: '云团复盘', event: '自动记录' }
+type Filter = keyof typeof statuses
+type Kind = keyof typeof kinds
+type Item = { id: number, revision: number, kind: Kind, origin: keyof typeof origins,
+  status: Exclude<Filter, 'all'>, content: string, time: string }
+type Page = { items: Item[], counts: Record<Filter, number>, page: number, more: boolean, total: number }
+type Form = '新增记忆' | '编辑记忆' | '确认启用' | '删除记忆'
+const row = { flexDirection: 'row' as const, alignItems: 'center' as const, flexWrap: 'wrap' as const, gap: 9 }
+const filters: Filter[] = ['all', 'active', 'pending', 'paused']
+const editable: Kind[] = ['preference', 'lesson', 'note']
+
+export function SelfMemory(props: PageProps) {
+  const colors = computed(() => palette(props.dark, props.preset))
+  const data = signal<Page | null>(null), filter = signal<Filter>('all')
+  const loading = signal(false), saving = signal(false), reviewing = signal(false)
+  const busy = computed(() => loading() || saving() || reviewing())
+  const search = signal(''), notice = signal(''), error = signal('')
+  const dialog = signal<Form | null>(null), current = signal<Item | null>(null)
+  const content = signal(''), kind = signal<Kind>('note')
+  const writing = computed(() => dialog() === '新增记忆' || dialog() === '编辑记忆')
+  let stopped = false, last = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  cleanup(() => { stopped = true; clearTimeout(timer) })
+
+  async function load(page = 1) {
+    clearTimeout(timer)
+    const id = ++last
+    error.set('')
+    loading.set(true)
+    try {
+      const result = await read<Page>('memories.self', {
+        page, status: filter() === 'all' ? '' : filter(), search: search().trim(),
+      }, '云团记忆读取失败')
+      if (!stopped && id === last) data.set(result)
+    } catch (e) {
+      if (!stopped && id === last) { error.set((e as Error).message); data.set(null) }
+    } finally {
+      if (!stopped && id === last) loading.set(false)
+    }
+  }
+  function open(form: Form, item?: Item) {
+    current.set(item || null)
+    kind.set(item?.kind || 'note')
+    content.set(item?.content || '')
+    error.set('')
+    notice.set('')
+    dialog.set(form)
+  }
+  function close() {
+    if (saving()) return
+    dialog.set(null)
+    error.set('')
+    current.set(null)
+  }
+  async function save(pause?: Item) {
+    if (busy()) return
+    const item = pause || current()
+    const key = item ? { id: item.id, revision: item.revision } : {}
+    const change = pause || dialog() === '确认启用' ? { ...key, action: 'set_active', active: !pause }
+      : dialog() === '删除记忆' ? { ...key, action: 'delete' }
+        : { ...key, action: item ? 'edit' : 'add', kind: kind(), content: content().trim() }
+    saving.set(true)
+    error.set('')
+    notice.set('')
+    try {
+      await read('memories.changeSelf', change, '保存失败，请重试')
+      if (stopped) return
+      dialog.set(null)
+      if (!item) { filter.set('all'); search.set('') }
+      notice.set(pause ? '已暂停，后续对话不再使用' : change.action === 'delete' ? '记忆已删除'
+        : change.action === 'edit' ? '内容已更新，使用状态保持不变' : '已记住，后续对话可使用')
+      await load(item ? data()?.page : 1)
+    } catch (e) {
+      if (!stopped) error.set((e as Error).message)
+    } finally {
+      if (!stopped) saving.set(false)
+    }
+  }
+  async function review() {
+    if (busy()) return
+    reviewing.set(true)
+    error.set('')
+    notice.set('')
+    try {
+      const r = await read<{ status: string, inspected: number }>('personality.review', {}, '复盘失败')
+      if (stopped) return
+      notice.set(r.status === 'completed' ? '已复盘 ' + r.inspected + ' 次互动，新心得会放进待确认'
+        : r.status === 'caught_up' ? '暂无新互动可复盘' : '复盘暂不可用，请稍后再试')
+      await load()
+    } catch (e) {
+      if (!stopped) error.set((e as Error).message)
+    } finally {
+      if (!stopped) reviewing.set(false)
+    }
+  }
+
+  load()
+  return (
+    <Panel page={props} title="云团自己的记忆" subtitle={(data()?.counts.active || 0) + ' 条使用中'}
+      back={{ label: '返回全部渠道', onPress: () => host.post('app.navigate', { url: '/memories' }) }}
+      notice={notice()} alert={dialog() ? '' : error()}
+      actions={[
+        { label: '刷新', disabled: busy(), onPress: () => load(data()?.page) },
+        { label: reviewing() ? '复盘中…' : '复盘一次', disabled: busy(), onPress: review },
+        { label: '新增记忆', primary: true, disabled: busy(), onPress: () => open('新增记忆') },
+      ]}>
+      <View style={{ ...surface(colors()), gap: 14 }}>
+        <Label colors={colors()} text="云团会记下自己经历过的事。复盘写出的心得由你确认后启用，手动新增的记忆立即启用。各个渠道都能用到已启用的记忆。" />
+        <View style={{ ...row, justifyContent: 'space-between' }}>
+          <View role="group" accessibilityLabel="记忆状态" style={row}>
+            <Each of={filters} key="index">
+              {f => <Action colors={colors()} label={statuses[f()] + ' ' + (data()?.counts[f()] || 0)} name={statuses[f()]}
+                disabled={saving() || reviewing()} primary={filter() === f()} onPress={() => {
+                  filter.set(f()); notice.set(''); load()
+                }} />}
+            </Each>
+          </View>
+          <View style={{ width: windowSize().width < 900 ? '100%' : 300, maxWidth: '100%' }}>
+            <Field colors={colors()} value={search()} name="搜索云团记忆" placeholder="搜索经历、偏好或心得"
+              disabled={saving() || reviewing()} limit={160} onSubmit={() => load()} onChange={value => {
+                search.set(value); notice.set(''); clearTimeout(timer); last++; timer = setTimeout(() => load(), 220)
+              }} />
+          </View>
+        </View>
+      </View>
+      <If when={loading()}><Label colors={colors()} text="正在读取记忆…" muted /></If>
+      <If when={!loading() && data()?.total === 0}>
+        <View style={{ ...surface(colors()), paddingVertical: 32, alignItems: 'center' }}>
+          <Label colors={colors()} strong text={search().trim() ? '没有匹配的记忆' : filter() === 'pending' ? '暂无待确认的心得' : '这里还没有记忆'} />
+          <Label colors={colors()} muted text={search().trim() ? '试试更短的词，或切换到全部。' : '你可以添加一条笔记，或让云团复盘最近的互动。'} />
+        </View>
+      </If>
+      <View style={{ gap: 12 }}>
+        <Each of={data()?.items || []} key={item => item.id}>
+          {item => (
+            <View web={{ element: 'article' }} style={{ ...surface(colors()), gap: 10 }}>
+              <View style={{ ...row, justifyContent: 'space-between' }}>
+                <View style={row}>
+                  <Badge colors={colors()} text={kinds[item().kind]} color={colors().primary} />
+                  <Label colors={colors()} muted text={origins[item().origin] + ' · ' + item().time} />
+                </View>
+                <Badge colors={colors()} text={statuses[item().status]} color={item().status === 'active' ? colors().ok
+                  : item().status === 'pending' ? colors().primary : colors().muted} />
+              </View>
+              <Text style={{ fontSize: 16, lineHeight: 25, color: colors().text }}>{item().content}</Text>
+              <View style={{ ...row, justifyContent: 'flex-end' }}>
+                <If when={item().origin !== 'event'}>
+                  <Action colors={colors()} label="编辑" disabled={busy()} onPress={() => open('编辑记忆', item())} />
+                  <Action colors={colors()} label="删除" disabled={busy()} onPress={() => open('删除记忆', item())} />
+                </If>
+                <Action colors={colors()} label={item().status === 'active' ? '暂停' : item().status === 'pending' ? '确认启用' : '恢复'}
+                  disabled={busy()} primary={item().status === 'pending'}
+                  onPress={() => item().status === 'active' ? save(item()) : open('确认启用', item())} />
+              </View>
+            </View>
+          )}
+        </Each>
+      </View>
+      <If when={(data()?.page || 1) > 1 || data()?.more}>
+        <View style={{ ...row, justifyContent: 'center' }}>
+          <Action colors={colors()} label="上一页" disabled={busy() || data()?.page === 1} onPress={() => load((data()?.page || 1) - 1)} />
+          <Label colors={colors()} text={'第 ' + data()?.page + ' 页 · 共 ' + data()?.total + ' 条'} />
+          <Action colors={colors()} label="下一页" disabled={busy() || !data()?.more} onPress={() => load((data()?.page || 1) + 1)} />
+        </View>
+      </If>
+      <CenteredDialog open={!!dialog()} label={dialog() || '操作确认'} width={480} colors={colors()} close={close}>
+        <Label colors={colors()} strong text={dialog() || ''} />
+        <If when={writing()}>
+          <View style={row}>
+            <Each of={editable} key="index">
+              {k => <Action colors={colors()} primary={kind() === k()} label={kinds[k()]} disabled={saving()} onPress={() => kind.set(k())} />}
+            </Each>
+          </View>
+          <Field colors={colors()} name="记忆内容" value={content()} onChange={value => content.set(value.replace(/[\r\n]+/g, ' '))}
+            placeholder="用云团的口吻写下这件事…" rows={4} limit={160} disabled={saving()} />
+        </If>
+        <If when={!writing()}><Label colors={colors()} text={content()} /></If>
+        <Label colors={colors()} muted text={dialog() === '删除记忆' ? '删除后无法恢复。'
+          : dialog() === '编辑记忆' ? '保存后保持当前使用状态。请去掉他人身份和私聊细节。'
+          : '启用后各个渠道都能使用。请确认没有他人身份、私聊细节或敏感信息。'} />
+        <If when={error()}><Label colors={colors()} danger text={error()} /></If>
+        <View style={{ ...row, justifyContent: 'flex-end' }}>
+          <Action colors={colors()} label="取消" disabled={saving()} onPress={close} />
+          <Action colors={colors()} primary label={saving() ? '处理中…' : dialog() === '删除记忆' ? '确认删除'
+            : dialog() === '新增记忆' ? '保存并启用' : dialog() === '确认启用' ? '启用' : '保存'}
+            disabled={busy() || (writing() && content().trim().length < 2)} onPress={() => save()} />
+        </View>
+      </CenteredDialog>
+    </Panel>
+  )
+}

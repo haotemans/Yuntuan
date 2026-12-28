@@ -167,6 +167,11 @@ fn spawn_pipeline_with_period(deps: PipelineDeps, period: std::time::Duration) -
             tokio::select! {
                 event = rx.recv() => match event {
                     Ok(Event::MessageReceived(m)) => {
+                        if m.has_image && !m.at_me && !is_self_message(&deps, &m) {
+                            if let Some(gateway) = deps.llm.read().unwrap().as_ref() {
+                                gateway.attachments.receive(&m);
+                            }
+                        }
                         if is_self_message(&deps, &m) {
                             mark_processed(&deps.db_path, m.msg_id).await;
                         } else if is_immediate(&deps, &m).await {
@@ -419,15 +424,12 @@ async fn handle_inner(
                     enqueue_direct_reply(deps, m, "在呢。");
                     return None;
                 }
-                // A bare @ supersedes the perishable social turn. It is not
-                // a request for the status of a tool or a running task.
-                if decision::boundary::attention_source(&snapshot).is_none()
-                    && snapshot.dialogue["pending_requests"]
-                        .as_array()
-                        .is_some_and(|rows| {
-                            rows.iter()
-                                .any(|r| r["message"]["msg_id"].as_i64() == source)
-                        })
+                // A concurrent periodic assessment can yield to this @.
+                // Never duplicate execution that is already underway.
+                if snapshot.dialogue["pending_requests"].as_array().is_some_and(|rows| {
+                    rows.iter().any(|r| r["message"]["msg_id"].as_i64() == source
+                        && r["state"] == "executing")
+                })
                 {
                     enqueue_direct_reply(deps, m, "上一条还在处理。");
                     return None;
@@ -870,7 +872,8 @@ async fn execute_outcome(
                         ok: false,
                         note: Some(format!("bot_chat 调用失败: {e:#}")),
                     }));
-                    if m.at_me || m.chat_type == "private" {
+                    if (m.at_me || m.chat_type == "private")
+                        && outcome.output.reply_mode != crate::engagement::ReplyMode::Retort {
                         enqueue_direct_reply(deps, m, "刚才没能生成回复，请稍后再试一次。");
                     }
                 }

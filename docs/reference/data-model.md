@@ -8,7 +8,7 @@
 
 ## 后续迁移说明（2026-10-09）
 
-当前迁移版本为 V10；本页下方继续保留 V0.1 基线。V5 新增任务调度/列表索引；2026-10-10 的 V6 按 [ADR-0008](../adr/0008-grounded-bot-context.md) 增加：
+当前迁移版本为 [V34](../../crates/core/src/db/self_memory_v34.sql)，新增云团自己的记忆、状态、修订号和来源关联。详见[功能说明](../features/core/memory.md#云团自己的记忆库)。本页下方继续保留 V0.1 基线。V5 新增任务调度/列表索引；2026-10-10 的 V6 按 [ADR-0008](../adr/0008-grounded-bot-context.md) 增加：
 
 同日按 [ADR-0010](../adr/0010-sqlx-sqlite-access.md) 将驱动迁移为 SQLx；SQLite 文件、迁移 SQL 和 user_version 保持不变，不新增 V8 或 `_sqlx_migrations`。连接池、事务、异步 API 与备份契约见[异步访问参考](sqlite-access.md)。
 

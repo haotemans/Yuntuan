@@ -10,7 +10,7 @@
 
 早期无 `task_runtime` 的终态任务只加入归档队列，保留任务表和事件原样。索引以 0 和 unknown 标识缺失的版本和会话类型，JSON 保留 null。工具检索明确排除这些归档。
 
-当前数据库版本为 V33。[成果扩展](../../../crates/core/src/db/task_outputs_v33.sql) 保留 [V32](../../../crates/core/src/db/task_artifacts_v32.sql) 的 ID、版本链与附件序号，改由任务外键约束无投递的沙箱与浏览器成果。每条记录只使用附件序号或受控来源键之一。内容仍位于 `artifacts/tasks/<task_id>/<artifact_id>/content`。详见[任务成果](tasks.md#任务成果)。
+当前数据库版本为 [V34](../../../crates/core/src/db/self_memory_v34.sql)。新增 `self_memories` 与来源变更触发器，旧版本升级重用已核实的记录。迁移在事务内完成，详见[云团自己的记忆库](memory.md#云团自己的记忆库)及[来源失效回归](../../../crates/core/tests/self_experience.rs)。[成果扩展](../../../crates/core/src/db/task_outputs_v33.sql) 保留 [V32](../../../crates/core/src/db/task_artifacts_v32.sql) 的 ID、版本链与附件序号，改由任务外键约束无投递的沙箱与浏览器成果。每条记录只使用附件序号或受控来源键之一。内容仍位于 `artifacts/tasks/<task_id>/<artifact_id>/content`。详见[任务成果](tasks.md#任务成果)。
 
 [归档迁移](../../../crates/core/src/db/task_workbench_v33.sql) 新增终态快照、回填队列、浏览器等待原因及发送尝试时间。快照正文和索引字段不可原地修订，文件写入状态可更新。历史终态入队，未记录的旧发送时间不补猜。迁移不移动成果、重跑任务或重发消息。升级回归使用 `db::SCHEMA_VERSION` 检查完整迁移序列。
 
