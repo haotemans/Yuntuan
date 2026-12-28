@@ -60,6 +60,8 @@
       "ops.plugins.toggle",
       "data.tasks",
       "data.task",
+      "data.saveArtifact",
+      "data.downloadArtifact",
       "data.control",
       "data.events",
       "data.status",

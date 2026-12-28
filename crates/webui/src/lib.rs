@@ -153,6 +153,8 @@ pub async fn serve_on(
         )
         .route("/api/tasks/{id}/runtime", get(runtime_api::task))
         .route("/api/tasks/{id}/control", post(runtime_api::control))
+        .route("/api/tasks/{id}/artifacts", post(tasks_api::save_artifact))
+        .route("/api/tasks/{id}/artifacts/{artifact}", get(tasks_api::download_artifact))
         .route("/api/tasks", get(tasks_api::list))
         .route("/api/tasks/{id}/events", get(tasks_api::events))
         .route("/api/kb/status", get(kb_status))

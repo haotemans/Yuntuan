@@ -408,7 +408,7 @@ messages追加decision_error TEXT。pending/deciding之后可以进入failed，�
 
 ## V20：任务成果、浏览器会话与归档设计提案
 
-以下是 [ADR-0020](../adr/0020-task-artifacts-browser-archive.md) 的逻辑模型，**尚未对应数据库迁移**。它用于约束后续实现，不能把设计字段当作当前 SQLite 已存在的表。
+以下是 [ADR-0020](../adr/0020-task-artifacts-browser-archive.md) 的目标模型。当前 [V32 迁移](../../crates/core/src/db/task_artifacts_v32.sql) 只新增 `task_artifacts`，以任务、投递版本和附件序号唯一标识一份已保存的插件输出副本。浏览器、独立投递回执和归档仍为提案。
 
 ### 成果登记
 

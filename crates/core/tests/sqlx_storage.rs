@@ -1,5 +1,6 @@
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use yuantuan_core::{backup, db};
+use yuantuan_core::agent::artifacts;
 
 struct TestDb {
     root: PathBuf,
@@ -30,6 +31,117 @@ impl TestDb {
         assert_eq!(self.database.pool().size(), 0);
         std::fs::remove_dir_all(self.root).unwrap();
     }
+}
+
+async fn outbox(rig: &TestDb, revision: i64, paths: &[PathBuf]) {
+    let mut c = db::connect(&rig.path).await.unwrap();
+    if revision == 1 {
+        sqlx::raw_sql("INSERT INTO tasks(task_id,goal,state,budget_max_calls,created_by_pid,chat_id,created_at)
+            VALUES('t1','report','finished',2,'actor','room',1);
+            INSERT INTO task_runtime(task_id,root_id,chat_type,phase,deadline,max_tokens,updated_at)
+            VALUES('t1','t1','group','finished',100,1000,1);")
+            .execute(&mut *c).await.unwrap();
+    }
+    sqlx::query("UPDATE task_runtime SET revision=? WHERE task_id='t1'")
+        .bind(revision).execute(&mut *c).await.unwrap();
+    sqlx::query("INSERT INTO task_outbox(task_id,revision,text,artifacts,state,updated_at)
+        VALUES('t1',?,'report',?,'unknown',1)")
+        .bind(revision).bind(serde_json::to_string(paths).unwrap()).execute(&mut *c).await.unwrap();
+}
+
+#[tokio::test]
+async fn v31_outbox_is_unchanged_and_copies_survive_reopen_and_revision_changes() {
+    let rig = TestDb::new().await;
+    let dir = rig.root.canonicalize().unwrap().join("plugins/demo/artifacts");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("图.png");
+    std::fs::write(&file, b"abc").unwrap();
+    outbox(&rig, 1, std::slice::from_ref(&file)).await;
+    let mut c = db::connect(&rig.path).await.unwrap();
+    sqlx::raw_sql("DROP TABLE task_artifacts; PRAGMA user_version=31;")
+        .execute(&mut *c).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    assert_eq!(db::SCHEMA_VERSION, 32);
+    let pending = artifacts::list(&mut c, "t1", 1).await.unwrap();
+    assert_eq!(pending[0]["state"], "unregistered");
+    assert!(!pending[0].to_string().contains("plugins"));
+    drop(c);
+    let (a, b) = tokio::join!(artifacts::import(&rig.path, "t1", 1, 0),
+        artifacts::import(&rig.path, "t1", 1, 0));
+    let id = a.unwrap();
+    assert_eq!(b.unwrap(), id);
+    assert_eq!(std::fs::read_dir(rig.root.join("artifacts/tasks/t1")).unwrap().count(), 1);
+    assert_eq!(std::fs::read(&file).unwrap(), b"abc");
+    std::fs::write(&file, b"GIF89a-new").unwrap();
+    outbox(&rig, 2, std::slice::from_ref(&file)).await;
+    assert!(artifacts::import(&rig.path, "t1", 1, 0).await.is_err());
+    let new_id = artifacts::import(&rig.path, "t1", 2, 0).await.unwrap();
+    assert_ne!(id, new_id);
+    std::fs::remove_file(file).unwrap();
+    rig.database.close().await;
+    let mut c = db::connect(&rig.path).await.unwrap();
+    let rows = artifacts::list(&mut c, "t1", 2).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["parent_artifact_id"], id);
+    assert_eq!(rows[0]["media_type"], "image/gif");
+    assert_eq!(rows[1]["media_type"], "application/octet-stream");
+    assert_eq!(rows[1]["sha256"], "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    let states: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM task_outbox WHERE state='unknown'")
+        .fetch_one(&mut *c).await.unwrap();
+    assert_eq!(states, 2);
+    let reopened = c.database();
+    drop(c);
+    assert_eq!(artifacts::download(&rig.path, "t1", &id).await.unwrap().1, b"abc");
+    assert!(artifacts::download(&rig.path, "other", &id).await.is_err());
+    let content = rig.root.join("artifacts/tasks/t1").join(&id).join("content");
+    std::fs::write(content, b"bad").unwrap();
+    assert!(artifacts::download(&rig.path, "t1", &id).await.is_err());
+    reopened.close().await;
+    rig.cleanup().await;
+}
+
+#[tokio::test]
+async fn task_copies_reject_outside_paths_directories_oversize_and_symlinks() {
+    let rig = TestDb::new().await;
+    let root = rig.root.canonicalize().unwrap();
+    let dir = root.join("plugins/demo/artifacts");
+    std::fs::create_dir_all(&dir).unwrap();
+    let outside = root.join("private.png");
+    std::fs::write(&outside, b"private").unwrap();
+    let huge = dir.join("huge.png");
+    std::fs::File::create(&huge).unwrap().set_len(30 * 1024 * 1024 + 1).unwrap();
+    std::fs::create_dir(dir.join("folder")).unwrap();
+    outbox(&rig, 1, &[outside.clone(), dir.join("../../../private.png"), dir.join("folder"), huge]).await;
+    for slot in 0..=4 {
+        assert!(artifacts::import(&rig.path, "t1", 1, slot).await.is_err());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(&outside, dir.join("link.png")).unwrap();
+        symlink(&root, root.join("plugins/demo2")).unwrap();
+        std::fs::create_dir(root.join("artifacts")).unwrap();
+        std::fs::write(root.join("artifacts/private.png"), b"forbidden").unwrap();
+        std::fs::hard_link(&outside, dir.join("hard.png")).unwrap();
+        let good = dir.join("ok.png");
+        std::fs::write(&good, b"ok").unwrap();
+        symlink(&root, root.join("artifacts/tasks")).unwrap();
+        outbox(&rig, 2, &[dir.join("link.png"), root.join("plugins/demo2/artifacts/private.png"),
+            dir.join("hard.png"), good]).await;
+        for slot in 0..4 {
+            assert!(artifacts::import(&rig.path, "t1", 2, slot).await.is_err());
+        }
+        assert!(!root.join("t1").exists());
+        std::fs::remove_file(root.join("artifacts/tasks")).unwrap();
+        std::fs::remove_file(root.join("plugins/demo2")).unwrap();
+        let id = artifacts::import(&rig.path, "t1", 2, 3).await.unwrap();
+        let content = root.join("artifacts/tasks/t1").join(&id).join("content");
+        std::fs::remove_file(&content).unwrap();
+        symlink(&outside, &content).unwrap();
+        assert!(artifacts::download(&rig.path, "t1", &id).await.is_err());
+    }
+    rig.cleanup().await;
 }
 
 #[tokio::test]
@@ -238,7 +350,7 @@ async fn backup_restores_a_consistent_snapshot_during_concurrent_writes() {
         .fetch_one(&mut *c)
         .await
         .unwrap();
-    assert_eq!((integrity.as_str(), version), ("ok", 31));
+    assert_eq!((integrity.as_str(), version), ("ok", db::SCHEMA_VERSION));
     let image_source: (i64, String) = sqlx::query_as(
         "SELECT m.msg_id,i.observation FROM message_images i JOIN messages m ON m.msg_id=i.msg_id",
     )
