@@ -21,7 +21,7 @@ function snapshot() {
   return {
     url: currentRoute.value.url, authenticated: isLoggedIn(),
     channels: overview?.preview,
-    connected: wsConnected.value, dark: ui.dark, preset: ui.preset, collapsed: ui.collapsed, mood: ui.mood,
+    connected: wsConnected.value, dark: ui.dark, collapsed: ui.collapsed, mood: ui.mood,
   }
 }
 
@@ -108,7 +108,6 @@ async function call(name, args) {
     case 'app.navigate': return router.push(args.url)
     case 'app.replace': return router.replace(args.url)
     case 'app.theme': return ui.setTheme(args.dark)
-    case 'app.preset': return ui.setPreset(args.preset)
     case 'app.collapse': return ui.collapse(args.collapsed)
     case 'auth.status': return (await axios.get('/api/auth/status')).data
     case 'auth.login': {

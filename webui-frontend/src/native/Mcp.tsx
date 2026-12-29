@@ -177,7 +177,7 @@ function ServiceCard(props: {
 }
 
 export function Mcp(props: PageProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const services = signal<Service[]>([])
   const editing = signal<Service | null>(null)
   const loading = signal(false), saving = signal(false), dirty = signal(false), ok = signal(true)

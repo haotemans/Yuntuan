@@ -124,7 +124,7 @@ function ChannelForm(props: {
 }
 
 export function Platform(props: PageProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const forms = signal<Partial<Record<Channel, Form>>>({})
   const statuses = signal<Status[]>([])
   const loading = signal(false), saving = signal(false)

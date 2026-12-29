@@ -12,6 +12,31 @@ function taskPath(id) {
   return '/tasks/' + encodeURIComponent(id)
 }
 
+async function ledger(days) {
+  if (![1, 7, 30].includes(days)) throw Error()
+  const { data } = await api.get('/capabilities/ledger', { params: { days } })
+  const nonnegative = n => Number.isSafeInteger(n) && n >= 0
+  const counts = row => ['succeeded', 'failed', 'pending', 'unknown'].every(k => nonnegative(row?.[k]))
+  const names = list => Array.isArray(list) && list.every(value => typeof value === 'string' && value.length)
+  if (data?.days !== days || !nonnegative(data.to) || !counts(data.self?.calls) || !counts(data.unclassified)
+    || !['memories','models','files','images','reviews'].every(k => nonnegative(data.self[k]))
+    || !['decision','chat','agent','sandbox'].every(k => typeof data.configured?.[k] === 'boolean')
+    || !Array.isArray(data.channels) || !data.channels.every(row => names([row.id, row.state])
+      && (row.declared === null || names(row.declared)) && counts(row.calls) && counts(row.deliveries)
+      && nonnegative(row.incoming) && nonnegative(row.replies))
+    || !Array.isArray(data.inventory) || !data.inventory.every(row => names([row.name]) && names(row.requires)
+      && ['core','channel'].includes(row.category) && ['skill','tool'].includes(row.kind)
+      && typeof row.enabled === 'boolean' && typeof row.scoped === 'boolean')
+    || !Array.isArray(data.handoffs) || !data.handoffs.every(row => names([row.task_id, row.channel, row.delivery])
+      && nonnegative(row.files) && nonnegative(row.revision) && nonnegative(row.ts))) throw Error()
+  return {
+    ...data, updated: fmtTs(data.to),
+    handoffs: data.handoffs.map(row => ({
+      ...row, date: fmtTs(row.ts), url: '/tasks?task=' + encodeURIComponent(row.task_id),
+    })),
+  }
+}
+
 async function tasks({ page, kind, state, initial, focus }) {
   if (!Number.isSafeInteger(page) || page < 1 || !taskKinds.some(item => item.value === kind)
       || (state && !taskStates.some(item => item.value === state))) throw Error()
@@ -228,6 +253,7 @@ export async function dataCall(name, args) {
       case 'data.memes':
       case 'data.changeMeme':
       case 'data.cancelMemes': return await galleryCall(name, args)
+      case 'data.ledger': return await ledger(args.days)
       case 'data.tasks': return await tasks(args)
       case 'data.task': return await detail(args.id)
       case 'data.createWorkspace':

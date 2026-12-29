@@ -76,7 +76,7 @@ export function Plugins(props: PageProps) {
   const pending = signal<string[]>([])
   const loadError = signal(''), actionError = signal(''), notice = signal('')
   const category = signal('all'), filter = signal('all'), query = signal('')
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const compact = computed(() => windowSize().width < 900)
   const width = computed(() => {
     const viewport = windowSize().width

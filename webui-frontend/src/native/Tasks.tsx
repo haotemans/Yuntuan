@@ -245,7 +245,7 @@ function Timeline(props: Theme & {
 }
 
 export function Tasks(props: PageProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const stacked = computed(() => windowSize().width < 1080)
   const kind = signal('all'), filter = signal('')
   const archive = signal(false), creating = signal(false)

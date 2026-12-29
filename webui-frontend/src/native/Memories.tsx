@@ -212,7 +212,7 @@ type Drawer = { kind: string, id?: number, page?: number }
 export function Memories(props: PageProps) {
   const platform = normalizePlatform(props.url.split('?')[0].split('/')[2]) || ''
   const session = ++nextSession
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const compact = computed(() => windowSize().width < 900)
   const people = signal<Directory>({ page: 1, total: 0, more: false, people: [] })
   const tab = signal<Tab>('profile'), person = signal<Person | null>(null), date = signal(''), search = signal('')

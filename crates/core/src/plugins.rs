@@ -243,10 +243,14 @@ impl Tool for HostedTool {
 }
 struct HostedSkill {
     inner: Arc<dyn Skill>,
+    category: PluginCategory,
     gate: Arc<Gate>,
 }
 #[async_trait]
 impl Skill for HostedSkill {
+    fn category(&self) -> PluginCategory {
+        self.category
+    }
     fn required_capabilities(&self) -> &'static [platform::Capability] {
         self.inner.required_capabilities()
     }
@@ -403,7 +407,7 @@ impl HostServices for Services {
             bail!("会话不在插件授权范围内");
         }
         let tool = self.tools.get(name).context("Tool 未注册或已经被停用")?;
-        if !tool.available_in_chat(ctx) {
+        if !crate::capabilities::tool_visible(tool.as_ref(), ctx) {
             bail!("Tool 在当前会话不可用");
         }
         crate::capabilities::check_tool(&self.db_path, name, ctx, &tool.parameters_schema(), args)
@@ -798,6 +802,7 @@ impl PluginManager {
                             .map(|inner| {
                                 Arc::new(HostedSkill {
                                     inner,
+                                    category: plugin.category(),
                                     gate: gate.clone(),
                                 }) as Arc<dyn Skill>
                             })
@@ -1234,6 +1239,7 @@ impl PluginManager {
                     .map(|inner| {
                         Arc::new(HostedSkill {
                             inner,
+                            category: entry.plugin.category(),
                             gate: gate.clone(),
                         }) as Arc<dyn Skill>
                     })

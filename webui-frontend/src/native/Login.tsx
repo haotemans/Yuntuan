@@ -1,14 +1,16 @@
 import { cleanup, computed, host, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Button, Input } from 'nsh/base'
-import { BrandIcon } from './Navigation'
+import { BrandIcon, Cloud, Icon } from './Navigation'
 import { palette } from './palette'
 import type { AppState } from './Workspace'
 
-const highlights = ['实时决策追踪与任务回放', '长期记忆与关系网络图谱', '多模型路由与扩展插件管理']
-
-export default function Login(props: { dark: boolean, preset?: string, onLogin: (state: AppState) => void }) {
-  const colors = computed(() => palette(props.dark, props.preset))
+export default function Login(props: { dark: boolean, onLogin: (state: AppState) => void }) {
+  const colors = computed(() => palette(props.dark))
   const compact = computed(() => windowSize().width <= 860)
+  const short = computed(() => windowSize().height < 640)
+  const illustration = computed(() => compact()
+    ? Math.min(232, windowSize().width * .5, windowSize().height * .28)
+    : Math.min(452, windowSize().width * .37, windowSize().height * .56))
   const setup = signal(false)
   const password = signal('')
   const reveal = signal(false)
@@ -45,47 +47,47 @@ export default function Login(props: { dark: boolean, preset?: string, onLogin: 
   }
 
   return (
-    <Scroll style={{ flex: 1, backgroundColor: colors().background }}>
-      <View style={{ minHeight: windowSize().height, flexDirection: compact() ? 'column' : 'row' }}>
-        <View style={{
-          width: compact() ? '100%' : '44%', justifyContent: 'center',
-          paddingVertical: compact() ? 32 : 64, paddingHorizontal: compact() ? 24 : 56,
-          backgroundColor: '#0f172a', backgroundImage: 'linear-gradient(145deg, #0f172a 0%, #1e293b 55%, #1e3a8a 100%)',
-        }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-            <BrandIcon size={48} radius={12} />
-            <Text style={{ fontSize: 32, fontWeight: '700', color: '#f8fafc' }}>云团</Text>
-          </View>
-          <Text style={{ marginTop: 16, marginBottom: 32, fontSize: 15, color: '#cbd5e1' }}>智能群聊 Agent 管理控制台</Text>
-          <View style={{ gap: 10, alignItems: 'flex-start' }}>
-            <Each of={highlights}>
-              {label => (
-                <View style={{
-                  flexDirection: 'row', gap: 10, alignItems: 'center', paddingVertical: 9, paddingHorizontal: 14, borderRadius: 8,
-                  borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)', backgroundColor: 'rgba(255,255,255,0.05)',
-                }}>
-                  <Text style={{ fontSize: 13, color: '#e2e8f0' }}>{label()}</Text>
-                </View>
-              )}
-            </Each>
-          </View>
+    <Scroll style={{ flex: 1, backgroundColor: colors().surface }}>
+      <View web={{ element: 'main' }} accessibilityLabel="云团登录"
+        style={{ minHeight: windowSize().height, alignItems: 'center', paddingHorizontal: compact() ? 20 : 48 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: 1440, gap: 10, height: compact() ? 68 : 88 }}>
+          <BrandIcon size={36} radius={12} />
+          <Text style={{ fontSize: 20, fontWeight: '600', color: colors().text }}>Yuntuan</Text>
+          <View style={{ flex: 1 }} />
+          <Button accessibilityLabel="切换主题" onPress={() => host.post('app.theme', { dark: !props.dark })}
+            style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
+              backgroundColor: colors().surfaceSoft, borderWidth: 1, borderColor: colors().border }}>
+            <Icon name={props.dark ? 'sun' : 'moon'} color={colors().text} style={{ width: 20, height: 20 }} />
+          </Button>
         </View>
-        <View style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 40, paddingHorizontal: 24 }}>
-          <View style={{
-            width: '100%', maxWidth: 380, padding: 28, gap: 16,
-            backgroundColor: colors().surface, borderWidth: 1, borderRadius: 12, borderColor: colors().border,
+        <View style={{ flexGrow: 1, flexDirection: compact() ? 'column' : 'row', alignItems: 'center',
+          justifyContent: compact() ? 'center' : 'space-between', width: '100%', maxWidth: 1120,
+          gap: compact() ? 26 : 42, paddingTop: 16, paddingBottom: compact() ? 44 : 92 }}>
+          <View style={{ alignItems: 'center', gap: 10, minWidth: 0, flexShrink: 1 }}>
+            <If when={!compact() || !short()}><Cloud width={illustration()} /></If>
+            <Text style={{ fontSize: compact() ? 32 : 50, fontWeight: '600', color: colors().text }}>云团工作台</Text>
+            <If when={!compact() || !short()}>
+              <Text style={{ fontSize: compact() ? 14 : 17, color: colors().secondary, textAlign: 'center' }}>
+                管理各个渠道，查看云团的记忆和任务。
+              </Text>
+            </If>
+          </View>
+          <View role="group" accessibilityLabel="登录表单" style={{
+            width: '100%', maxWidth: 424, minWidth: 0, flexShrink: 1, padding: compact() ? 24 : 36, gap: 19,
+            backgroundColor: colors().surface, borderWidth: 1, borderRadius: 30, borderColor: colors().border,
           }}>
-            <Text role="header" accessibilityLevel={1} style={{ fontSize: 18, fontWeight: '600', color: colors().text }}>
+            <Text role="header" accessibilityLevel={1} style={{ fontSize: compact() ? 22 : 26, fontWeight: '600', color: colors().text }}>
               {setup() ? '初始化管理员密码' : '管理员登录'}
             </Text>
-            <View style={{
-              flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 8, borderColor: colors().border,
+            <View role="group" accessibilityLabel="输入密码" style={{
+              flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 14,
+              borderColor: colors().border, backgroundColor: colors().surface,
             }}>
               <Input accessibilityLabel="管理员密码" value={password()} onChange={({ value }) => password.set(value)}
                 masked={!reveal()} autoComplete={setup() ? 'new-password' : 'current-password'}
                 placeholder={setup() ? '设置初始管理员密码' : '输入管理员密码'}
                 onSubmit={({ text }) => submit(text)} returnKeyType="go" disabled={busy()}
-                style={{ flex: 1, minWidth: 0, height: 44, paddingHorizontal: 12, fontSize: 15,
+                style={{ flex: 1, minWidth: 0, height: 52, paddingHorizontal: 15, fontSize: 16,
                   color: colors().text, placeholderColor: colors().muted, caretColor: colors().primary }} />
               <Button accessibilityLabel={reveal() ? '隐藏密码' : '显示密码'} onPress={() => reveal.set(!reveal())}
                 style={{ justifyContent: 'center', paddingHorizontal: 12, height: 44 }}>
@@ -93,9 +95,9 @@ export default function Login(props: { dark: boolean, preset?: string, onLogin: 
               </Button>
             </View>
             <Button disabled={busy()} onPress={() => submit(password())}
-              style={{ height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 8,
-                backgroundColor: '#2563eb', opacity: busy() ? 0.65 : 1 }}>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: '#ffffff' }}>
+              style={{ height: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 25,
+                backgroundColor: colors().accent, opacity: busy() ? 0.65 : 1 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors().onAccent }}>
                 {busy() ? '登录中…' : setup() ? '完成设置并登录' : '登录控制台'}
               </Text>
             </Button>

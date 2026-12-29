@@ -1,7 +1,7 @@
 //! Authenticated controls and persistent capability/task diagnostics.
 use crate::AppState;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     Json,
 };
@@ -15,6 +15,47 @@ fn error(e: impl std::fmt::Display) -> (StatusCode, Json<Value>) {
         StatusCode::BAD_REQUEST,
         Json(json!({"error":e.to_string()})),
     )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LedgerQuery {
+    days: Option<i64>,
+}
+
+pub async fn ledger(State(s): State<AppState>, Query(q): Query<LedgerQuery>) -> Response {
+    use yuantuan_core::{capabilities::ledger, llm::Role};
+    let days = q.days.unwrap_or(7);
+    if !matches!(days, 1 | 7 | 30) {
+        return Err(error("统计周期仅支持 1、7 或 30 天"));
+    }
+    let mut c = s.open_db().await.map_err(error)?;
+    let mut value = ledger::snapshot(
+        &mut c,
+        &s.extras.tools_registry,
+        &s.extras.skill_registry,
+        (s.extras.platform_status)(),
+        days,
+        yuantuan_core::window::now(),
+    )
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error":"能力账本暂时不可用"})),
+        )
+    })?;
+    let models = s
+        .extras
+        .llm_slot
+        .read()
+        .map_err(|_| error("模型配置暂时不可用"))?;
+    let configured = |role| models.as_ref().is_some_and(|gw| gw.role(role).is_some());
+    value["configured"] = json!({
+        "decision":configured(Role::Decision), "chat":configured(Role::BotChat),
+        "agent":configured(Role::AgentExec), "sandbox":s.extras.sandbox.enabled,
+    });
+    Ok(Json(value))
 }
 
 pub async fn capabilities(State(s): State<AppState>) -> Response {

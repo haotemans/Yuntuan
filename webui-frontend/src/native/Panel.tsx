@@ -2,7 +2,7 @@ import { computed, Scroll, Text, View, windowSize, type JSX } from 'nsh'
 import { Button } from 'nsh/base'
 import { palette, type PaletteTokens } from './palette'
 
-export type PageProps = { view: string, url: string, dark: boolean, preset?: string, collapsed: boolean }
+export type PageProps = { view: string, url: string, dark: boolean, collapsed: boolean }
 
 type Action = {
   label: string
@@ -52,7 +52,7 @@ function Segments(props: { panel: PanelProps, colors: PaletteTokens }) {
 }
 
 export function Panel(props: PanelProps) {
-  const colors = computed(() => palette(props.page.dark, props.page.preset))
+  const colors = computed(() => palette(props.page.dark))
   const compact = computed(() => windowSize().width < 900)
   const padding = computed(() => compact() ? 14 : 24)
   return (
@@ -77,7 +77,7 @@ export function Panel(props: PanelProps) {
           <View web={{ element: 'header' }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12,
             flexWrap: 'wrap', justifyContent: 'space-between', minHeight: 36 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, maxWidth: '100%' }}>
-              <Text role="header" accessibilityLevel={1} style={{ fontSize: compact() ? 20 : 23,
+              <Text role="header" accessibilityLevel={1} style={{ fontSize: compact() ? 24 : 29,
                 fontWeight: '600', color: colors().text, maxWidth: '100%' }}>{props.title}</Text>
               <If when={props.subtitle}>
                 {label => <Text accessibilityLiveRegion="polite" style={{ fontSize: 12, paddingHorizontal: 8, paddingVertical: 4,
@@ -108,9 +108,9 @@ export function Panel(props: PanelProps) {
                   {action => (
                     <Button accessibilityLabel={action().label} disabled={!!action().disabled}
                       onPress={() => action().onPress()} hoverStyle={{ opacity: .82 }}
-                      style={{ paddingHorizontal: 13, height: 32, justifyContent: 'center', alignItems: 'center', borderRadius: 8,
-                        opacity: action().disabled ? .5 : 1, backgroundColor: action().primary ? colors().primary : colors().surfaceSoft }}>
-                      <Text style={{ fontSize: 13, color: action().primary ? colors().onPrimary : colors().text }}>{action().label}</Text>
+                      style={{ paddingHorizontal: 16, height: 37, justifyContent: 'center', alignItems: 'center', borderRadius: 20,
+                        opacity: action().disabled ? .5 : 1, backgroundColor: action().primary ? colors().accent : colors().surface }}>
+                      <Text style={{ fontSize: 14, fontWeight: action().primary ? '600' : '400', color: action().primary ? colors().onAccent : colors().text }}>{action().label}</Text>
                     </Button>
                   )}
                 </Each>

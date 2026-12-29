@@ -79,8 +79,8 @@ for (const width of [1280, 960, 390]) {
     if (width===1280) {
       await page.getByRole('button', { name: '切换主题', exact: true }).click()
       await page.mouse.move(500, 100)
-      await expect(entries(page).first()).toHaveCSS('background-color', 'rgb(17, 24, 39)')
-      await expect(page.getByRole('link', { name: '任务回放', exact: true }).getByText('任务回放', { exact: true })).toHaveCSS('color', 'rgb(203, 213, 225)')
+      await expect(entries(page).first()).toHaveCSS('background-color', 'rgb(22, 29, 25)')
+      await expect(page.getByRole('link', { name: '任务回放', exact: true }).getByText('任务回放', { exact: true })).toHaveCSS('color', 'rgb(206, 218, 206)')
       await page.screenshot({ path: '../data/artifacts/admin-layout-dark.png' })
     }
     expect(writes).toEqual([])
@@ -171,12 +171,9 @@ test('legacy person links retain node and edge focus across palette changes', as
   const expectFocus = async color => {
     await expect.poll(() => canvas.evaluate((el, color) => el.strokes?.get(color)?.size || 0, color)).toBeGreaterThanOrEqual(2)
   }
-  await expectFocus('#172e74')
-  await page.getByRole('button', { name: '主题风格', exact: true }).click()
-  await page.getByRole('menuitemradio', { name: /星云靛紫/ }).click()
-  await expectFocus('#312e81')
+  await expectFocus('#194720')
   await page.getByRole('button', { name: '切换主题', exact: true }).click()
-  await expectFocus('#c7d2fe')
+  await expectFocus('#ccf9aa')
   await expect(page.getByRole('region', { name: '人物详情' }).getByRole('heading', {level: 2})).toHaveText('吾鱼')
   expect(loads).toBe(1)
   expect(errors).toEqual([])
@@ -253,7 +250,7 @@ test('source and queue show real author, batch and uncertainty without replay', 
   await page.getByRole('button', { name: '待核实 1' }).click()
   await expect(page.getByRole('button', { name: '待核实 1' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: '待判断 3' })).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.getByRole('button', { name: '待核实 1' }).getByText('1', { exact: true })).toHaveCSS('color', 'rgb(220, 38, 38)')
+  await expect(page.getByRole('button', { name: '待核实 1' }).getByText('1', { exact: true })).toHaveCSS('color', 'rgb(190, 51, 59)')
   await expect(queue(page)).toContainText('上一次操作结果未知')
   await expect(queue(page)).not.toContainText('刚才的问题还有一条补充')
   await expect(page.getByRole('button', { name: /重新执行|重试操作/ })).toHaveCount(0)

@@ -899,12 +899,12 @@ async fn process_task_result(
     // One attempt. An ambiguous timeout is not evidence that no message was delivered.
     let result = (eng.send)(job.send_request(SendOperation::Message, json!(segments))).await;
     let confirmed = result.as_ref().ok().and_then(|v| v["message_id"].as_i64());
-    let receipt = if crate::platform::chat_platform(&job.chat_id).is_some() {
+    let mut receipt = if crate::platform::chat_platform(&job.chat_id).is_some() {
         result
             .as_ref()
             .ok()
             .and_then(|v| v["platform_message_id"].as_str())
-            .filter(|id| !id.is_empty())
+            .filter(|id| !id.trim().is_empty())
             .map(str::to_owned)
     } else {
         confirmed.map(|id| id.to_string())
@@ -926,11 +926,17 @@ async fn process_task_result(
     }
     let mut conn = crate::db::connect(&eng.db_path).await?;
     let mut tx = conn.begin_immediate().await?;
-    let status = if receipt.is_some() {
-        "sent"
-    } else {
-        "unknown"
-    };
+    // Some adapters expose the host's local transcript directly. Text has no
+    // remote ID there. Commit both the visible row and its outbox receipt, or
+    // neither. This must never confirm an external send or missing media.
+    if receipt.is_none()
+        && artifacts.is_empty()
+        && accepts_local_text(&job.chat_id, result.as_ref().ok())
+    {
+        let row = append_self_message(&mut tx, job, text, false, None, None, None).await?;
+        receipt = Some(format!("local:{row}"));
+    }
+    let status = if receipt.is_some() { "sent" } else { "unknown" };
     tx.execute("UPDATE task_outbox SET state=?3,receipt=?4,updated_at=unixepoch() WHERE task_id=?1 AND revision=?2",params![id,revision,status,receipt]).await?;
     tx.execute(
         "UPDATE task_runtime SET delivery_state=?3 WHERE task_id=?1 AND revision=?2",
@@ -1627,6 +1633,64 @@ async fn send_with_retry(eng: &ReplyEngine, job: &ReplyJob, req: &SendRequest) -
     result
 }
 
+fn accepts_local_text(chat: &str, receipt: Option<&Value>) -> bool {
+    let Some(spec) = crate::platform::channel(chat) else {
+        return false;
+    };
+    spec.supports(crate::platform::Capability::LocalTranscript)
+        && receipt.is_some_and(|r| {
+            r["platform"] == spec.id
+                && r["chat_id"] == chat
+                && r["delivered"] == true
+                && r["media"] == 0
+        })
+}
+
+async fn append_self_message(
+    tx: &mut sqlx::SqliteConnection,
+    job: &ReplyJob,
+    text: &str,
+    has_image: bool,
+    external_msg_id: Option<i64>,
+    meme_id: Option<i64>,
+    receipt: Option<&Value>,
+) -> Result<i64> {
+    let now = now_secs();
+    let kind = match job.chat_type {
+        ChatType::Group => "group",
+        ChatType::Private => "private",
+    };
+    tx.execute("INSERT INTO persons(person_id, display_name, first_seen, last_seen) VALUES ('self', '云团', ?1, ?1) ON CONFLICT(person_id) DO NOTHING",params![now]).await?;
+    let id: i64 = sqlx::query_scalar("INSERT INTO messages(chat_id,chat_type,sender_pid,nickname,text,mentions,at_me,has_image,ts,external_msg_id,reply_anchor_id)
+        VALUES(?1,?2,'self','云团',?3,'[]',0,?4,?5,?6,
+        (SELECT msg_id FROM messages WHERE msg_id=?7 AND chat_id=?1 AND chat_type=?2 AND sender_pid!='self')) RETURNING msg_id")
+        .bind(&job.chat_id).bind(kind).bind(text).bind(has_image as i64).bind(now).bind(external_msg_id).bind(job.anchor_msg_id).fetch_one(&mut *tx).await?;
+    if let Some(data) = receipt.filter(|_| {
+        crate::platform::supports(&job.chat_id, crate::platform::Capability::IndexedQuotes)
+    }) {
+        if let Some(key) = data["platform_message_id"]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 512)
+        {
+            sqlx::query(
+                "INSERT INTO platform_quote_keys(msg_id,message_key,msg_idx) VALUES(?,?,?)",
+            )
+            .bind(id)
+            .bind(key)
+            .bind(data["platform_ref_idx"].as_str())
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    use crate::memory::library::{mark, Milestone};
+    mark(tx, Milestone::Reply, id, now).await?;
+    if let Some(meme_id) = meme_id {
+        tx.execute("INSERT INTO message_images(msg_id,image_index,url,meme_id) SELECT ?1,0,'',id FROM meme_library WHERE id=?2",params![id,meme_id]).await?;
+        mark(tx, Milestone::Meme, id, now).await?;
+    }
+    Ok(id)
+}
+
 async fn insert_self_message_with_image(
     db_path: &Path,
     job: &ReplyJob,
@@ -1639,26 +1703,16 @@ async fn insert_self_message_with_image(
     let result: Result<()> = async {
         let mut conn = crate::db::connect(db_path).await?;
         let mut tx = conn.begin_immediate().await?;
-        let now = now_secs();
-        let kind = match job.chat_type { ChatType::Group => "group", ChatType::Private => "private" };
-        tx.execute("INSERT INTO persons(person_id, display_name, first_seen, last_seen) VALUES ('self', '云团', ?1, ?1) ON CONFLICT(person_id) DO NOTHING",params![now]).await?;
-        let id: i64 = sqlx::query_scalar("INSERT INTO messages(chat_id,chat_type,sender_pid,nickname,text,mentions,at_me,has_image,ts,external_msg_id,reply_anchor_id)
-            VALUES(?1,?2,'self','云团',?3,'[]',0,?4,?5,?6,
-            (SELECT msg_id FROM messages WHERE msg_id=?7 AND chat_id=?1 AND chat_type=?2 AND sender_pid!='self')) RETURNING msg_id")
-            .bind(&job.chat_id).bind(kind).bind(text).bind(has_image as i64).bind(now).bind(external_msg_id).bind(job.anchor_msg_id).fetch_one(&mut *tx).await?;
-        if let Some(data) = receipt.filter(|_| crate::platform::supports(&job.chat_id, crate::platform::Capability::IndexedQuotes)) {
-            if let Some(key) = data["platform_message_id"].as_str().filter(|s| !s.is_empty() && s.len() <= 512) {
-                sqlx::query("INSERT INTO platform_quote_keys(msg_id,message_key,msg_idx) VALUES(?,?,?)")
-                    .bind(id).bind(key).bind(data["platform_ref_idx"].as_str())
-                    .execute(&mut *tx).await?;
-            }
-        }
-        use crate::memory::library::{mark, Milestone};
-        mark(&mut tx, Milestone::Reply, id, now).await?;
-        if let Some(meme_id) = meme_id {
-            tx.execute("INSERT INTO message_images(msg_id,image_index,url,meme_id) SELECT ?1,0,'',id FROM meme_library WHERE id=?2",params![id,meme_id]).await?;
-            mark(&mut tx, Milestone::Meme, id, now).await?;
-        }
+        append_self_message(
+            &mut tx,
+            job,
+            text,
+            has_image,
+            external_msg_id,
+            meme_id,
+            receipt,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }.await;

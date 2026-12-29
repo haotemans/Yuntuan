@@ -1,7 +1,7 @@
 import { computed, effect, host, Image, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { Button, Dialog, Input, Link } from 'nsh/base'
 import ChatComposer from './ChatComposer'
-import { BrandIcon, Header } from './Navigation'
+import { BrandIcon, Cloud, Header } from './Navigation'
 import { palette, type PaletteTokens } from './palette'
 
 type Session = { id: string, title: string, preview: string }
@@ -76,7 +76,8 @@ function Sidebar(props: {
         </Button>
       </View>
       <Button onPress={create} disabled={props.state.creating} busy={props.state.creating}
-        style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, height: 42, gap: 12, borderRadius: 9 }}
+        style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, height: 44, gap: 12, borderRadius: 22,
+          backgroundColor: props.colors.surface, borderColor: props.colors.border, borderWidth: 1, marginBottom: 6 }}
         hoverStyle={{ backgroundColor: props.colors.primarySoft }}>
         <Icon name="write" color={props.colors.text} />
         <Text style={{ fontSize: 14, fontWeight: '600', color: props.colors.text }}>{props.state.creating ? '正在创建…' : '新建会话'}</Text>
@@ -145,8 +146,8 @@ function Sidebar(props: {
   )
 }
 
-export default function Chat(props: { connected: boolean, dark: boolean, preset?: string }) {
-  const colors = computed(() => palette(props.dark, props.preset))
+export default function Chat(props: { connected: boolean, dark: boolean }) {
+  const colors = computed(() => palette(props.dark))
   const compact = computed(() => windowSize().width < 900)
   const hidden = signal(false)
   const width = computed(() => windowSize().width - (compact() ? 0 : hidden() ? 64 : 324))
@@ -166,11 +167,10 @@ export default function Chat(props: { connected: boolean, dark: boolean, preset?
       </If>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
         <Header chat domain="对话" page="聊天" url="/chat" compact={compact()} expanded={compact() ? drawer() : !hidden()}
-          dark={props.dark} preset={props.preset || 'cobalt-crimson'} mood="" connected={props.connected}
+          dark={props.dark} mood="" connected={props.connected}
           onNavigate={target => host.post('app.navigate', { url: target.url })}
           onToggleMenu={() => hidden.set(!hidden())}
           onToggleTheme={() => host.post('app.theme', { dark: !props.dark })}
-          onSelectPreset={({ preset }) => host.post('app.preset', { preset })}
           onLogout={() => host.post('auth.logout', {})}
           chatTools={
             <View role="group" accessibilityLabel="聊天操作" style={{ flexDirection: 'row', alignItems: 'center',
@@ -220,7 +220,7 @@ export default function Chat(props: { connected: boolean, dark: boolean, preset?
           </View>
         </If>
         <View style={{ flex: 1, minHeight: 0, minWidth: 0, justifyContent: 'center',
-          paddingBottom: state().empty ? Math.min(140, Math.max(0, (windowSize().height - 500) * .25)) : 0 }}>
+          paddingBottom: state().empty ? Math.min(92, Math.max(0, (windowSize().height - 580) * .18)) : 0 }}>
           <ChatControls drawerOpen={drawer()} onState={next => state.set(next)}
             style={{ flex: state().empty || state().waiting ? 0 : 1, minWidth: 0, minHeight: 0 }} />
           <If when={state().waiting}>
@@ -232,23 +232,26 @@ export default function Chat(props: { connected: boolean, dark: boolean, preset?
           </If>
           <If when={state().empty}>
             <Scroll style={{ flexShrink: 1, minHeight: 0 }}>
-              <View style={{ alignItems: 'center', paddingHorizontal: 16, paddingBottom: 28, paddingTop: 20, gap: 14 }}>
-                <BrandIcon size={52} radius={18} />
-                <Text role="header" accessibilityLevel={2} style={{ color: colors().text, fontSize: compact() ? 25 : 30,
+              <View role="group" accessibilityLabel="对话起点" style={{ alignItems: 'center', paddingHorizontal: 16,
+                paddingBottom: 24, paddingTop: 20, gap: 12 }}>
+                <If when={windowSize().height >= 560}>
+                  <Cloud width={Math.min(compact() ? 162 : 216, windowSize().height * .23)} />
+                </If>
+                <Text role="header" accessibilityLevel={2} style={{ color: colors().text, fontSize: compact() ? 25 : 34,
                   fontWeight: '600', textAlign: 'center' }}>今天想聊些什么？</Text>
                 <Text style={{ color: colors().muted, fontSize: 13 }}>
-                  {state().activeId ? '从一个想法开始，和云团一起聊聊。' : '新建一个会话，开始和云团对话。'}
+                  {state().activeId ? '说说你的想法，或发一张图给云团。' : '新建一个会话，开始和云团对话。'}
                 </Text>
                 <If when={!state().activeId}>
                   <Button disabled={state().creating} onPress={() => host.post('chat.create', {})}
-                    style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 8, backgroundColor: colors().surfaceSoft }}>
-                    <Text style={{ fontSize: 14, color: colors().primary }}>新建会话</Text>
+                    style={{ paddingHorizontal: 24, paddingVertical: 11, borderRadius: 24, backgroundColor: colors().accent, marginTop: 4 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '600', color: colors().onAccent }}>新建会话</Text>
                   </Button>
                 </If>
               </View>
             </Scroll>
           </If>
-          <ChatComposer colors={colors()} dark={props.dark} width={width()} />
+          <ChatComposer colors={colors()} width={width()} />
         </View>
       </View>
       <If when={compact()}>

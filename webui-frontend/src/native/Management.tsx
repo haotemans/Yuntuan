@@ -100,7 +100,7 @@ function Permissions(props: {
 }
 
 export function Management(props: PageProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const wide = computed(() => windowSize().width > 1000)
   const card = computed(() => ({ borderRadius: 18, borderWidth: 1, borderColor: colors().border, padding: 18, gap: 13, backgroundColor: colors().surface }))
   const heading = computed(() => ({ color: colors().text, fontSize: 16, fontWeight: '600' as const }))

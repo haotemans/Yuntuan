@@ -37,7 +37,7 @@ function reviewSummary(review?: Review) {
 }
 
 export function SelfMemory(props: PageProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const data = signal<Page | null>(null), filter = signal<Filter>('all')
   const loading = signal(false), saving = signal(false), reviewing = signal(false)
   const busy = computed(() => loading() || saving() || reviewing())

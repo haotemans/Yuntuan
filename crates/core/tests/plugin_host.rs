@@ -932,6 +932,9 @@ async fn media_requirements_apply_to_discovery_matching_and_direct_calls() {
 
     #[async_trait]
     impl Plugin for MediaPlugin {
+        fn category(&self) -> PluginCategory {
+            PluginCategory::Channel
+        }
         fn metadata(&self) -> PluginMeta {
             PluginMeta { id:"media", name:"media", version:"1", description:"test", api_version:API_VERSION }
         }
@@ -948,10 +951,43 @@ async fn media_requirements_apply_to_discovery_matching_and_direct_calls() {
     let manager = fixture.load(vec![Arc::new(MediaPlugin)], tools.clone(), skills.clone()).await;
     let tool = tools.get("media.picture").unwrap();
     let skill = skills.get("media.picture").unwrap();
-    for chat in ["42", "dm_42", "qq-official_group_123_room", "qq-official_private_123_member", "text-only_1"] {
-        let ctx = ToolCtx { task_id: None, chat_id: chat.into(), chat_type:"private".into(),
-            sender_pid:"p_1".into(), locale:None };
+    assert_eq!(tool.category(), PluginCategory::Channel);
+    assert_eq!(skill.category(), PluginCategory::Channel);
+    let raw_tools = Registry::new();
+    raw_tools.register(Media);
+    let raw_skills = SkillRegistry::new();
+    raw_skills.register_arc(Arc::new(Media));
+    for chat in [
+        "42",
+        "dm_42",
+        "qq-official_group_123_room",
+        "qq-official_private_123_member",
+        "text-only_1",
+    ] {
+        let ctx = ToolCtx {
+            task_id: None,
+            chat_id: chat.into(),
+            chat_type: "private".into(),
+            sender_pid: "p_1".into(),
+            locale: None,
+        };
         let enabled = chat != "text-only_1";
+        assert_eq!(
+            raw_skills.match_message(&ctx, "picture").unwrap().is_some(),
+            enabled
+        );
+        assert_eq!(!raw_skills.describe_for_chat(chat).is_empty(), enabled);
+        if !enabled {
+            let path = fixture.root.join("unused.db");
+            let list = yuantuan_core::tools::executor::catalog(&path, &raw_tools, &ctx, &[])
+                .await
+                .unwrap();
+            assert!(list.is_empty());
+            assert!(
+                !path.exists(),
+                "unsupported tools are filtered before registration"
+            );
+        }
         assert_eq!(tool.available_in_chat(&ctx), enabled);
         assert_eq!(!skills.describe_for_chat(chat).is_empty(), enabled);
         assert_eq!(skill.match_message(&ctx, "picture").is_some(), enabled);

@@ -90,7 +90,7 @@ function Limit(props: Theme & { label: string, min: number, max: number, value: 
 
 export function Schedules(props: PageProps) {
   const agent = signal(true), loading = signal(false), busy = signal(false), checking = signal(false)
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const wide = computed(() => windowSize().width > 1100)
   const body = computed(() => ({ fontSize: 13, lineHeight: 20, color: colors().secondary }))
   const title = computed(() => ({ fontSize: 16, fontWeight: '600' as const, color: colors().text }))

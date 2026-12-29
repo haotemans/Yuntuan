@@ -315,7 +315,7 @@ test('model cards reveal credentials only in a drawer and feed fetched models ba
   await expect(card.getByText('new-remote · 42ms')).toBeVisible()
 })
 
-test('six themes keep the model board and header within a narrow viewport', async ({ page }) => {
+test('light and dark modes keep the model board and header within a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await openModels(page)
   await page.getByRole('button', { name: '收起路由' }).click()
@@ -323,15 +323,10 @@ test('six themes keep the model board and header within a narrow viewport', asyn
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.screenshot({ path: '../data/artifacts/admin-layout-models-desktop.png' })
   await page.setViewportSize({ width: 390, height: 844 })
-  for (const id of ['tricolor-silk','obsidian-mono','celadon-jade','amber-paper','nebula-indigo','cobalt-crimson']) {
-    await page.getByRole('button', { name: '主题风格' }).click()
-    await page.locator('[data-preset-id="' + id + '"]').click()
-    await expect(page.locator('html')).toHaveAttribute('data-theme-preset', id)
-    for (let i = 0; i < 2; i++) {
-      await page.getByRole('button', { name: '切换主题' }).click()
-      for (const region of [page.getByRole('main'), page.getByLabel('工作区顶栏'), page.getByLabel('服务商列表')]) {
-        await expect.poll(() => region.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-      }
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: '切换主题' }).click()
+    for (const region of [page.getByRole('main'), page.getByLabel('工作区顶栏'), page.getByLabel('服务商列表')]) {
+      await expect.poll(() => region.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
     }
   }
 })

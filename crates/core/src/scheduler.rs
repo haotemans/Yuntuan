@@ -139,8 +139,12 @@ pub async fn task_options(path: &Path, tools: &Registry) -> Result<Vec<TaskOptio
     for &kind in TASK_KINDS {
         let unavailable = match tools.get(kind.tool_name) {
             None => Some("请先启用并配置插件"),
-            Some(tool) if tool.policy().effect != ToolEffect::ReadOnly => Some("该工具未声明为只读"),
-            Some(tool) if !tool.available_in_chat(&context) => Some("插件范围不允许调度器"),
+            Some(tool) if tool.policy().effect != ToolEffect::ReadOnly => {
+                Some("该工具未声明为只读")
+            }
+            Some(tool) if !capabilities::tool_visible(tool.as_ref(), &context) => {
+                Some("插件范围不允许调度器")
+            }
             Some(_) if !capabilities::allowed(path, kind.tool_name, "tool", &context).await? => {
                 Some("工具未启用或未授权 private:scheduled")
             }
@@ -158,7 +162,10 @@ async fn ensure_readonly(path: &Path, tools: &Registry, name: &str, args: &Value
         tool.policy().effect == ToolEffect::ReadOnly,
         "定时任务首期只允许只读 Tool"
     );
-    ensure!(tool.available_in_chat(&ctx()), "当前工具不对调度器开放");
+    ensure!(
+        capabilities::tool_visible(tool.as_ref(), &ctx()),
+        "当前工具不对调度器开放"
+    );
     capabilities::check_tool(path, name, &ctx(), &tool.parameters_schema(), args).await?;
     Ok(tool)
 }

@@ -191,7 +191,7 @@ function ModelSettings(props: Theme & { menu: Menu, id: string }) {
   )
 }
 
-export default function ChatComposer(props: Theme & { dark: boolean, width: number }) {
+export default function ChatComposer(props: Theme & { width: number }) {
   const state = signal<State>({
     id: '', canAttach: false, imageCount: 0, canSend: false, remaining: '', error: '', model: '', dirty: false,
     speed: '— t/s', percent: null, info: null, menu: null, reasoning: '',
@@ -253,9 +253,9 @@ export default function ChatComposer(props: Theme & { dark: boolean, width: numb
           </Button>
           <Button accessibilityLabel="发送" disabled={!state().canSend}
             onPress={() => host.post('chat.send', { id: state().id })}
-            style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: props.colors.primary,
-              opacity: state().canSend ? 1 : .24, justifyContent: 'center', alignItems: 'center' }}>
-            <Text style={{ fontSize: 22, fontWeight: '600', color: props.dark ? '#07111f' : '#ffffff' }}>↑</Text>
+            style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: state().canSend ? props.colors.accent : props.colors.surfaceSoft,
+              opacity: state().canSend ? 1 : .8, justifyContent: 'center', alignItems: 'center' }}>
+            <Text style={{ fontSize: 22, fontWeight: '600', color: state().canSend ? props.colors.onAccent : props.colors.muted }}>↑</Text>
           </Button>
         </View>
       </View>

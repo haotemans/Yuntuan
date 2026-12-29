@@ -26,7 +26,7 @@ function Fact(props: Theme & { label: string, value: string }) {
 }
 
 function ChannelCard(props: Theme & {
-  platform: typeof PLATFORMS[number], channel?: Channel, dark: boolean, placeholder: string
+  platform: typeof PLATFORMS[number], channel?: Channel, placeholder: string
 }) {
   const state = computed(() => props.channel?.state || '')
   const tone = computed(() => state() === 'online' ? props.colors.ok
@@ -67,11 +67,11 @@ function ChannelCard(props: Theme & {
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Button accessibilityLabel={'进入 ' + props.platform.title + '记忆库'} onPress={() => open('memories')}
-          style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8, backgroundColor: props.colors.primary }}>
-          <Text style={{ fontSize: 13, fontWeight: '600', color: props.dark ? '#07111f' : '#ffffff' }}>进入记忆库 ›</Text>
+          style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 20, backgroundColor: props.colors.accent }}>
+          <Text style={{ fontSize: 13, fontWeight: '600', color: props.colors.onAccent }}>进入记忆库 ›</Text>
         </Button>
         <Button accessibilityLabel={'进入 ' + props.platform.title + '关系图谱'} onPress={() => open('relations')}
-          style={{ paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, borderWidth: 1, borderColor: props.colors.border }}>
+          style={{ paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20, borderWidth: 1, borderColor: props.colors.border }}>
           <Text style={{ fontSize: 13, color: props.colors.text }}>进入关系图谱 ›</Text>
         </Button>
       </View>
@@ -79,8 +79,8 @@ function ChannelCard(props: Theme & {
   )
 }
 
-export default function PlatformHub(props: { dark: boolean, preset?: string, initial?: Overview }) {
-  const colors = computed(() => palette(props.dark, props.preset))
+export default function PlatformHub(props: { dark: boolean, initial?: Overview }) {
+  const colors = computed(() => palette(props.dark))
   const data = signal<Overview | null>(props.initial || null)
   const busy = signal(false)
   const error = signal('')
@@ -124,8 +124,8 @@ export default function PlatformHub(props: { dark: boolean, preset?: string, ini
             <Text style={{ fontSize: 13, lineHeight: 20, color: colors().secondary }}>查看云团经历过的事、喜欢的东西和复盘心得。启用的记忆可以在各个渠道使用。</Text>
           </View>
           <Button accessibilityLabel="打开云团记忆" onPress={() => host.post('app.navigate', { url: '/memories/self' })}
-            hoverStyle={{ opacity: .85 }} style={{ backgroundColor: colors().primary, paddingHorizontal: 15, paddingVertical: 10, borderRadius: 9 }}>
-            <Text style={{ fontSize: 14, fontWeight: '600', color: colors().onPrimary }}>打开云团记忆</Text>
+            hoverStyle={{ opacity: .85 }} style={{ backgroundColor: colors().accent, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 24 }}>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: colors().onAccent }}>打开云团记忆</Text>
           </Button>
         </View>
         <If when={error()}>
@@ -136,7 +136,7 @@ export default function PlatformHub(props: { dark: boolean, preset?: string, ini
         </If>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
           <Each of={PLATFORMS} key={platform => platform.id}>
-            {platform => <ChannelCard platform={platform()} dark={props.dark} colors={colors()}
+            {platform => <ChannelCard platform={platform()} colors={colors()}
               placeholder={!data() && busy() ? '…' : '—'}
               channel={data()?.channels.find(item => item.id === platform().id)} />}
           </Each>
