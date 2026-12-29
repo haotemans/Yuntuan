@@ -5,8 +5,15 @@ fn respond(input: &Value, system: &str) -> String {
     let id = &input["anchor"]["msg_id"];
     let text = input["anchor"]["text"].as_str().unwrap();
     if input["current_mood"].is_string() {
-        if text == "偏好是什么" {
+        assert!(input.get("self_memory_kinds").is_none());
+        if matches!(text, "偏好是什么" | "你有哪些个人爱好") {
             assert_eq!(input["self_memories"][0]["content"], "我喜欢看海");
+        }
+        if text == "你有哪些个人爱好" {
+            assert!(system.contains("已补查到候选"));
+        }
+        if matches!(text, "查一下笔记" | "目标不明确") {
+            assert!(input.get("self_memories").is_none());
         }
         return "交给对话模型的回复。".into();
     }
@@ -29,11 +36,26 @@ fn respond(input: &Value, system: &str) -> String {
             answer["self_query"] = json!("invalid");
             answer["image_review"] = json!({"source_msg_id":id});
         }
-        "偏好是什么" => {
+        "偏好是什么" | "你有哪些个人爱好" | "查一下笔记" | "目标不明确" => {
+            assert!(system.contains("空数组不代表没有记录"));
+            let kinds = input["self_memory_kinds"].as_array().unwrap();
+            assert!(kinds.contains(&json!("preference")));
+            assert!(!kinds.contains(&json!("lesson")) && !kinds.contains(&json!("note")));
             assert_eq!(input["self_memories"], json!([]));
-            answer["self_query"] = json!({"kind":"preference","terms":[]});
+            let kind = if text == "查一下笔记" {
+                "note"
+            } else {
+                "preference"
+            };
+            answer["self_query"] = json!({"kind":kind,"terms":[]});
             answer["assessment"]["intent"] = json!("question");
             answer["reply_mode"] = json!("answer");
+            if text == "你有哪些个人爱好" {
+                answer["assessment"]["evidence"] = json!("missing");
+                answer["reply_mode"] = json!("state_uncertainty");
+            } else if text == "目标不明确" {
+                answer["assessment"]["confidence"] = json!("low");
+            }
         }
         "来个知识问答" => {
             answer["assessment"]["intent"] = json!("question");
@@ -57,7 +79,9 @@ async fn one_call_only_for_verified_simple_greetings_and_no_bypass_of_selected_m
         INSERT INTO personality_versions(version_no,content,created_by,created_at,active)
             VALUES(9,'我是一朵小云','admin',1,1);
         INSERT INTO self_memories(kind,origin,content,status,created_at,updated_at)
-            VALUES('preference','manual','我喜欢看海','active',unixepoch(),unixepoch());
+            VALUES('preference','manual','我喜欢看海','active',unixepoch(),unixepoch()),
+                  ('lesson','manual','待审核心得','pending',unixepoch(),unixepoch()),
+                  ('note','manual','暂停的随笔','paused',unixepoch(),unixepoch());
         INSERT INTO chat_model_settings(chat_id,provider,model,updated_at)
             VALUES('qq-official_group_123_case1','mock','m',unixepoch());",
     )
@@ -93,6 +117,9 @@ async fn one_call_only_for_verified_simple_greetings_and_no_bypass_of_selected_m
         "错误可选字段",
         "偏好是什么",
         "来个知识问答",
+        "你有哪些个人爱好",
+        "查一下笔记",
+        "目标不明确",
     ]
     .into_iter()
     .enumerate()
@@ -117,6 +144,18 @@ async fn one_call_only_for_verified_simple_greetings_and_no_bypass_of_selected_m
         .await
         .unwrap_or_else(|_| panic!("missing send for {text}"));
         assert_eq!(decision.policy.quick_reply, index == 0, "{text}");
+        let lookup = match text {
+            "偏好是什么" | "你有哪些个人爱好" => Some(1),
+            "查一下笔记" => Some(0),
+            _ => None,
+        };
+        assert_eq!(decision.policy.memory_lookup_count, lookup, "{text}");
+        if lookup.is_some() {
+            assert_eq!(decision.policy.memory_count, 0);
+            assert!(!serde_json::to_string(&decision.policy)
+                .unwrap()
+                .contains("看海"));
+        }
         assert_eq!(
             model.inputs.lock().unwrap().len() - before,
             if index == 0 { 1 } else { 2 },

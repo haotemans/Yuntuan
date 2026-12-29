@@ -84,7 +84,7 @@ function Decision(props: Theme & { row: Row }) {
           </View>
           <View style={inline}>
             <If when={p().elapsed_ms != null}><Label colors={props.colors} text={'决策 ' + p().elapsed_ms + ' ms'} /></If>
-            <If when={p().timing?.chat_ms != null}><Label colors={props.colors} text={'对话模型合计 ' + p().timing?.chat_ms + ' ms'} /></If>
+            <If when={p().timing?.chat_ms != null}><Label colors={props.colors} text={'对话和识图累计 ' + p().timing?.chat_ms + ' ms'} /></If>
           </View>
         </View>
       </If>
@@ -111,7 +111,8 @@ function Decision(props: Theme & { row: Row }) {
               {plan => <Badge colors={props.colors} text={'计划表情: ' + (scopes[plan().scope] || plan().scope) + ' · ' + plan().category} />}
             </If>
             <If when={p().reply_mode}><Badge colors={props.colors} text={'模式: ' + (replies[p().reply_mode] || p().reply_mode)} /></If>
-            <If when={rule().memory_count > 0}><Badge colors={props.colors} text={'初选记忆 ' + rule().memory_count + ' 条'} /></If>
+            <If when={rule().memory_count > 0 || rule().memory_lookup_count != null}><Badge colors={props.colors} text={'初选记忆 ' + (rule().memory_count || 0) + ' 条'} /></If>
+            <If when={rule().memory_lookup_count != null}><Badge colors={props.colors} text={'补查命中 ' + rule().memory_lookup_count + ' 条'} /></If>
             <If when={rule().recent_tension > 0}><Badge colors={props.colors} text={'近期火气 ' + rule().recent_tension + '/100'} /></If>
             <If when={rule().evidence_valid === false}><Badge colors={props.colors} text="依据未通过" color={props.colors.danger} /></If>
             <If when={rule().notes?.length}><Label colors={props.colors} danger text={rule().notes?.join('；')} /></If>
