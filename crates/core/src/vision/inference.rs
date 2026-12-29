@@ -170,6 +170,7 @@ pub(super) async fn scene(
     user: &str,
     pixels: &[u8],
     primary: impl std::future::Future<Output = ReadResult>,
+    single: bool,
     attempts: &mut u8,
 ) -> Result<Observation, &'static str> {
     *attempts = 1;
@@ -177,7 +178,8 @@ pub(super) async fn scene(
         *attempts = 2;
         read(llm, user, pixels, View::Whole, PROMPT).await
     };
-    bounded(llm, Instant::now(), 4, 30, primary, fallback).await
+    let (delay, budget) = if single { (2, 34) } else { (4, 30) };
+    bounded(llm, Instant::now(), delay, budget, primary, fallback).await
 }
 
 async fn bounded(

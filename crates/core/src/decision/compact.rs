@@ -120,8 +120,49 @@ async fn classify(gw: &LlmGateway, system: &str, text: &str, seconds: u64) -> Op
     Some(line.trim().to_owned())
 }
 
-/// The classifier only reads what the human asked. Pixel inspection uses
-/// the Chat binding, sharing the same rate limit and concurrency permits.
+// Accept only a complete, standalone request for a general description.
+// Never infer intent from a word inside a longer question or quotation.
+fn explicit_caption(text: &str) -> bool {
+    fn take<'a>(s: &'a str, forms: &[&str]) -> Option<&'a str> {
+        forms
+            .iter()
+            .find_map(|form| s.strip_prefix(*form))
+            .map(str::trim_start)
+    }
+    let mut s = text.trim().trim_end_matches(['。', '！', '!', '？', '?']);
+    s = take(s, &["麻烦你", "麻烦", "请你", "请"]).unwrap_or(s);
+    s = take(s, &["帮我", "给我"]).unwrap_or(s);
+    s = take(s, &["用一句话", "简要地", "简单地", "简单", "简要"]).unwrap_or(s);
+    let Some(s) = take(s, &["描述", "简述", "概述"]) else {
+        return false;
+    };
+    let s = take(s, &["一下", "下"]).unwrap_or(s);
+    let s = take(s, &["这张", "这幅", "这个", "这"]).unwrap_or(s);
+    let Some(rest) = take(s, &["图片", "图像", "照片", "画面", "图"]) else {
+        return false;
+    };
+    let rest = rest.strip_suffix('吧').unwrap_or(rest).trim_end();
+    if rest.is_empty() {
+        return true;
+    }
+    matches!(
+        take(rest, &["中的", "里的", "的", "中", "里"]).unwrap_or(rest),
+        "内容" | "主要内容" | "画面" | "形状和颜色" | "颜色和形状"
+    )
+}
+
+fn single_attachment(images: &[serde_json::Value], anchor: i64) -> bool {
+    let mut current = images.iter().filter(|v| v["reference_kind"] == "attached");
+    current.next().is_some_and(|v| {
+        v["source_msg_id"] == anchor
+            && v["image_index"] == 0
+            && v["registered_asset"].is_null()
+            && v["correction"].is_null()
+    }) && current.next().is_none()
+}
+
+/// Only the sender's words can select a caption. The Chat binding still has
+/// to inspect this attachment. Ambiguous requests keep the classifier.
 pub(crate) fn photo<'a>(
     gw: &'a LlmGateway,
     m: &'a MessageReceivedPayload,
@@ -129,11 +170,21 @@ pub(crate) fn photo<'a>(
 ) -> futures_util::future::BoxFuture<'a, Option<Photo>> {
     let allowed = m.has_image && eligible(gw, m, s)
         && s.visual_context.iter().any(|i| i["reference_kind"] == "attached");
+    let direct = allowed
+        && quick::independent(m, s)
+        && single_attachment(&s.visual_context, m.msg_id)
+        && explicit_caption(&m.text);
     // Capture eligibility, not the old snapshot. The caller refreshes its
     // observations before either reply candidate can be accepted.
     Box::pin(async move {
         if !allowed {
             return None;
+        }
+        if direct {
+            return Some(Photo {
+                mode: Mode::Caption,
+                elapsed: Duration::ZERO,
+            });
         }
         let start = Instant::now();
         let mode = match classify(gw, PHOTO, &m.text, 9).await?.as_str() {
@@ -444,6 +495,36 @@ pub(super) fn commit(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_an_entire_unambiguous_caption_request_can_skip_classification() {
+        for s in [
+            "简述一下这张图的主要内容", "用一句话简述这张图片。", "请简述图中的形状和颜色。",
+            "请你帮我简单描述一下这幅图吧！", "描述画面", "麻烦你描述下照片",
+        ] {
+            assert!(explicit_caption(s), "{s}");
+        }
+        for s in [
+            "", "这张图", "帮我画这幅图", "不要描述图", "描述这张图中的人是谁", "描述图片中的",
+            "她说请描述这张图", "「描述这幅图」", "描述这张图并发送给他", "简述两张图",
+            "简述图片的含义", "描述右下角", "描述图里的文字", "简述这张图。再解释原因",
+            "描述图片的内容并翻译", "照上次的方式描述这张图", "描述图，记住它", "描述这张图片的密码",
+        ] {
+            assert!(!explicit_caption(s), "{s}");
+        }
+        let v = json!({"source_msg_id":8,"image_index":0,"reference_kind":"attached"});
+        assert!(single_attachment(std::slice::from_ref(&v), 8));
+        assert!(!single_attachment(std::slice::from_ref(&v), 7));
+        assert!(!single_attachment(&[v.clone(), v.clone()], 8));
+        for (key, value) in [
+            ("correction", json!("纠正")), ("registered_asset", json!("asset")),
+            ("reference_kind", json!("quoted")), ("image_index", json!(1)),
+        ] {
+            let mut other = v.clone();
+            other[key] = value;
+            assert!(!single_attachment(&[other], 8));
+        }
+    }
 
     #[test]
     fn direct_photos_need_every_slot_in_order_without_corrections_or_doubts() {
