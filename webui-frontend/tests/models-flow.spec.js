@@ -129,6 +129,20 @@ test('recommended reasoning persists independently per role and is used by save 
   await expect(page.getByText('有未保存更改')).toHaveCount(0)
 })
 
+test('only a lightweight router and a balanced chat explain the shared thumbnail shortcut', async ({ page }) => {
+  const { card, stored } = await openModels(page)
+  await page.getByRole('button', { name: '决策 low / 回复 high' }).click()
+  const hint = card.getByText(/缩略图用 low 快速读取/)
+  await expect(hint).toHaveCount(0)
+  await card.getByRole('combobox', { name: '思考强度' }).click()
+  await page.getByRole('option', { name: 'medium · 平衡', exact: true }).click()
+  await expect(hint).toBeVisible()
+  await card.getByRole('button', { name: '保存并测试' }).click()
+  await expect(card.getByText('space-bunny-free · medium · 42ms')).toBeVisible()
+  expect(stored().roles.bot_chat.reasoning_effort).toBe('medium')
+  expect(stored().roles.decision.reasoning_effort).toBe('low')
+})
+
 test('reasoning-only readback mismatch prevents testing an outdated binding', async ({ page }) => {
   const { card, calls } = await openModels(page, { staleReadback: true })
   await page.getByRole('button', { name: '决策 low / 回复 high' }).click()
