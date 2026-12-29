@@ -30,6 +30,7 @@ const scopes: Record<string, string> = { self: '云团专属', other: '其他图
 const heat: Record<string, string> = { quiet: '群聊安静', warming: '群聊渐热', lively: '群聊活跃', crowded: '群聊密集' }
 const actions: Record<string, string> = { reply: '回应', ignore: '保持安静', send_meme: '发表情', start_task: '派发任务', invoke_skill: '调用技能' }
 const triggers: Record<string, string> = { periodic: '群聊批次', immediate: '即时请求', task_result: '任务回聊', chat_loop: '聊天转路由' }
+const compactModes: Record<string, string> = { social: '闲聊短答', image: '直接读图', image_text: '直接抄字', review: '局部复看', review_text: '复看文字' }
 const inline = { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 } as const
 
 function trigger(p: Row['payload']) {
@@ -74,7 +75,15 @@ function Decision(props: Theme & { row: Row }) {
       <If when={p().elapsed_ms != null || !!p().timing}>
         <View role="group" accessibilityLabel="响应耗时" style={{ gap: 6, backgroundColor: props.colors.surfaceSoft, borderRadius: 10, padding: 12 }}>
           <View style={inline}>
-            <If when={policy()?.quick_reply}><Badge colors={props.colors} color={props.colors.ok} text="直接短答" /></If>
+            <If when={policy()?.quick_reply || !!compactModes[policy()?.compact]}>
+              <Badge colors={props.colors} text={compactModes[policy()?.compact] || '直接短答'} />
+            </If>
+            <If when={p().timing?.review_saved}>
+              <Badge colors={props.colors} color={props.colors.ok} text="已重新读图" />
+            </If>
+            <If when={policy()?.review_requested && p().timing?.review_saved === false && p().timing?.first_reply_secs != null}>
+              <Badge colors={props.colors} color={props.colors.danger} text="未取得复看记录" />
+            </If>
             <If when={p().timing?.first_reply_secs != null}>
               <Label colors={props.colors} strong text={'首条回复 ' + seconds(p().timing?.first_reply_secs)} />
             </If>
@@ -84,8 +93,16 @@ function Decision(props: Theme & { row: Row }) {
           </View>
           <View style={inline}>
             <If when={p().elapsed_ms != null}><Label colors={props.colors} text={'决策 ' + p().elapsed_ms + ' ms'} /></If>
+            <If when={p().timing?.router_ms != null}><Label colors={props.colors} text={'判断模型累计 ' + p().timing?.router_ms + ' ms'} /></If>
             <If when={p().timing?.chat_ms != null}><Label colors={props.colors} text={'对话和识图累计 ' + p().timing?.chat_ms + ' ms'} /></If>
+            <If when={p().timing?.longest_chat_ms != null && p().timing?.longest_chat_ms < p().timing?.chat_ms}>
+              <Label colors={props.colors} muted text={'对话和识图单次最长 ' + p().timing?.longest_chat_ms + ' ms'} />
+            </If>
+            <If when={p().timing?.queue_ms != null}><Label colors={props.colors} muted text={'模型最长排队 ' + p().timing?.queue_ms + ' ms'} /></If>
           </View>
+          <If when={p().timing?.longest_chat_ms != null && p().timing?.longest_chat_ms < p().timing?.chat_ms}>
+            <Label colors={props.colors} muted text="多次调用可能并行，累计耗时可超过实际等待时间。" />
+          </If>
         </View>
       </If>
       <If when={p().reason}>

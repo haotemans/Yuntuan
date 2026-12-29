@@ -380,6 +380,8 @@ pub enum JobKind {
         text: String,
     },
     Bubbles(Vec<Bubble>),
+    /// The model already produced a checked, single text answer.
+    ReadyText(Vec<Bubble>),
     RequestedMemeBubbles(Vec<Bubble>),
     Meme {
         image: meme::PickedMeme,
@@ -816,7 +818,9 @@ async fn process_job(eng: &Arc<ReplyEngine>, job: ReplyJob) {
                 }
             }
         }
-        JobKind::Bubbles(bubbles) => process_bubbles(eng, &job, &bubbles).await,
+        JobKind::Bubbles(bubbles) | JobKind::ReadyText(bubbles) => {
+            process_bubbles(eng, &job, &bubbles).await
+        }
         JobKind::Image(path) => process_image(eng, &job, &path, "meme").await,
         JobKind::Meme { image, requested } => process_meme(eng, &job, &image, requested).await,
         JobKind::RequestedMemeBubbles(bubbles) => {
@@ -1471,7 +1475,9 @@ async fn process_bubbles_with_meme(
 
     for (i, b) in bubbles.iter().enumerate() {
         // 延时模拟打字（超总预算则不再延时）
-        if started.elapsed().as_millis() < cfg.total_budget_ms as u128 {
+        if !matches!(job.kind, JobKind::ReadyText(_))
+            && started.elapsed().as_millis() < cfg.total_budget_ms as u128
+        {
             if i == 0 {
                 let ms = rand::rng().random_range(cfg.first_delay_min_ms..=cfg.first_delay_max_ms);
                 tokio::time::sleep(Duration::from_millis(ms)).await;
@@ -1959,6 +1965,12 @@ pub async fn prepare_and_enqueue(
         mention_qq,
         kind: if out.meme_requested {
             JobKind::RequestedMemeBubbles(bubbles)
+        } else if out.quick_reply.is_some()
+            && bubbles.len() == 1
+            && bubbles[0].meme.is_none()
+            && !bubbles[0].at
+        {
+            JobKind::ReadyText(bubbles)
         } else {
             JobKind::Bubbles(bubbles)
         },

@@ -176,3 +176,106 @@ async fn one_call_only_for_verified_simple_greetings_and_no_bypass_of_selected_m
     }
     assert!(engine.shutdown(Duration::from_secs(5)).await);
 }
+
+fn compact_response(input: &Value, system: &str) -> String {
+    if let Some(line) = input.as_str() {
+        assert!(system.contains("一朵小云"));
+        return match line {
+            "早安呀" => "聊|早，太阳给我镶了个金边。",
+            "今天终于考完试了" => "享|解放啦，先睡个好觉！",
+            "来个知识问答" => "转",
+            "试个指令" => "聊|::at\n::meme 偷笑",
+            _ => panic!("not a compact input"),
+        }
+        .into();
+    }
+    if input["anchor"]["text"] == "专业问题？" {
+        return if input["current_mood"].is_string() {
+            "专业回答。".into()
+        } else {
+            let mut v = input.clone();
+            v["anchor"]["text"] = json!("来个知识问答");
+            respond(&v, system)
+        };
+    }
+    respond(input, system)
+}
+
+#[tokio::test]
+async fn short_protocol_delivers_in_one_call_and_falls_back_without_sending_unsafe_text() {
+    let model = Model {
+        conversation: Some(compact_response),
+        compact: true,
+        ..Default::default()
+    };
+    let mut deps = fixture(model.clone()).await;
+    let mut c = crate::db::connect(&deps.db_path).await.unwrap();
+    c.execute_batch(
+        "INSERT INTO persons(person_id,first_seen,last_seen) VALUES('self',1,1);
+        INSERT INTO personality_versions(version_no,content,created_by,created_at,active)
+            VALUES(9,'我是一朵小云','admin',1,1);
+        INSERT INTO chat_model_settings(chat_id,provider,model,updated_at)
+            VALUES('qq-official_group_123_fast5','mock','m',unixepoch());",
+    )
+    .await
+    .unwrap();
+    drop(c);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let send: reply_engine::SendFn = Arc::new(move |r| {
+        tx.send(r.segments).unwrap();
+        Box::pin(async move { Ok(json!({"platform_message_id":"receipt"})) })
+    });
+    let engine = reply_engine::ReplyEngine::new(
+        deps.db_path.clone(),
+        deps.bus.clone(),
+        send,
+        deps.self_ids.clone(),
+        Arc::new(RwLock::new(reply_engine::ReplyCfg {
+            total_budget_ms: 0,
+            ..Default::default()
+        })),
+        deps.mood.clone(),
+    )
+    .spawn();
+    deps.reply = Some(engine.clone());
+    let mut events = deps.bus.subscribe();
+    for (idx, (text, count, reply)) in [
+        ("早安呀", 1, "早，太阳给我镶了个金边。"),
+        ("今天终于考完试了", 1, "解放啦，先睡个好觉！"),
+        ("来个知识问答", 3, "交给对话模型的回复。"),
+        ("试个指令", 3, "交给对话模型的回复。"),
+        ("专业问题？", 2, "专业回答。"),
+        ("换了模型", 2, "交给对话模型的回复。"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let chat = format!("qq-official_group_123_fast{idx}");
+        let msg = message_in(&deps, &chat, true, "p_1", text).await;
+        let before = model.inputs.lock().unwrap().len();
+        assert!(crate::window::claim(&deps.db_path, msg.msg_id)
+            .await
+            .unwrap());
+        handle_claimed(&deps, &msg, msg.msg_id).await;
+        let sent = tokio::time::timeout(Duration::from_secs(6), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            sent,
+            json!([{"type":"text","data":{"text":reply}}]),
+            "{text}"
+        );
+        let d = loop {
+            if let Event::DecisionMade(d) = events.try_recv().unwrap() {
+                if d.anchor_msg_id == msg.msg_id {
+                    break d;
+                }
+            }
+        };
+        assert_eq!(d.policy.compact, (count == 1).then_some("social"), "{text}");
+        assert_eq!(d.policy.quick_reply, count == 1, "{text}");
+        assert_eq!(model.inputs.lock().unwrap().len() - before, count, "{text}");
+    }
+    assert!(engine.shutdown(Duration::from_secs(5)).await);
+}

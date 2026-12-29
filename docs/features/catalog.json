@@ -124,11 +124,13 @@
         "crates/core/src/engagement.rs",
         "crates/core/src/engagement/activity.rs",
         "crates/core/src/state.rs",
-        "crates/core/src/decision/quick.rs"
+        "crates/core/src/decision/quick.rs",
+        "crates/core/src/decision/compact.rs"
       ],
       "tests": [
         "crates/core/examples/verify_participation.rs",
         "crates/core/src/decision/boundary.rs",
+        "crates/core/src/decision/compact.rs",
         "crates/core/src/bot/dispatch_tests/boundaries.rs",
         "crates/core/tests/bot_context.rs",
         "crates/core/src/bot/dispatch_tests/short_replies.rs"
@@ -173,6 +175,7 @@
         "crates/webui/src/memories/activity.rs",
         "webui-frontend/src/native/Memories.tsx",
         "crates/core/src/vision.rs",
+        "crates/core/src/vision/inference.rs",
         "crates/core/src/memory/refresh.rs",
         "crates/core/src/memory/portrait_queue.rs",
         "crates/core/src/memory/nightly.rs",
@@ -185,6 +188,7 @@
         "crates/core/src/working_context.rs",
         "crates/core/src/memory/library/growth.rs",
         "crates/core/src/vision/review.rs",
+        "crates/core/src/vision/review/target.rs",
         "webui-frontend/src/native/GrowthJournal.tsx"
       ],
       "tests": [
@@ -202,6 +206,7 @@
         "crates/core/tests/visual_followup.rs",
         "crates/core/tests/visual_registered.rs",
         "crates/core/tests/working_context.rs",
+        "crates/core/src/vision/review/target.rs",
         "crates/core/src/vision/review/tests.rs"
       ],
       "module": "core"

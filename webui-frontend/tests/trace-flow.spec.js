@@ -6,7 +6,7 @@ const counts = { pending: 3, deciding: 1, executing: 0, uncertain: 1, failed: 1,
 const pending = { msg_id: 21, chat_id: '42', chat_type: 'group', sender_pid: 'p_2001', sender_name: '小冰猪', text: '刚才的问题还有一条补充', ts: 1800000000, state: 'pending', retry_at: 4102444800, attempts: 2 }
 const uncertain = { ...pending, msg_id: 22, sender_name: '猫猫', text: '上一次操作结果未知', state: 'uncertain', retry_at: 0 }
 const stopped = { ...pending, state: 'failed', text: '已停止的旧消息', retry_at: 0, attempts: 11, error: '已达到自动判断失败上限' }
-const events = [{ id: 3, kind: 'DecisionMade', ts: 1800000000, payload: { trigger: 'periodic', anchor_msg_id: 18, chat_id: '42', chat_type: 'group', sender_pid: 'p_2001', sender_name: '小冰猪', batch_message_ids: [16, 17, 18], action: 'reply', reason: '接上公开话题', reply_mode: 'social', elapsed_ms: 820, timing: { to_decision_secs: 6, first_reply_secs: 7, chat_ms: 570 }, policy: { suggested_action: 'reply', memory_count: 2, memory_lookup_count: 1, recent_tension: 24, activity: { level: 'lively', human_messages_2min: 12, active_speakers_2min: 3 }, cooldown_secs: 45, meme_plan: { category: '比心', scope: 'self', requested: false }, notes: [] }, fallback: false } }, { id: 2, kind: 'DecisionMade', ts: 1800000000, payload: { trigger: 'immediate', anchor_msg_id: 15, chat_id: '42', chat_type: 'private', sender_name: '猫猫', action: 'ignore', reason: '模型暂时不可用', fallback: true } }]
+const events = [{ id: 3, kind: 'DecisionMade', ts: 1800000000, payload: { trigger: 'periodic', anchor_msg_id: 18, chat_id: '42', chat_type: 'group', sender_pid: 'p_2001', sender_name: '小冰猪', batch_message_ids: [16, 17, 18], action: 'reply', reason: '接上公开话题', reply_mode: 'social', elapsed_ms: 820, timing: { to_decision_secs: 6, first_reply_secs: 7, chat_ms: 570, longest_chat_ms: 330, router_ms: 701, queue_ms: 0 }, policy: { suggested_action: 'reply', memory_count: 2, memory_lookup_count: 1, recent_tension: 24, activity: { level: 'lively', human_messages_2min: 12, active_speakers_2min: 3 }, cooldown_secs: 45, meme_plan: { category: '比心', scope: 'self', requested: false }, notes: [] }, fallback: false } }, { id: 2, kind: 'DecisionMade', ts: 1800000000, payload: { trigger: 'immediate', anchor_msg_id: 15, chat_id: '42', chat_type: 'private', sender_name: '猫猫', action: 'ignore', reason: '模型暂时不可用', fallback: true } }]
 
 const timeline = page => page.getByRole('group', { name: '追踪事件' })
 const entries = page => timeline(page).getByRole('button')
@@ -200,6 +200,27 @@ test('JSON details preserve valid data and report clipboard failure honestly', a
   await expect(page.getByText('复制失败，请重试')).toHaveCount(0)
 })
 
+test('a review request displays success only with a matching new pixel record', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 })
+  const trace = { requests: [], events: [true, false].map((saved, i) => ({
+    ...events[0], id: 8 - i,
+    payload: { ...events[0].payload, trigger: 'immediate', anchor_msg_id: 18 - i,
+      policy: { compact: 'review_text', review_requested: true },
+      timing: { ...events[0].payload.timing, review_saved: saved } }
+  })) }
+  const writes = await setup(page, false, trace)
+  await page.goto('/trace')
+  const timing = detail(page).getByRole('group', { name: '响应耗时' })
+  await expect(timing).toContainText('复看文字')
+  await expect(timing).toContainText('已重新读图')
+  await expect(timing).not.toContainText('未取得复看记录')
+  await entries(page).nth(1).click()
+  await expect(timing).toContainText('未取得复看记录')
+  await expect(timing).not.toContainText('已重新读图')
+  expect(await timing.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  expect(writes).toEqual([])
+})
+
 test('source and queue show real author, batch and uncertainty without replay', async ({ page }) => {
   const writes = await setup(page)
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -212,7 +233,7 @@ test('source and queue show real author, batch and uncertainty without replay', 
   await expect(detail(page)).toContainText('群聊活跃')
   await expect(detail(page)).toContainText('计划表情: 云团专属 · 比心')
   const timing = detail(page).getByRole('group', { name: '响应耗时' })
-  for (const label of ['首条回复 约 7 秒', '消息到决策完成 约 6 秒', '决策 820 ms', '对话和识图累计 570 ms']) {
+  for (const label of ['首条回复 约 7 秒', '消息到决策完成 约 6 秒', '决策 820 ms', '判断模型累计 701 ms', '对话和识图累计 570 ms', '对话和识图单次最长 330 ms', '模型最长排队 0 ms', '多次调用可能并行']) {
     await expect(timing).toContainText(label)
   }
   await expect(detail(page)).toContainText('初选记忆 2 条')

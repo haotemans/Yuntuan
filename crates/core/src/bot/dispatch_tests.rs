@@ -17,6 +17,7 @@ mod short_replies;
 struct Model {
     inputs: Arc<Mutex<Vec<Value>>>,
     conversation: Option<fn(&Value, &str) -> String>,
+    compact: bool,
     block: Arc<AtomicBool>,
     started: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
@@ -34,11 +35,18 @@ async fn completion(
     let messages = body["messages"].as_array().unwrap();
     let user = messages.last().unwrap()["content"].as_str().unwrap();
     // Schema-retry prompts append a short diagnostic to the original JSON.
-    let input: Value = serde_json::Deserializer::from_str(user)
-        .into_iter::<Value>()
-        .next()
-        .unwrap()
-        .unwrap();
+    let input: Value = if model.compact && !user.starts_with('{') {
+        assert_eq!(body["tool_choice"], "none");
+        assert!(body.get("response_format").is_none());
+        assert_eq!(body["reasoning_effort"], "low");
+        json!(user)
+    } else {
+        serde_json::Deserializer::from_str(user)
+            .into_iter::<Value>()
+            .next()
+            .unwrap()
+            .unwrap()
+    };
     let periodic = input["trigger"] == "periodic";
     model.inputs.lock().unwrap().push(input.clone());
     let status = model.status.load(Ordering::SeqCst);
@@ -117,6 +125,11 @@ async fn fixture(model: Model) -> PipelineDeps {
     )
     .await
     .unwrap();
+    let effort = if model.compact {
+        r#", reasoning_effort = "low""#
+    } else {
+        ""
+    };
     let chat_role = if model.conversation.is_some() {
         "bot_chat = { provider = \"mock\", model = \"m\" }\n"
     } else {
@@ -135,7 +148,7 @@ async fn fixture(model: Model) -> PipelineDeps {
         .unwrap();
     });
     let providers = dir.join("providers.toml");
-    std::fs::write(&providers,format!("[provider.mock]\nbase_url = \"http://127.0.0.1:{port}/v1\"\napi_key_env = \"\"\n[roles]\ndecision = {{ provider = \"mock\", model = \"m\" }}\n{chat_role}")).unwrap();
+    std::fs::write(&providers,format!("[provider.mock]\nbase_url = \"http://127.0.0.1:{port}/v1\"\napi_key_env = \"\"\n[roles]\ndecision = {{ provider = \"mock\", model = \"m\"{effort} }}\n{chat_role}")).unwrap();
     PipelineDeps {
         bus: EventBus::default(),
         db_path: db,
