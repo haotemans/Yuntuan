@@ -847,13 +847,13 @@ impl LlmGateway {
     }
 
     pub(crate) async fn observe_scenes(&self, prompt: &str, frames: &[Vec<u8>]) -> Result<String> {
-        anyhow::ensure!((2..=3).contains(&frames.len()), "需要两到三张缩略图");
+        anyhow::ensure!((1..=3).contains(&frames.len()), "需要一到三张缩略图");
         let mut parts = Vec::with_capacity(2 * frames.len());
         for (index, png) in frames.iter().enumerate() {
-            parts.push(json!({"type":"text","text":format!("图 {index}")}));
+            parts.push(json!({"type":"text","text":format!("图 {}", index + 1)}));
             parts.push(Self::image_part(png, "low")?);
         }
-        self.chat_content_limited(Role::BotChat, prompt, Value::Array(parts), true, 3072, 0.1)
+        self.chat_content_limited(Role::BotChat, prompt, Value::Array(parts), false, 3072, 0.1)
             .await
     }
 

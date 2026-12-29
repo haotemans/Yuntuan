@@ -18,6 +18,7 @@ struct Model {
     inputs: Arc<Mutex<Vec<Value>>>,
     conversation: Option<fn(&Value, &str) -> String>,
     compact: bool,
+    slow_retort: bool,
     block: Arc<AtomicBool>,
     started: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
@@ -55,6 +56,14 @@ async fn completion(
             axum::http::StatusCode::from_u16(status).unwrap(),
             Json(json!({"error":"model unavailable"})),
         );
+    }
+    if model.slow_retort && input["current_mood"] == "angry" && input["person_profile"].is_object()
+    {
+        // Advance the deadline only after the full Chat request is in flight.
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(7)).await;
+        tokio::time::resume();
+        model.release.notified().await;
     }
     if periodic && model.block.swap(false, Ordering::SeqCst) {
         model.started.notify_one();

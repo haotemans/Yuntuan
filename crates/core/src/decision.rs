@@ -19,6 +19,7 @@ use tracing::{debug, info, warn};
 pub(crate) mod boundary;
 pub(crate) mod compact;
 mod quick;
+pub(crate) use quick::safe_line;
 
 // Malformed optional suggestions must not turn an otherwise valid response
 // into a retry. Host checks still apply to every well-formed suggestion.

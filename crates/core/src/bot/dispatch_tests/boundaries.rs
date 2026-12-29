@@ -197,11 +197,12 @@ async fn identical_words_do_not_override_a_contextual_choice() {
             MoodValue::Angry,
         ),
     ] {
-        let deps = fixture(Model {
+        let model = Model {
             conversation: Some(conversation),
+            compact: true,
             ..Default::default()
-        })
-        .await;
+        };
+        let deps = fixture(model.clone()).await;
         message_in(&deps, CHAT, false, "p_1", prior).await;
         let m = message_in(&deps, CHAT, true, "p_1", RETORT).await;
         let snapshot = crate::context_builder::capture_reply_snapshot(
@@ -229,6 +230,10 @@ async fn identical_words_do_not_override_a_contextual_choice() {
             (action, mode, mood),
             "{prior}"
         );
+        assert!(decision::compact::retort(&gateway, &m, &snapshot, &out, "")
+            .await
+            .is_none());
+        assert_eq!(model.inputs.lock().unwrap().len(), 1, "不能省掉有用的上文");
     }
 }
 
@@ -278,14 +283,12 @@ async fn a_late_mention_does_not_revive_a_rebuke_or_borrow_a_quote() {
     }
 }
 
-#[tokio::test]
-async fn qq_rebuke_and_bare_mention_get_one_local_reaction_then_a_normal_answer() {
-    let model = Model {
-        conversation: Some(conversation),
-        ..Default::default()
-    };
-    let mut deps = fixture(model.clone()).await;
-    let tracer = crate::event::spawn_tracer(&deps.bus, deps.db_path.clone());
+fn capture_sends(
+    deps: &mut PipelineDeps,
+) -> (
+    reply_engine::EngineHandle,
+    Arc<Mutex<Vec<reply_engine::SendRequest>>>,
+) {
     let sent = Arc::new(Mutex::new(Vec::new()));
     let captured = sent.clone();
     let send: reply_engine::SendFn = Arc::new(move |request| {
@@ -305,6 +308,67 @@ async fn qq_rebuke_and_bare_mention_get_one_local_reaction_then_a_normal_answer(
     )
     .spawn();
     deps.reply = Some(engine.clone());
+    (engine, sent)
+}
+
+#[tokio::test]
+async fn stalled_retort_only_uses_the_anchor_and_sends_once() {
+    fn respond(input: &Value, system: &str) -> String {
+        if input["current_mood"] == "angry" && input.get("person_profile").is_none() {
+            assert!(system.contains("机灵地怼回去") && system.contains("只反击当前作者这句话"));
+            assert_eq!(input.as_object().unwrap().len(), 2);
+            assert_eq!(input["anchor"].as_object().unwrap().len(), 2);
+            assert_eq!(input["anchor"]["text"], "又是满嘴废话，你还挺得意？");
+            return "你这点评，倒是把示范也带上了。".into();
+        }
+        conversation(input, system)
+    }
+
+    let model = Model {
+        conversation: Some(respond),
+        compact: true,
+        slow_retort: true,
+        ..Default::default()
+    };
+    let mut deps = fixture(model.clone()).await;
+    let mut db = crate::db::connect(&deps.db_path).await.unwrap();
+    db.execute_batch("INSERT INTO persons(person_id,first_seen,last_seen) VALUES('self',1,1)")
+        .await
+        .unwrap();
+    drop(db);
+    let (engine, sent) = capture_sends(&mut deps);
+    let m = message_in(&deps, CHAT, true, "p_1", "又是满嘴废话，你还挺得意？").await;
+    tokio::time::timeout(Duration::from_secs(15), dispatch(&deps, &m))
+        .await
+        .unwrap();
+    model.release.notify_one();
+    assert!(engine.shutdown(Duration::from_secs(5)).await);
+    let inputs = model.inputs.lock().unwrap();
+    assert_eq!(inputs.len(), 3);
+    assert_eq!(inputs[0]["anchor"]["msg_id"], m.msg_id);
+    assert!(inputs[1]["person_profile"].is_object());
+    assert_eq!(inputs[2]["anchor"]["msg_id"], m.msg_id);
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].platform_reply.as_ref().unwrap().anchor_msg_id,
+        m.msg_id
+    );
+    assert_eq!(
+        sent[0].segments,
+        json!([{"type":"text","data":{"text":"你这点评，倒是把示范也带上了。"}}])
+    );
+}
+
+#[tokio::test]
+async fn qq_rebuke_and_bare_mention_get_one_local_reaction_then_a_normal_answer() {
+    let model = Model {
+        conversation: Some(conversation),
+        ..Default::default()
+    };
+    let mut deps = fixture(model.clone()).await;
+    let tracer = crate::event::spawn_tracer(&deps.bus, deps.db_path.clone());
+    let (engine, sent) = capture_sends(&mut deps);
     let mut events = deps.bus.subscribe();
     let mut db = crate::db::connect(&deps.db_path).await.unwrap();
     let original = message_in(&deps, CHAT, true, "p_1", "上一轮问题").await;
