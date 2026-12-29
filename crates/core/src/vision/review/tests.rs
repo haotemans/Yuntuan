@@ -247,7 +247,7 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     let file = dir.join("chat-media/0000000000000001.bin");
     let original = std::fs::read(&file).unwrap();
     std::fs::write(&file, pixels(100, 40, 77)).unwrap();
-    inspect(&db, &gw, &msg, &mut s, &q).await;
+    inspect(&db, &gw, &msg, &mut s, &q, false).await;
     assert_eq!(calls.load(Ordering::SeqCst), 3);
     assert_eq!(s.visual_context[1]["detail"]["status"], "unavailable");
     assert_eq!(s.visual_context[1]["detail"]["failure"], "image_source");
@@ -257,7 +257,7 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     assert!(transcribe(&s, &q).unwrap().contains("重新读取原图"));
     assert_eq!(s.visual_context[1]["observation"]["summary"], "whole-1");
     std::fs::write(&file, original).unwrap();
-    inspect(&db, &gw, &msg, &mut s, &q).await;
+    inspect(&db, &gw, &msg, &mut s, &q, false).await;
     assert_eq!(
         s.visual_context[1]["detail"]["observation"]["summary"],
         "detail-1"
@@ -281,7 +281,7 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
             .unwrap() = value;
         assert!(transcribe(&changed, &q).is_none());
     }
-    assert!(read(&db, &gw, &msg, &q, &mut 0).await.is_err());
+    assert!(read(&db, &gw, &msg, &q, None, &mut 0).await.is_err());
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     let earlier = context(&mut c, chat, "private", 1, &[1]).await.unwrap();
     assert!(earlier[1]["detail"].is_null());
@@ -324,7 +324,7 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     let selected = outcome.output.image_review.unwrap();
     assert_eq!(selected.image_index, 1);
     assert!(!observe(&db, &gw, &msg, &retry).await.unwrap());
-    inspect(&db, &gw, &msg, &mut retry, &selected).await;
+    inspect(&db, &gw, &msg, &mut retry, &selected, true).await;
     assert_eq!(calls.load(Ordering::SeqCst), 5);
     assert_eq!(retry.visual_context[1]["detail"]["status"], "ready");
     assert_eq!(retry.visual_context[1]["detail"]["this_turn"], true);

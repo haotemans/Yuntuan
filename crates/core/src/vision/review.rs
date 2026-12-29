@@ -123,7 +123,11 @@ async fn recognize(
         llm,
         &user,
         pixels,
-        inference::View::Detail(q.expected_chars()),
+        if q.direct_copy() {
+            inference::View::Copy(q.expected_chars())
+        } else {
+            inference::View::Detail
+        },
         attempts,
     )
     .await
@@ -134,6 +138,7 @@ async fn read(
     llm: &LlmGateway,
     msg: &MessageReceivedPayload,
     q: &Review,
+    local_count: Option<usize>,
     attempts: &mut u8,
 ) -> Result<Value, &'static str> {
     let mut conn = crate::db::connect(db).await.map_err(|_| "image_storage")?;
@@ -165,7 +170,16 @@ async fn read(
         .await
         .map_err(|_| "image_decode")?
         .map_err(|_| "image_source")?;
-    let observed = recognize(llm, q, &pixels, attempts).await?;
+    // Always verify the original before either reader sees the crop. Both
+    // readers must pass the same transactional checks before we can reply.
+    let local = match local_count {
+        Some(count) => ocr::label(&pixels, count).await,
+        None => None,
+    };
+    let observed = match local {
+        Some(observation) => observation,
+        None => recognize(llm, q, &pixels, attempts).await?,
+    };
     let failure = "image_storage";
     let mut conn = crate::db::connect(db).await.map_err(|_| failure)?;
     let saved=sqlx::query(
@@ -191,15 +205,27 @@ pub(crate) async fn inspect(
     msg: &MessageReceivedPayload,
     s: &mut ReplySnapshot,
     q: &Review,
+    copy: bool,
 ) {
     if !q.valid(msg, s) {
         return;
     }
     let started = std::time::Instant::now();
     let mut attempts = 0;
+    let local_count = if copy
+        && q.request_quote.trim() == msg.text.trim()
+        && s.visual_context.iter().any(|v| {
+            v["source_msg_id"] == q.source_msg_id
+                && v["image_index"] == q.image_index
+                && v["correction"].is_null()
+        }) {
+        q.expected_chars()
+    } else {
+        None
+    };
     let result = tokio::time::timeout(
         Duration::from_secs(38),
-        read(db, llm, msg, q, &mut attempts),
+        read(db, llm, msg, q, local_count, &mut attempts),
     )
     .await;
     let mut detail = match result.unwrap_or(Err("timeout")) {
@@ -221,6 +247,7 @@ pub(crate) async fn inspect(
         source = q.source_msg_id,
         index = q.image_index,
         attempts,
+        local_ocr = attempts == 0 && detail["status"] == "ready",
         elapsed_ms = started.elapsed().as_millis() as u64,
         "局部复看计时"
     );

@@ -176,6 +176,7 @@
         "webui-frontend/src/native/Memories.tsx",
         "crates/core/src/vision.rs",
         "crates/core/src/vision/inference.rs",
+        "crates/core/src/vision/ocr.rs",
         "crates/core/src/memory/refresh.rs",
         "crates/core/src/memory/portrait_queue.rs",
         "crates/core/src/memory/nightly.rs",
@@ -208,6 +209,7 @@
         "crates/core/tests/working_context.rs",
         "crates/core/src/vision/review/target.rs",
         "crates/core/src/vision/inference.rs",
+        "crates/core/src/vision/ocr.rs",
         "crates/core/src/vision/review/tests.rs"
       ],
       "module": "core"
