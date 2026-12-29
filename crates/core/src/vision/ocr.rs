@@ -44,13 +44,46 @@ impl Line {
     }
 }
 
+// A chart axis can enter the crop from one side, well away from the label.
+// Only exclude one solid, thin, edge-connected bar at an outer ink row.
+// A second stroke, a nonuniform edge or nearby ink leaves the crop ambiguous.
+fn text_rows(ink: &GrayImage, top: u32, bottom: u32) -> Option<(u32, u32)> {
+    let width = ink.width() as usize;
+    let row = |y: u32| {
+        let start = y as usize * width;
+        &ink.as_raw()[start..start + width]
+    };
+    let at_edge = |y| row(y)[0] == 0 || row(y)[width - 1] == 0;
+    let above = at_edge(top);
+    if !above && !at_edge(bottom) {
+        return Some((top, bottom));
+    }
+    let index = |offset| if above { top + offset } else { bottom - offset };
+    let rule = row(index(0));
+    let mut runs = rule.split(|p| *p != 0).filter(|run| !run.is_empty());
+    if runs.next()?.len() < width.div_ceil(2).max(96) || runs.next().is_some() {
+        return None;
+    }
+    let span = bottom - top;
+    let thickness = (1..=span.min(6)).find(|&i| row(index(i)) != rule)?;
+    let next = (thickness..=span).find(|&i| row(index(i)).contains(&0))?;
+    let height = span + 1 - next;
+    if thickness * 6 > height || next - thickness < height.div_ceil(2) {
+        return None;
+    }
+    Some(if above {
+        (index(next), bottom)
+    } else {
+        (top, index(next))
+    })
+}
+
 /// Require one row with exactly the independently specified number of
 /// separated glyphs. Single strokes, wide gaps, clipped or scattered marks
 /// and photos fall through. Never fill a missing character from the question.
 fn isolate(img: &RgbaImage, count: usize, inverse: bool) -> Option<Line> {
     let (w, h) = img.dimensions();
     let mut ink = GrayImage::from_pixel(w, h, Luma([255]));
-    let mut columns = vec![None::<(u32, u32)>; w as usize];
     let (mut top, mut bottom) = (h, 0);
     for (x, y, px) in img.enumerate_pixels() {
         let [r, g, b, a] = px.0;
@@ -61,8 +94,6 @@ fn isolate(img: &RgbaImage, count: usize, inverse: bool) -> Option<Line> {
         let max = r.max(g).max(b);
         if (inverse && min > 164) || (!inverse && max < 92) {
             ink.put_pixel(x, y, Luma([0]));
-            let col = columns[x as usize].get_or_insert((y, y));
-            col.1 = y;
             top = top.min(y);
             bottom = bottom.max(y);
         }
@@ -70,9 +101,19 @@ fn isolate(img: &RgbaImage, count: usize, inverse: bool) -> Option<Line> {
     if top == 0 || top >= bottom || bottom + 1 >= h {
         return None;
     }
+    let (top, bottom) = text_rows(&ink, top, bottom)?;
     let height = bottom + 1 - top;
     if !(14..=320).contains(&height) {
         return None;
+    }
+    let mut columns = vec![None::<(u32, u32)>; w as usize];
+    let band = ink.as_raw().chunks_exact(w as usize).skip(top as usize);
+    for (y, pixels) in (top..=bottom).zip(band) {
+        for (column, &pixel) in columns.iter_mut().zip(pixels) {
+            if pixel == 0 {
+                column.get_or_insert((y, y)).1 = y;
+            }
+        }
     }
     let (mut first, mut end, mut found) = (w, 0, 0);
     let mut pos = 0;
@@ -265,6 +306,46 @@ mod tests {
             false
         )
         .is_none());
+    }
+
+    #[test]
+    fn a_distant_axis_keeps_the_same_label_pixels_and_crop() {
+        let fixture = |x: std::ops::Range<u32>, y: std::ops::Range<u32>| {
+            RgbaImage::from_fn(260, 146, |i, j| {
+                let glyph = (56..92).contains(&j) && matches!(i, 38..=57 | 69..=89 | 100..=120);
+                let c = if glyph || (x.contains(&i) && y.contains(&j)) {
+                    16
+                } else {
+                    245
+                };
+                Rgba([c, c, c, 255])
+            })
+        };
+        let plain = fixture(0..0, 0..0);
+        let reference = isolate(&plain, 3, false).unwrap();
+        let crop = reference.focus(&plain).unwrap();
+        for mut img in [fixture(0..182, 8..12), fixture(82..260, 125..129)] {
+            let line = isolate(&img, 3, false).unwrap();
+            assert_eq!(line.ink, reference.ink);
+            assert_eq!(line.focus(&img).unwrap(), crop);
+            assert!(isolate(&img, 2, false).is_none());
+            imageops::invert(&mut img);
+            assert_eq!(isolate(&img, 3, true).unwrap().ink, reference.ink);
+        }
+        for ambiguous in [
+            fixture(0..186, 51..54),  // too close to the text
+            fixture(0..72, 8..12),   // short mark
+            fixture(0..182, 8..16),  // thick bar
+            fixture(0..182, 61..62), // crosses the glyphs
+        ] {
+            assert!(isolate(&ambiguous, 3, false).is_none());
+        }
+        let mut extra = fixture(0..182, 8..12);
+        extra.put_pixel(201, 8, Rgba([16, 16, 16, 255]));
+        assert!(isolate(&extra, 3, false).is_none());
+        let mut broken = fixture(0..182, 8..12);
+        broken.put_pixel(80, 10, Rgba([245, 245, 245, 255]));
+        assert!(isolate(&broken, 3, false).is_none());
     }
 
     #[test]
