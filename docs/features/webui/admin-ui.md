@@ -28,6 +28,8 @@
 
 [品牌图标](../../../webui-frontend/src/brand.js) 优先使用 NSH 包内的 180 像素图标，登录页、导航和聊天共用 NSH 图标控件，由浏览器从页面读取本地包内的图片地址。缺少该图标时回退到原图。
 
+[工作台样式](../../../webui-frontend/src/styles.css)让自动填充后的输入区沿用当前主题的表面色、文字色和光标色。登录密码保留浏览器的 `current-password` 提示，首次设置使用 `new-password`。强制颜色模式由浏览器控制。能力账本的渐变、阴影和入场动画只应用于对应的面板，标题和按钮中的同名文字保留透明背景。
+
 [导航组件](../../../webui-frontend/src/native/Navigation.tsx) 通过 NSH 实现主导航、顶栏、快捷命令筛选和菜单开关。[浏览器导航控件](../../../webui-frontend/src/native/navigation-host.js) 负责 SVG 图标、悬浮提示、锚定菜单、快捷键和命令搜索框的焦点与输入法处理。[主题与布局偏好](../../../webui-frontend/src/store/ui.js) 保存在浏览器中。主题、导航折叠和心情独立订阅，心情变化不会重复写入主题样式。`dashboard-flow.spec.js` 覆盖默认图标、键盘和悬停提示、Escape、展开持久化、主题与账号菜单、命令搜索和手机导航。
 
 桌面导航收起时宽 64px，展开后两栏共 276px。一级入口分为对话、总览、追踪、记忆和配置，二级菜单显示所在分组。宽度不足 900px 时，抽屉列出全部入口。选中项用底色和字重标识。按 Ctrl+K 或点击命令面板可按页面、渠道或关键词检索，方向键选择，回车跳转，Escape 关闭。
@@ -106,6 +108,7 @@ Web 聊天页复用五域图标栏和工作区顶栏，桌面的二级导航替�
 
 [弹窗位置检查](../../../webui-frontend/tests/modal-geometry.js)分别测量内容面板和遮罩，覆盖模型服务、机器人管理、备份、表情包、人设、定时任务、插件会话范围、分享守护和快速跳转。浏览器测试使用模拟数据。
 
+- [自动填充外观检查](../../../webui-frontend/tests/autofill.js)在 Chromium 中模拟自动填充状态，比较登录密码框和账本搜索框前后的渲染像素与文字颜色。测试只使用模拟输入，不读取浏览器保存的密码。
 - [登录、会话与导航回归](../../../webui-frontend/tests/login-flow.spec.js) 覆盖受保护页面、首次设置、错误密码、成功登录和会话失效，以及备份、MCP 和知识库之间的页面切换与后退。
 
 - [`crates/webui/tests/auth_status.rs`](../../../crates/webui/tests/auth_status.rs)
