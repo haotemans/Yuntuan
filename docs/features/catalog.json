@@ -198,6 +198,7 @@
         "crates/core/tests/bot_context.rs",
         "crates/core/tests/consolidation.rs",
         "crates/core/tests/visual_context.rs",
+        "crates/core/src/vision/cache.rs",
         "crates/webui/tests/memories_api.rs",
         "webui-frontend/tests/memories-flow.spec.js",
         "crates/core/tests/profile_refresh.rs",

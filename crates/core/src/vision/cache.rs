@@ -112,10 +112,20 @@ pub(super) async fn reuse(
     let rows = sqlx::query("SELECT i.observation FROM message_images i JOIN messages m ON m.msg_id=i.msg_id
         WHERE i.content_hash=?1 AND i.status='ready' AND m.chat_id=?2 AND m.chat_type=?3 AND m.msg_id<=?4 ORDER BY i.msg_id DESC LIMIT 6")
         .bind(hash).bind(&msg.chat_id).bind(&msg.chat_type).bind(cutoff).fetch_all(&mut *c).await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|r| r.try_get::<String, _>(0).ok())
-        .find_map(|s| parse(&s).ok()))
+    Ok(reusable(
+        &msg.text,
+        rows.into_iter()
+            .filter_map(|r| r.try_get::<String, _>(0).ok()),
+    ))
+}
+
+// A fast description may intentionally omit incidental text. Do not treat a
+// previous, text-free description as a transcript on a new upload.
+fn reusable(text: &str, records: impl Iterator<Item = String>) -> Option<Observation> {
+    let transcription = review::transcription_requested(text);
+    records.filter_map(|s| parse(&s).ok()).find(|o| {
+        !transcription || (!o.visible_text.trim().is_empty() && o.uncertainty.trim().is_empty())
+    })
 }
 
 pub async fn refresh(db: &Path, snapshot: &mut ReplySnapshot) -> Result<()> {
@@ -180,4 +190,28 @@ pub(super) async fn failure(
                 | "image_download" | "image_decode" | "image_provider" | "image_storage"
         )
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scene_only_cache_hit_cannot_answer_a_new_transcription() {
+        let scene = json!({"summary":"白色外壳","visible_text":"","uncertainty":""}).to_string();
+        let uncertain =
+            json!({"summary":"尺寸","visible_text":"?8","uncertainty":"左边模糊"}).to_string();
+        let label = json!({"summary":"尺寸","visible_text":"B8","uncertainty":""}).to_string();
+        let prior = || [scene.clone(), uncertain.clone()].into_iter();
+        for prompt in ["什么颜色", "不用抄写", "democracy"] {
+            assert_eq!(reusable(prompt, prior()).unwrap().summary, "白色外壳");
+        }
+        assert!(reusable("请抄写所有文字", prior()).is_none());
+        assert_eq!(
+            reusable("做 OCR", prior().chain([label]))
+                .unwrap()
+                .visible_text,
+            "B8"
+        );
+    }
 }

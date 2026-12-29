@@ -32,6 +32,25 @@ fn forbidden(text: &str) -> bool {
         .any(|v| text.contains(v))
 }
 
+pub(crate) fn transcription_requested(text: &str) -> bool {
+    !forbidden(text)
+        && ([
+            "抄写",
+            "抄出",
+            "逐字",
+            "读出",
+            "提取文字",
+            "识别文字",
+            "写了什么",
+            "写的什么",
+        ]
+        .iter()
+        .any(|p| text.contains(p))
+            || text
+                .split(|c: char| !c.is_ascii_alphabetic())
+                .any(|w| w.eq_ignore_ascii_case("ocr")))
+}
+
 pub(crate) fn requested(text: &str) -> bool {
     !forbidden(text)
         && [
