@@ -10,7 +10,9 @@
 
 早期无 `task_runtime` 的终态任务只加入归档队列，保留任务表和事件原样。索引以 0 和 unknown 标识缺失的版本和会话类型，JSON 保留 null。工具检索明确排除这些归档。
 
-当前数据库版本为 [V35](../../../crates/core/src/db/self_growth_v35.sql)。迁移先向 `self_memories` 增加重要标志和联想词，向 `web_chat_media` 增加可空图片序号，再建立上传序号唯一索引、响应统计索引和 `image_reviews`。复看结果按请求去重，原图、请求或归属变化后失效。旧版单图按序号 0 读取。
+当前数据库版本为 [V36](../../../crates/core/src/db/capability_ledger_v36.sql)。迁移为技能调用表添加可空的归属字段和时间索引。旧技能调用保留空值，工具继续使用调用时的定义快照。账本按需读取原表，不额外保存一份会话内容。
+
+[V35](../../../crates/core/src/db/self_growth_v35.sql) 先向 `self_memories` 增加重要标志和联想词，向 `web_chat_media` 增加可空图片序号，再建立上传序号唯一索引、响应统计索引和 `image_reviews`。复看结果按请求去重，原图、请求或归属变化后失效。旧版单图按序号 0 读取。
 
 [V34](../../../crates/core/src/db/self_memory_v34.sql) 新增 `self_memories`、复盘批次统计 `self_review_runs` 与来源变更触发器。回滚测试重建旧表结构前会移除依赖回复锚点的两个触发器，升级后核对两者已恢复，旧版本升级重用已核实的记录。迁移在事务内完成，详见[云团自己的记忆库](memory.md#云团自己的记忆库)及[来源失效回归](../../../crates/core/tests/self_experience.rs)。[成果扩展](../../../crates/core/src/db/task_outputs_v33.sql) 保留 [V32](../../../crates/core/src/db/task_artifacts_v32.sql) 的 ID、版本链与附件序号，改由任务外键约束无投递的沙箱与浏览器成果。每条记录只使用附件序号或受控来源键之一。内容仍位于 `artifacts/tasks/<task_id>/<artifact_id>/content`。详见[任务成果](tasks.md#任务成果)。
 

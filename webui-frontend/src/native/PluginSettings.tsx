@@ -29,7 +29,7 @@ export function PluginSettings(props: PageProps) {
   const guide = guides[name], connector = !!guide?.url
   const options = tabs.filter(t => t.id !== 'links' || name === 'quark-drive')
   const tab = computed(() => options.find(t => t.id === props.url.match(/[?&]tab=([^&]+)/)?.[1])?.id || 'overview')
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const plugin = signal<Plugin | null>(null), form = signal<ReturnType<typeof draft> | null>(null)
   const capabilities = signal<Capability[]>([]), advanced = signal(false), busy = signal(false), editing = signal(false)
   const authorizing = signal(false), loading = signal(true), saved = signal(false)

@@ -19,7 +19,7 @@ type Details = {
 }
 type Status = { nodes: number, edges: number, error: string }
 type Matches = { items: Node[], page: number, more: boolean }
-const Canvas = nativeComponent<{ route: string, theme: { dark: boolean, preset?: string } },
+const Canvas = nativeComponent<{ route: string, theme: { dark: boolean } },
   { pick: { person: Person | null }, matches: Matches, status: Status }>('yuntuan.RelationsGraph',
     { props: ['route', 'theme'], events: ['pick', 'matches', 'status'] })
 const Avatar = nativeComponent<{ person: Person['avatar'] }>('yuntuan.PersonAvatar', { props: ['person'] })
@@ -68,8 +68,8 @@ function Evidence(props: Theme & { detail: Details }) {
 
 export function Relations(props: PageProps) {
   const platform = props.url.split('?')[0].split('/')[2]
-  const colors = computed(() => palette(props.dark, props.preset))
-  const theme = computed(() => ({ dark: props.dark, preset: props.preset }))
+  const colors = computed(() => palette(props.dark))
+  const theme = computed(() => ({ dark: props.dark }))
   const height = computed(() => Math.max(500, windowSize().height - 165))
   const loading = signal(true), status = signal<Status>({ nodes: 0, edges: 0, error: '' })
   const open = signal(false), query = signal(''), results = signal<Matches>({ items: [], page: 0, more: false })

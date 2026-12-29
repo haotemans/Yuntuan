@@ -45,7 +45,7 @@ function Preview(props: Theme & { item: Item }) {
 
 export function Meme(props: PageProps) {
   const session = ++nextSession
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const body = computed(() => ({ color: colors().secondary, fontSize: 13, lineHeight: 20 }))
   const input = computed(() => ({ color: colors().text, fontSize: 14, placeholderColor: colors().muted, height: 34,
     borderWidth: 1, borderColor: colors().border, borderRadius: 8, backgroundColor: colors().surface, paddingHorizontal: 8 }))

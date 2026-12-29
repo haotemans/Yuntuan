@@ -93,6 +93,9 @@ impl SkillRegistry {
     ) -> anyhow::Result<Option<(Arc<dyn Skill>, serde_json::Value)>> {
         let mut found = None;
         for skill in self.inner.read().unwrap().values() {
+            if !crate::capabilities::skill_visible(skill.as_ref(), &ctx.chat_id) {
+                continue;
+            }
             if let Some(slots) = skill.match_message(ctx, text) {
                 anyhow::ensure!(found.is_none(), "多个插件匹配同一条消息");
                 found = Some((skill.clone(), slots));
@@ -147,7 +150,7 @@ impl SkillRegistry {
             .read()
             .expect("skills registry poisoned")
             .values()
-            .filter(|skill| skill.available_in_chat(chat_id))
+            .filter(|skill| crate::capabilities::skill_visible(skill.as_ref(), chat_id))
             .map(|skill| {
                 let def = skill.def();
                 (def.name.to_string(), def.description.to_string())

@@ -17,6 +17,8 @@ pub enum Capability {
     MentionSource,
     GroupModeration,
     SocialFeed,
+    /// Plain text reaches this channel by committing a local transcript row.
+    LocalTranscript,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +73,22 @@ pub fn supports(chat: &str, capability: Capability) -> bool {
 
 pub fn supports_all(chat: &str, required: &[Capability]) -> bool {
     required.is_empty() || channel(chat).is_some_and(|spec| required.iter().all(|c| spec.supports(*c)))
+}
+
+/// Resolve an adapter's declarations even when its connection is offline.
+/// A declaration says nothing about live readiness or a caller's permissions.
+pub fn declared(id: &str) -> Option<ChannelSpec> {
+    CHANNELS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|spec| spec.id == id)
+        .copied()
+        .or_else(|| {
+            [qq::OFFICIAL, qq::ONEBOT]
+                .into_iter()
+                .find(|spec| spec.id == id)
+        })
 }
 
 pub fn registered() -> Vec<(&'static str, &'static str)> {

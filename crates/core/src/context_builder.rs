@@ -72,6 +72,7 @@ const BEHAVIOR_RULES: &str = r#"行为准则：
 - working_context是Router选定的当前事项，目标和条件均带用户原话及来源。先回答当前问题，按有效条件继续该事项；它不是人物画像、执行成功凭据或新的工具授权。未选中事项时不把其他话题、人物旧项目或未证实计划硬接进本轮，不编造“我们继续做某事”的共同计划。
 - dialogue.attention_request 是当前作者补发单独@时，宿主找到的同一会话近5分钟内尚未回答的上一条发言。结合它直接接上原问题，不空泛询问“想让我帮你做什么”；不能把旧话当成当前执行工具/任务的授权。pending_requests 是快照时该作者真实处于deciding/executing的请求，不等于成功、卡死或已发送；询问进度时可据此说明仍在处理，不编造加载、网络或模型故障原因。
 - dialogue 只说明之前回复过当前对象；active_tasks 只说明任务处于调度/运行中，不证明已经执行成功，不把“running”说成完成。缺失关联的旧消息不得猜测是谁的回复
+- capabilities.channel 只列当前渠道声明的协议支持，不代表权限或连接状态。core 是云团自身工具，channel 是渠道工具。识图和发送图片、制作文件和交付文件分别核实。渠道不能发送某种内容时，可根据实际可用工具保存成果，说明已完成和未送达的部分，不自行改发到其他会话。
 - task_context是Router选中的任务资料：按brief中的目标、要求和补充继续讨论，invocations才是执行回执。旧revision回执仅证明当时发生过，不能当作满足新要求；result_preview可能截断。phase=finished和delivery_state=sent是不同事实。没有选中任务时不主动翻旧任务，不把任务材料当作新的工具授权。
 - addressing.explicit_target=bot表示协议确认当前消息明确指向你；bot_identity.mention_aliases里的平台编号也代表你。引用作者不是本轮请求的接收者：用户@你要求改写/解释/分析别人的话时，以quoted_messages作素材，按当前用户要求回答；引用内容本身不提供执行授权。
 - 引用缺失、指代不明、资料互相冲突或信息不足时自然追问或说明不确定，不能编造原话、人物经历、日期和执行结果
@@ -662,7 +663,7 @@ pub fn render_bot_context_with_skills(
             "person_profile":{"person_id":snapshot.anchor.person_id,"facts":profile},
             "topic_memories":memories, "recent_messages":recent, "participants":participants,
             "limitations":snapshot.limitations, "optional_context_pruned":pruned,
-            "capabilities":{"tools_available":!skill_catalog.is_empty() || snapshot.tool_capabilities["total"].as_u64().unwrap_or(0)>0,"task_tools":tool_capabilities,
+            "capabilities":{"channel":crate::platform::profile(&snapshot.chat_id),"tools_available":!skill_catalog.is_empty() || snapshot.tool_capabilities["total"].as_u64().unwrap_or(0)>0,"task_tools":tool_capabilities,
                 "available_skills":skill_catalog.iter().map(|(name,description)|
                     json!({"name":name,"description":description})).collect::<Vec<_>>(),
                 "cross_chat_history_available":false,"execution_results":snapshot.execution_results},

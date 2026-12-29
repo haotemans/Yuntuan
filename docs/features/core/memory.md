@@ -224,7 +224,7 @@ Context为实际发送来源或精确文件命中附加registered_asset，包含
 夜间与手动画像整理（[`nightly.rs`](../../../crates/core/src/memory/nightly.rs)、[`portrait_queue.rs`](../../../crates/core/src/memory/portrait_queue.rs)、[`refresh.rs`](../../../crates/core/src/memory/refresh.rs)）按核心 `memory_directory` / `memory_aliases` 领取与批处理；V27 起两个视图为渠道原生，同一人物在不同渠道的发言各自占用名额与模型整理请求，不再跨渠道合并画像或共享 `current_profile` / `current_memory`，私聊仍保持单会话隔离，回写画像与记忆条目保留真实原作者 `sender_pid`（[`activity.rs`](../../../crates/webui/src/memories/activity.rs) 统计同步改用 `memory_aliases`）。[`consolidation.rs`](../../../crates/core/src/consolidation.rs) 的 `apply_mention_stats` 通过 `memory_aliases` 与 `identities` 解析 `self` 别名（不再只识别数字 QQ 号），由 [`consolidation.rs`](../../../crates/core/tests/consolidation.rs) 覆盖验证。
 
 
-页面沿用[管理界面规范](../webui/admin-ui.md)的共享中性主题与响应式外壳；页面主标题使用可聚焦的 `h1`，支持从键盘跳过导航直达主要内容。此次界面调整不改变本功能的数据、接口和权限规则。
+页面复用[管理界面](../webui/admin-ui.md#共享工作空间界面)的明暗模式和响应式导航。键盘用户可以跳过导航，直接聚焦页面主标题。
 
 [画像](../../../crates/core/tests/profile_refresh.rs)与[工作记忆](../../../crates/core/tests/working_context.rs)的升级回归按完整迁移序列检查数据库版本，并核对旧记忆和原消息保留情况。
 
@@ -233,6 +233,8 @@ Context为实际发送来源或精确文件命中附加registered_asset，包含
 官方渠道只沿已解析的本地索引，在同会话、同类型和当前消息之前展开至多三层引用。未命中时，平台提供的匹配摘要最多300字，置于 dialogue.unverified_quote，不提供已验证作者、任务来源或执行授权。OneBot 仍按外部消息编号解析。
 
 ## 云团自己的记忆库
+
+[能力账本](../webui/admin-ui.md#能力账本)复用记忆库的可见性条件，只返回启用总数。待确认、暂停和已脱离来源空间的复盘不计入。切换渠道不会改变这项总数，也不会向其他渠道提供成员资料。
 
 [V34 表结构](../../../crates/core/src/db/self_memory_v34.sql)为云团单独保存经历、偏好、心得和笔记。[记忆库](../../../crates/core/src/memory/library.rs)与个人画像、会话摘要、渠道空间和工作记忆分开。管理入口位于[云团记忆页](../../../webui-frontend/src/native/SelfMemory.tsx)，[NSH 清单](../../../webui-frontend/nsh.json)分别登记 `memories.self` 和 `memories.changeSelf` 读写调用。[管理接口](../../../crates/webui/src/memories/library.rs)在登录后提供 `GET /api/memories/self` 和 `POST /api/memories/self`，支持检索、分页、新增、编辑、确认、暂停、恢复和删除。写入核对修订号，自动经历可标记重要、暂停和恢复，保留自动内容。
 

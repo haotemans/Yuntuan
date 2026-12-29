@@ -120,7 +120,7 @@ function SettingRow(props: { field: ReturnType<typeof entry>, colors: PaletteTok
 }
 
 export function Params(props: PageProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const narrow = computed(() => windowSize().width < 600)
   const loading = signal(true), saving = signal(false), loadError = signal('')
   const notice = signal(''), ok = signal(false), restart = signal('')

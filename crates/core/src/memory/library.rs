@@ -79,7 +79,7 @@ pub(crate) fn valid_text(text: &str) -> bool {
 }
 
 // Hide a reflection if its source no longer belongs to the original space.
-const VISIBLE: &str = "(s.origin<>'reflection' OR EXISTS(
+pub(crate) const VISIBLE: &str = "(s.origin<>'reflection' OR EXISTS(
     SELECT 1 FROM messages m JOIN memory_space_routes r USING(chat_id,chat_type)
     WHERE m.msg_id=s.source_id AND r.space_id=s.space_id))";
 

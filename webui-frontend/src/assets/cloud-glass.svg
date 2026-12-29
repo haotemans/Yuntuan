@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 390" fill="none">
+  <defs>
+    <linearGradient id="edge" x1=".3" y1="0" x2=".51" y2="1">
+      <stop stop-color="#9bb697"/><stop offset=".2" stop-color="#fff"/>
+      <stop offset=".48" stop-color="#7d9c81"/><stop offset=".69" stop-color="#fff"/>
+      <stop offset="1" stop-color="#b6ccb5"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".4" y1="0" x2=".28" y2="1">
+      <stop stop-color="#f9fff1"/><stop offset=".08" stop-color="#d6efc4"/>
+      <stop offset=".37" stop-color="#ecffe2"/><stop offset=".63" stop-color="#f9fcf7"/>
+      <stop offset=".85" stop-color="#deeadf"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <linearGradient id="lime" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#f8ffd9"/><stop offset=".23" stop-color="#aae958"/>
+      <stop offset=".5" stop-color="#82e637"/><stop offset=".76" stop-color="#58cf15"/>
+      <stop offset=".95" stop-color="#c0fc7b"/><stop offset="1" stop-color="#f2ffe4"/>
+    </linearGradient>
+    <radialGradient id="pearl" cx=".4" cy=".35" r=".7">
+      <stop stop-color="#030905"/><stop offset=".54" stop-color="#081207"/>
+      <stop offset=".73" stop-color="#2f740c"/><stop offset=".87" stop-color="#6ce324"/>
+      <stop offset="1" stop-color="#111c10"/>
+    </radialGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#295b22" stop-opacity=".23"/><stop offset=".55" stop-color="#376f33" stop-opacity=".07"/>
+      <stop offset="1" stop-color="#397c27" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bloom">
+      <stop stop-color="#fbfff8"/><stop offset=".67" stop-color="#cbff86" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#8afa40" stop-opacity="0"/>
+    </radialGradient>
+    <path id="cloud" d="M155 314a102 102 0 1 1 10-203c23-53 72-83 130-83 70 0 124 41 143 99a94 94 0 1 1 7 187Z"/>
+    <g id="rib" stroke-linejoin="round">
+      <use href="#cloud" stroke="url(#edge)" stroke-width="24"/>
+      <use href="#cloud" stroke="#8ca386" stroke-width="21" opacity=".52"/>
+      <use href="#cloud" stroke="url(#glass)" stroke-width="19"/>
+      <use href="#cloud" stroke="white" stroke-width="3" transform="translate(-3 -5)" opacity=".95"/>
+      <use href="#cloud" stroke="white" stroke-width="1.5" transform="translate(3 5)" opacity=".8"/>
+    </g>
+  </defs>
+  <ellipse cx="301" cy="355" rx="222" ry="24" fill="url(#shadow)"/>
+  <ellipse cx="303" cy="191" rx="277" ry="181" fill="url(#bloom)"/>
+  <use href="#rib" opacity=".76"/>
+  <use href="#rib" transform="translate(38 33) scale(.87 .83)" opacity=".84"/>
+  <use href="#rib" transform="translate(76 66) scale(.74 .66)" opacity=".94"/>
+  <use href="#rib" transform="translate(115 95) scale(.61 .51)"/>
+  <g transform="translate(164 120) scale(.45 .39)" stroke-linejoin="round">
+    <use href="#cloud" stroke="#62bc1a" stroke-width="74"/>
+    <use href="#cloud" stroke="#d0ffb3" stroke-width="68"/>
+    <use href="#cloud" stroke="url(#lime)" stroke-width="60"/>
+    <use href="#cloud" stroke="#f0ffc5" stroke-width="7" transform="translate(-9 -15)" opacity=".8"/>
+    <use href="#cloud" stroke="#fff" stroke-width="3" transform="translate(10 15)" opacity=".65"/>
+  </g>
+  <ellipse cx="295" cy="231" rx="43" ry="10" fill="url(#shadow)"/>
+  <circle cx="295" cy="191" r="30" fill="url(#pearl)" stroke="#10220c" stroke-width="2"/>
+  <path d="M270 193c-2-16 13-30 29-27" stroke="white" stroke-linecap="round" stroke-width="3.4"/>
+  <path d="M313 202q-4 9-16 12" stroke="#aeff40" stroke-width="2" stroke-linecap="round"/>
+</svg>

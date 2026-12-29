@@ -309,6 +309,7 @@
         "webui-frontend/src/native/Plugins.tsx",
         "crates/plugin-api/src/membership.rs",
         "crates/core/src/capabilities.rs",
+        "crates/core/src/capabilities/ledger.rs",
         "crates/plugin-api/src/schema.rs",
         "crates/plugin-api/src/qzone.rs",
         "webui-frontend/src/native/PluginSettings.tsx",
@@ -321,6 +322,7 @@
       ],
       "tests": [
         "crates/core/tests/plugin_host.rs",
+        "crates/core/src/capabilities/ledger.rs",
         "crates/plugin-api/src/tools.rs",
         "crates/plugin-api/src/platform.rs",
         "crates/core/tests/plugin_attachments.rs",
@@ -423,6 +425,7 @@
         "webui-frontend/src/native/DataControls.tsx",
         "webui-frontend/src/native/OpsControls.tsx",
         "webui-frontend/src/native/Dashboard.tsx",
+        "webui-frontend/src/native/CapabilityLedger.tsx",
         "webui-frontend/src/native/Login.tsx",
         "webui-frontend/src/native/PlatformHub.tsx",
         "webui-frontend/src/native/Trace.tsx"
@@ -430,6 +433,7 @@
       "tests": [
         "crates/webui/tests/auth_status.rs",
         "crates/webui/tests/pages_api.rs",
+        "webui-frontend/tests/ledger-flow.spec.js",
         "webui-frontend/tests/login-flow.spec.js",
         "webui-frontend/tests/dashboard-flow.spec.js",
         "webui-frontend/tests/modal-geometry.js",

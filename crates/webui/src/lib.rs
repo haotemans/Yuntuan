@@ -148,6 +148,7 @@ pub async fn serve_on(
             "/api/personality/rollback/{no}",
             post(personality::rollback),
         )
+        .route("/api/capabilities/ledger", get(runtime_api::ledger))
         .route(
             "/api/capabilities",
             get(runtime_api::capabilities)

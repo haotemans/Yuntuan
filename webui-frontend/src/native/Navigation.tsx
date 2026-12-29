@@ -1,12 +1,12 @@
 import { computed, effect, nativeComponent, Scroll, signal, Text, View, windowSize, type JSX } from 'nsh'
 import { Button, Link } from 'nsh/base'
-import { palette, THEME_PRESETS, type PaletteTokens } from './palette'
+import { palette, type PaletteTokens } from './palette'
 import { activeNavPath, domains } from './routes'
 
 type Navigate = (target: { url: string, expand?: boolean }) => void
 type RailProps = {
   menu: string, url: string, domain: string, collapsed: boolean, drawer: boolean,
-  dark: boolean, preset?: string, onNavigate: Navigate
+  dark: boolean, onNavigate: Navigate
 }
 
 export const Icon = nativeComponent<{ name: string, color: string }>('yuntuan.NavigationIcon', { props: ['name', 'color'] })
@@ -16,6 +16,10 @@ export const Icon = nativeComponent<{ name: string, color: string }>('yuntuan.Na
 export function BrandIcon(props: { size: number, radius: number }) {
   return <Icon name="brand" color="transparent" style={{ width: props.size, height: props.size,
     borderRadius: props.radius, overflow: 'hidden' }} />
+}
+
+export function Cloud(props: { width: number }) {
+  return <Icon name="cloud-glass" color="transparent" style={{ width: props.width, height: props.width * .65 }} />
 }
 
 function Brand(props: { compact: boolean, colors: PaletteTokens, navigate: Navigate }) {
@@ -31,7 +35,7 @@ function Brand(props: { compact: boolean, colors: PaletteTokens, navigate: Navig
 }
 
 export function NavRail(props: RailProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const domain = computed(() => domains.find(item => item.id === props.domain))
   const active = computed(() => activeNavPath(props.url, props.menu))
   const sections = computed(() => props.drawer ? domains.flatMap(item => item.sections) : domain()?.sections || [])
@@ -51,7 +55,7 @@ export function NavRail(props: RailProps) {
                     current={props.domain === item().id}
                     onOpen={() => props.onNavigate({ url: item().defaultPath, expand: item().id !== 'chat' })}
                     hoverStyle={{ backgroundColor: colors().surfaceSoft }}
-                    style={{ width: 52, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10, gap: 3,
+                    style={{ width: 50, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 16, gap: 4,
                       backgroundColor: props.domain === item().id ? colors().primarySoft : 'transparent' }}>
                     <Icon name={item().icon} color={props.domain === item().id ? colors().primary : colors().secondary}
                       style={{ width: 19, height: 19 }} />
@@ -116,34 +120,38 @@ const commands = domains.flatMap(domain => domain.sections.flatMap(section =>
   })),
 ))
 
-type Popup = 'command' | 'admin' | 'preset' | ''
+type Popup = 'command' | 'admin' | ''
 type Command = { key: string, title: string, group: string, icon: string }
 type PopupEvent = { action: string, value?: string }
 
 // The web player hosts the anchored floating surfaces, focus restoration and
 // native combobox semantics. Routing, filtering and open state stay in NSH.
 const Overlays = nativeComponent<{
-  popup: Popup, results: { query: string, items: Command[] }, compact: boolean, expanded: boolean, dark: boolean, preset: string
+  popup: Popup, results: { query: string, items: Command[] }, compact: boolean, expanded: boolean, dark: boolean
 }, { intent: PopupEvent }>('yuntuan.NavigationOverlays', {
-  props: ['popup', 'results', 'compact', 'expanded', 'dark', 'preset'], events: ['intent'],
+  props: ['popup', 'results', 'compact', 'expanded', 'dark'], events: ['intent'],
 })
 
 type HeaderProps = {
   chat?: boolean, chatTools?: JSX.Element,
   domain: string, page: string, url: string, compact: boolean, expanded: boolean, dark: boolean,
-  preset: string, connected: boolean, mood: string,
+  connected: boolean, mood: string,
   onNavigate: Navigate, onToggleMenu: () => void, onToggleTheme: () => void,
-  onSelectPreset: (data: { preset: string }) => void, onLogout: () => void,
+  onLogout: () => void,
+}
+
+function moodName(mood: string) {
+  const names: Record<string, string> = { calm: '平静', happy: '开心', angry: '生气', down: '低落' }
+  return names[mood] || mood
 }
 
 export function Header(props: HeaderProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const width = computed(() => windowSize().width - (props.compact ? 0 : props.expanded ? (props.chat ? 324 : 276) : 64))
   const gap = computed(() => width() <= 340 ? 2 : width() <= 780 ? 6 : 10)
   const size = computed(() => props.compact ? 44 : 34)
-  const button = computed(() => ({ height: size(), minWidth: size(), borderRadius: 8,
+  const button = computed(() => ({ height: size(), minWidth: size(), borderRadius: 24,
     alignItems: 'center' as const, justifyContent: 'center' as const }))
-  const active = computed(() => THEME_PRESETS.find(item => item.id === props.preset) || THEME_PRESETS[0])
   const channel = computed(() => commands.find(item => item.path === activeNavPath(props.url, ''))?.channel)
   const popup = signal<Popup>('')
   const query = signal('')
@@ -168,11 +176,6 @@ export function Header(props: HeaderProps) {
       close()
       if (item) props.onNavigate({ url: item.path })
     }
-    if (action === 'mode' && (value === 'dark') !== props.dark) props.onToggleTheme()
-    if (action === 'preset' && value && THEME_PRESETS.some(item => item.id === value)) {
-      close()
-      props.onSelectPreset({ preset: value })
-    }
     if (action === 'logout') { close(); props.onLogout() }
   }
   effect(() => { props.url; props.compact; close() })
@@ -192,16 +195,16 @@ export function Header(props: HeaderProps) {
             <Brand compact colors={colors()} navigate={props.onNavigate} />
           </If>
           <If when={!props.compact}>
-            <Text style={{ fontSize: 13, color: colors().muted, numberOfLines: 1, flexShrink: 1 }}>
+            <Text style={{ fontSize: 14, color: colors().muted, numberOfLines: 1, flexShrink: 1 }}>
               {(props.domain !== props.page && (!channel() || width() > 780) ? props.domain + '  /  ' : '') + (channel() ? channel() + '  /  ' : '')}
             </Text>
-            <Text style={{ fontSize: 13, fontWeight: '600', color: colors().text, numberOfLines: 1 }}>{props.page}</Text>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: colors().text, numberOfLines: 1 }}>{props.page}</Text>
           </If>
         </View>
       </If>
       <If when={!props.chat || !props.compact}>
         <Button accessibilityLabel="命令面板" onPress={() => toggle('command')}
-          style={{ ...button(), flexDirection: 'row', gap: 8, paddingHorizontal: 9, borderWidth: 1,
+          style={{ ...button(), flexDirection: 'row', gap: 9, paddingHorizontal: props.compact ? 10 : 14, borderWidth: 1,
             borderColor: colors().border, backgroundColor: colors().surfaceSoft }}>
           <Icon name="search" color={colors().secondary} style={{ width: 16, height: 16 }} />
           <If when={!props.compact && (!props.chat || width() > 850)}>
@@ -220,16 +223,8 @@ export function Header(props: HeaderProps) {
         </If>
         <If when={width() > 880 && props.mood}>
           <Text style={{ maxWidth: 130, numberOfLines: 1, fontSize: 12, paddingHorizontal: 10,
-            paddingVertical: 5, borderRadius: 16, color: colors().secondary, backgroundColor: colors().surfaceSoft }}>{'状态  ' + props.mood}</Text>
+            paddingVertical: 5, borderRadius: 16, color: colors().secondary, backgroundColor: colors().surfaceSoft }}>{'状态  ' + moodName(props.mood)}</Text>
         </If>
-        <Button accessibilityLabel="主题风格" expanded={popup() === 'preset'} onPress={() => toggle('preset')}
-          hoverStyle={{ backgroundColor: colors().surfaceSoft }} style={{ ...button(), flexDirection: 'row', gap: 7,
-            paddingHorizontal: 8, borderWidth: 1, borderColor: colors().border }}>
-          <Icon name="theme" color={colors().primary} style={{ width: 16, height: 16 }} />
-          <If when={width() > (props.chat ? 1210 : 1050)}>
-            <Text style={{ fontSize: 12, color: colors().secondary }}>{active().name}</Text>
-          </If>
-        </Button>
         <Button accessibilityLabel="切换主题" onPress={props.onToggleTheme}
           style={button()} hoverStyle={{ backgroundColor: colors().surfaceSoft }}>
           <Icon name={props.dark ? 'sun' : 'moon'} color={colors().secondary} style={{ width: 16, height: 16 }} />
@@ -240,7 +235,7 @@ export function Header(props: HeaderProps) {
         </Button>
       </If>
       <Overlays popup={popup()} results={{ query: query(), items: results() }} compact={props.compact} expanded={props.expanded}
-        dark={props.dark} preset={props.preset} onIntent={handle} style={{ width: 0, height: 0 }} />
+        dark={props.dark} onIntent={handle} style={{ width: 0, height: 0 }} />
     </View>
   )
 }

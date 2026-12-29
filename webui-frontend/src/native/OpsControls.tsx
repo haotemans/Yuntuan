@@ -39,7 +39,7 @@ export function Toggle(props: Theme & { label: string, checked: boolean, disable
 
 type Metric = { label: string, value: string }
 export function Metrics(props: { page: PageProps, label: string, cards: Metric[] }) {
-  const colors = computed(() => palette(props.page.dark, props.page.preset))
+  const colors = computed(() => palette(props.page.dark))
   const compact = computed(() => windowSize().width < 900)
   const narrow = computed(() => windowSize().width < 360)
   return (

@@ -27,7 +27,7 @@ function compare(a: string, b: string) {
 }
 
 export function Personality(props: PageProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const wide = computed(() => windowSize().width >= 1200)
   const help = computed(() => ({ fontSize: 13, lineHeight: 20, color: colors().secondary }))
   const heading = computed(() => ({ fontSize: 16, fontWeight: '600' as const, color: colors().text }))

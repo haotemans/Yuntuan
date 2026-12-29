@@ -1,10 +1,11 @@
 import { ICONS } from '../components/icons'
-import { THEME_PRESETS } from './palette'
 import { brandIcon } from '../brand'
+import cloudGlass from '../assets/cloud-glass.svg'
 import './navigation.css'
 
 const glyphs = {
   ...ICONS,
+  ledger: ['M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M6 9l2 .2M6 13l2 .2M16 9.2l2-.2M16 13.2l2-.2'],
   menu: ['M4 6h16M4 12h16M4 18h16'],
   search: ['M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-3.5-3.5'],
   sun: ['M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42'],
@@ -19,13 +20,19 @@ function node(tag, className, text) {
 }
 
 function icon(name) {
+  if (name === 'cloud-glass') {
+    const image = node('img', 'yt-glass-cloud')
+    image.alt = ''
+    image.src = cloudGlass
+    image.draggable = false
+    return image
+  }
   if (name === 'brand') {
     const image = node('img', 'yt-brand-logo')
     image.alt = ''
     image.src = brandIcon
     return image
   }
-  if (name === 'theme') return node('span', 'yt-preset-dot')
   const ns = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(ns, 'svg')
   svg.setAttribute('viewBox', '0 0 24 24')
@@ -164,47 +171,14 @@ function position(el, anchor, right = false) {
   el.style.top = Math.max(6, Math.min(y, innerHeight - el.offsetHeight - 6)) + 'px'
 }
 
-function menu(type, send) {
-  const theme = type === 'preset'
-  const anchor = trigger(theme ? '主题风格' : '管理员菜单')
+function adminMenu(send) {
+  const anchor = trigger('管理员菜单')
   if (!anchor) return
   const controller = new AbortController()
   const { signal } = controller
   const panel = node('div', 'yt-nav-popover')
-  const choices = []
-  const modes = []
-  function restore() { anchor.focus({ preventScroll: true }) }
-  if (theme) {
-    const menu = node('div', 'yt-preset-menu')
-    menu.role = 'menu'
-    menu.setAttribute('aria-label', '选择主题风格')
-    const head = node('div', 'yt-preset-head')
-    const row = node('div')
-    row.role = 'group'
-    row.setAttribute('aria-label', '明暗模式')
-    for (const mode of ['light', 'dark']) {
-      const b = button(mode === 'dark' ? '深色' : '浅色', 'yt-mode-option', () => send('mode', mode))
-      b.role = 'menuitem'
-      modes.push(b)
-      row.append(b)
-    }
-    head.append('主题风格', row)
-    menu.append(head)
-    for (const item of THEME_PRESETS) {
-      const b = button('', 'yt-preset-option', () => { send('preset', item.id); restore() })
-      b.role = 'menuitemradio'
-      b.dataset.presetId = item.id
-      b.setAttribute('aria-label', item.name)
-      const ribbon = node('span', 'yt-preset-ribbon')
-      ribbon.style.background = item.gradient
-      const info = node('span', 'yt-preset-meta')
-      info.append(node('span', 'yt-preset-name', item.name), node('span', 'yt-preset-tag', item.tagline))
-      b.append(ribbon, info)
-      choices.push(b)
-      menu.append(b)
-    }
-    panel.append(menu)
-  } else panel.append(button('退出登录', 'yt-logout', () => send('logout')))
+  const logout = button('退出登录', 'yt-logout', () => send('logout'))
+  panel.append(logout)
   document.body.append(panel)
   position(panel, anchor)
   window.addEventListener('resize', () => position(panel, anchor), { signal })
@@ -215,34 +189,14 @@ function menu(type, send) {
     if (e.key === 'Escape') {
       e.preventDefault()
       send('close')
-      restore()
-      return
+      anchor.focus({ preventScroll: true })
     }
-    if (!theme || !panel.contains(e.target)) return
-    const options = [...modes, ...choices]
-    const i = options.indexOf(e.target)
-    const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: options.length - 1 }[e.key]
-    if (next == null) return
-    e.preventDefault()
-    options[(next + options.length) % options.length].focus()
   }, { signal })
   panel.addEventListener('focusout', e => {
     if (e.relatedTarget && !panel.contains(e.relatedTarget) && !anchor.contains(e.relatedTarget)) send('close')
   })
-  let initial = true
+  logout.focus({ preventScroll: true })
   return {
-    update({ dark, preset }) {
-      modes.forEach((b, i) => b.setAttribute('aria-disabled', String(Boolean(i) === dark)))
-      for (const b of choices) {
-        const checked = b.dataset.presetId === preset
-        b.classList.toggle('is-active', checked)
-        b.setAttribute('aria-checked', String(checked))
-      }
-      if (initial) {
-        initial = false
-        panel.querySelector('[aria-checked="true"],.yt-logout')?.focus()
-      }
-    },
     destroy() {
       controller.abort()
       panel.remove()
@@ -281,7 +235,6 @@ function overlays(ctx) {
     if (anchor.closest('[aria-label="工作区顶栏"]')) {
       text = {
         切换导航栏: props.compact ? '打开导航' : props.expanded ? '收起次级栏' : '展开次级栏',
-        主题风格: '主题风格',
         切换主题: props.dark ? '切换到浅色主题' : '切换到深色主题',
         管理员菜单: '管理员菜单',
       }[label]
@@ -323,12 +276,11 @@ function overlays(ctx) {
       clear()
       surface?.destroy()
       popup = props.popup
-      surface = popup === 'command' ? commands(send) : popup ? menu(popup, send) : undefined
+      surface = popup === 'command' ? commands(send) : popup ? adminMenu(send) : undefined
     }
-    surface?.update(props)
+    surface?.update?.(props)
     trigger('命令面板')?.setAttribute('aria-keyshortcuts', 'Control+K Meta+K')
     trigger('命令面板')?.setAttribute('aria-haspopup', 'dialog')
-    trigger('主题风格')?.setAttribute('aria-haspopup', 'menu')
   }
   return {
     element,

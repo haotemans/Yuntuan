@@ -35,7 +35,7 @@ let nextSession = 0
 
 export function Logs(props: PageProps) {
   const session = ++nextSession
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const wide = computed(() => windowSize().width >= 1100)
   const card = computed(() => ({ gap: 12, borderRadius: 12, padding: 14, backgroundColor: colors().surface }))
   const text = computed(() => ({ color: colors().text, fontSize: 14, lineHeight: 21 }))

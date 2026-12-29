@@ -187,7 +187,11 @@ fn sniff_mime(kind: &str, bytes: &[u8]) -> Result<&'static str> {
 const WEB_CHANNEL: yuantuan_core::platform::ChannelSpec = yuantuan_core::platform::ChannelSpec {
     id: WEB_CHAT_ID,
     prefix: WEB_CHAT_PREFIX,
-    capabilities: &[yuantuan_core::platform::Capability::Image, yuantuan_core::platform::Capability::Video],
+    capabilities: &[
+        yuantuan_core::platform::Capability::Image,
+        yuantuan_core::platform::Capability::Video,
+        yuantuan_core::platform::Capability::LocalTranscript,
+    ],
 };
 
 impl yuantuan_core::platform::ChannelPlugin for WebChat {

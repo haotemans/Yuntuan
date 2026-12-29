@@ -35,7 +35,7 @@ function card(colors: PaletteTokens) {
 }
 
 export function Backup(props: PageProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const cfg = signal<Policy>({ enabled: false, repo_url: '', pat_env: '', daily_time: '', keep_days: '' })
   const archives = signal<Archive[]>([])
   const current = signal(1)

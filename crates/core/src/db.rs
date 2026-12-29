@@ -472,6 +472,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V0.33 工作区、浏览器接管和任务归档", include_str!("db/task_workbench_v33.sql")),
     ("V0.34 云团自己的记忆库", include_str!("db/self_memory_v34.sql")),
     ("V0.35 记忆联想与图片复看", include_str!("db/self_growth_v35.sql")),
+    ("V0.36 技能归属和调用账本", include_str!("db/capability_ledger_v36.sql")),
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -568,6 +569,16 @@ pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {
                 "personality_versions",
                 "reply_examples",
                 "TEXT NOT NULL DEFAULT '[]'",
+            )
+            .await?;
+        }
+        if version == 36 {
+            // Never infer past ownership from a possibly replaced plugin.
+            add_column_if_missing(
+                &mut tx,
+                "capability_invocations",
+                "category",
+                "TEXT CHECK(category IN ('core','channel'))",
             )
             .await?;
         }

@@ -37,7 +37,7 @@ function page(name: string, view: string, label: string, domain: DomainId, icon 
   return { name, path: '/' + name, view, label, menu: name, icon, domain }
 }
 
-// 5-domain taxonomy consolidating the 18 flat routes, with channel-first Memory & Relations hierarchy.
+// Navigation domains and the channel-first Memory & Relations hierarchy.
 export const domains: DomainSpec[] = [
   {
     id: 'chat',
@@ -61,6 +61,7 @@ export const domains: DomainSpec[] = [
         label: '运行总览',
         items: [
           { key: 'dashboard', path: '/dashboard', label: '总览', icon: 'dashboard', menu: 'dashboard', keywords: 'dashboard token heatmap 总览 仪表盘 热力图' },
+          { key: 'capabilities', path: '/capabilities', label: '能力账本', icon: 'ledger', menu: 'capabilities', keywords: 'ledger capabilities 渠道 云团 工具 技能 交付 回执' },
           { key: 'schedules', path: '/schedules', label: '定时任务', icon: 'schedule', menu: 'schedules', keywords: 'schedule cron 定时任务 调度' },
           { key: 'backup', path: '/backup', label: '数据备份', icon: 'backup', menu: 'backup', keywords: 'backup restore 备份 恢复' },
         ],
@@ -156,6 +157,7 @@ export const groups = [
   ] },
   { label: '数据', items: [
     page('dashboard', 'Dashboard', '总览', 'overview'),
+    page('capabilities', 'CapabilityLedger', '能力账本', 'overview', 'ledger'),
     page('memories', 'PlatformHub', '记忆库', 'memory'),
     page('relations', 'PlatformHub', '关系图谱', 'memory'),
     page('meme', 'Meme', '表情图库', 'memory'),

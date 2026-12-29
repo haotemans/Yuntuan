@@ -6,6 +6,15 @@ use anyhow::{ensure, Result};
 use std::sync::Arc;
 pub use yuantuan_plugin_api::ServiceRegistry;
 
+/// Only the current protocol enters a model prompt. Connection metadata,
+/// admin switches, users and other channels stay in the admin ledger.
+pub(crate) fn profile(chat_id: &str) -> serde_json::Value {
+    match channel(chat_id) {
+        Some(spec) => serde_json::json!({"id":spec.id,"declared":spec.capabilities}),
+        None => serde_json::Value::Null,
+    }
+}
+
 /// A channel owns transport, runtime probes and any protocol-only host services.
 /// Business plugins never select a transport for a reply.
 pub trait ChannelPlugin: Send + Sync {

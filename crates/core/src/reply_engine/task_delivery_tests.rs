@@ -18,6 +18,36 @@ async fn official_task_outbox_uses_original_platform_and_opaque_receipt() {
     .await;
 }
 
+#[tokio::test]
+async fn local_text_needs_a_matching_adapter_and_durable_message() {
+    use crate::platform::{register_channel, Capability, ChannelSpec};
+    register_channel(ChannelSpec {
+        id: "unit-local",
+        prefix: "unit-local_",
+        capabilities: &[Capability::LocalTranscript],
+    });
+    let local = "unit-local_room";
+    let ack = json!({"platform":"unit-local","chat_id":local,"delivered":true,"media":0});
+    assert!(accepts_local_text(local, Some(&ack)));
+    assert!(!accepts_local_text("unit-local_other", Some(&ack)));
+    assert!(!accepts_local_text(local, None));
+    for (key, value) in [
+        ("delivered", json!(false)),
+        ("media", json!(1)),
+        ("platform", json!("onebot")),
+    ] {
+        let mut wrong = ack.clone();
+        wrong[key] = value;
+        assert!(!accepts_local_text(local, Some(&wrong)));
+    }
+    let external = json!({"platform":"qq_official","chat_id":"qq-official_group_123_room","delivered":true,"media":0});
+    assert!(!accepts_local_text(
+        "qq-official_group_123_room",
+        Some(&external)
+    ));
+    verify_task_outbox(local, "unit-author", Some("unit-local")).await;
+}
+
 async fn verify_task_outbox(chat: &'static str, actor: &str, platform: Option<&'static str>) {
     let path = std::env::temp_dir().join(format!("yt-task-outbox-{}.db", rand::random::<u64>()));
     let mut conn = crate::db::connect(&path).await.unwrap();
@@ -66,6 +96,11 @@ async fn verify_task_outbox(chat: &'static str, actor: &str, platform: Option<&'
             if let Some(route) = request.platform_reply {
                 assert_eq!(route.chat_id, chat);
                 assert_eq!(route.anchor_msg_id, 1);
+                if platform == Some("unit-local") {
+                    return Ok(
+                        json!({"platform":"unit-local","chat_id":chat,"delivered":true,"media":0}),
+                    );
+                }
                 Ok(json!({"platform_message_id":"reply!opaque","platform_ref_idx":"reply-index"}))
             } else {
                 assert_eq!(request.target, 42);
@@ -111,14 +146,20 @@ async fn verify_task_outbox(chat: &'static str, actor: &str, platform: Option<&'
         .fetch_one(&mut *conn)
         .await
         .unwrap();
-    assert_eq!(
-        receipt,
-        if platform.is_some() {
-            "reply!opaque"
-        } else {
-            "9"
-        }
-    );
+    if platform == Some("unit-local") {
+        let msg: i64 = sqlx::query_scalar("SELECT msg_id FROM messages WHERE sender_pid='self' AND reply_anchor_id=1 AND external_msg_id IS NULL")
+            .fetch_one(&mut *conn).await.unwrap();
+        assert_eq!(receipt, format!("local:{msg}"));
+    } else {
+        assert_eq!(
+            receipt,
+            if platform.is_some() {
+                "reply!opaque"
+            } else {
+                "9"
+            }
+        );
+    }
     let bot: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM messages WHERE sender_pid='self' AND reply_anchor_id=1",
     )
@@ -126,10 +167,14 @@ async fn verify_task_outbox(chat: &'static str, actor: &str, platform: Option<&'
     .await
     .unwrap();
     assert_eq!(bot, 1);
-    let mapped: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_quote_keys q JOIN messages m USING(msg_id)
-        WHERE m.sender_pid='self' AND q.message_key='reply!opaque' AND q.msg_idx='reply-index'")
-        .fetch_one(&mut *conn).await.unwrap();
-    assert_eq!(mapped, i64::from(platform.is_some()));
+    let mapped: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM platform_quote_keys q JOIN messages m USING(msg_id)
+        WHERE m.sender_pid='self' AND q.message_key='reply!opaque' AND q.msg_idx='reply-index'",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(mapped, i64::from(platform == Some("qq_official")));
     conn.execute(
         "UPDATE task_runtime SET revision=2,phase='cancelled' WHERE task_id=?1",
         params![id],

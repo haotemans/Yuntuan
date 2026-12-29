@@ -387,7 +387,7 @@ function graphCanvas(ctx) {
     setProp(key, value) {
       if (key === 'route' && value) route(value)
       if (key !== 'theme' || !value) return
-      colors = palette(value.dark, value.preset)
+      colors = palette(value.dark)
       if (!net) return
       graphNodes.update(Array.from(people.keys(), id => ({ id, ...nodeStyle(id) })))
       graphEdges.update(graphEdges.get().map(e => ({ id: e.id, color: edgeColor(e) })))

@@ -1,5 +1,6 @@
 import { cleanup, computed, host, nativeComponent, Scroll, signal, Text, View, windowSize } from 'nsh'
-import { Button } from 'nsh/base'
+import { Button, Link } from 'nsh/base'
+import { Cloud } from './Navigation'
 import { fmtAgo } from './elapsed'
 import { palette, type PaletteTokens } from './palette'
 
@@ -175,9 +176,9 @@ function Resources(props: Theme & { data?: Metrics, stacked: boolean }) {
 
 let nextSession = 0
 
-export default function Dashboard(props: { dark: boolean, preset?: string, collapsed: boolean }) {
+export default function Dashboard(props: { dark: boolean, collapsed: boolean }) {
   const session = ++nextSession
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const viewport = computed(() => windowSize().width)
   const padding = computed(() => viewport() < 900 ? 16 : Math.min(40, viewport() * .025))
   const width = computed(() => viewport() - (viewport() < 900 ? 0 : props.collapsed ? 64 : 276) - 2 * padding())
@@ -329,27 +330,42 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
   return (
     <Scroll style={{ flex: 1 }}>
       <View web={{ element: 'main' }} style={{ padding: padding(), gap: 16 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Text role="header" accessibilityLevel={1} style={{ fontSize: 22, fontWeight: '600', color: colors().text }}>总览</Text>
-            <If when={data()?.uptime}>
-              {uptime => <Text style={{ color: colors().muted, fontSize: 13 }}>{'运行 ' + uptime()}</Text>}
-            </If>
+        <View role="region" accessibilityLabel="运行概况" style={{ flexDirection: 'row', alignItems: 'center',
+          backgroundColor: colors().surface, paddingHorizontal: width() > 560 ? 26 : 16, paddingVertical: 17,
+          borderRadius: 24, borderColor: colors().border, borderWidth: 1, gap: 14 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
+              <Text role="header" accessibilityLevel={1} style={{ fontSize: width() > 560 ? 34 : 28, fontWeight: '600', color: colors().text }}>总览</Text>
+              <If when={data()?.uptime}>
+                {uptime => <Text style={{ color: colors().secondary, fontSize: 13 }}>{'运行 ' + uptime()}</Text>}
+              </If>
+            </View>
+            <View style={{ flexDirection: 'row', maxWidth: '100%', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <Each of={platforms()} key={platform => platform.id}>
+                {platform => (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 7, paddingVertical: 4 }}>
+                    <View style={{ width: 8, height: 8, borderRadius: 4,
+                      backgroundColor: platform().state === 'online' ? colors().ok : platform().state === 'error' ? colors().danger : colors().muted }} />
+                    <Text style={{ fontSize: 13, color: platform().state === 'error' ? colors().danger : colors().secondary }}>
+                      {platform().label}
+                    </Text>
+                  </View>
+                )}
+              </Each>
+            </View>
           </View>
-          <View style={{ flexDirection: 'row', maxWidth: '100%', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-            <Each of={platforms()} key={platform => platform.id}>
-              {platform => (
-                <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6,
-                  backgroundColor: platform().state === 'online' ? colors().primarySoft : platform().state === 'error' ? colors().dangerSoft : colors().surfaceSoft }}>
-                  <Text style={{ fontSize: 12, color: platform().state === 'online' ? colors().ok : platform().state === 'error' ? colors().danger : colors().secondary }}>
-                    {platform().label}
-                  </Text>
-                </View>
-              )}
-            </Each>
+          <If when={width() > 870}>
+            <Cloud width={Math.min(204, width() * .16)} />
+          </If>
+          <View style={{ flexDirection: width() > 645 ? 'row' : 'column', alignItems: 'center', gap: 9 }}>
+            <Link href="/capabilities" openWith="app" accessibilityLabel="能力账本" onOpen={() => host.post('app.navigate', { url: '/capabilities' })}
+              style={{ backgroundColor: colors().accent, borderRadius: 24, paddingHorizontal: 18, height: 40, justifyContent: 'center' }}>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: colors().onAccent }}>能力账本</Text>
+            </Link>
             <Button accessibilityLabel="刷新" disabled={refreshing()} onPress={() => { refresh(); loadUsage() }}
-              style={{ backgroundColor: colors().surface, borderColor: colors().border, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7 }}>
-              <Text style={{ fontSize: 13, color: colors().text }}>{refreshing() ? '刷新中…' : '刷新'}</Text>
+              style={{ backgroundColor: colors().surface, borderColor: colors().border, borderWidth: 1, borderRadius: 22,
+                paddingHorizontal: 16, height: 40, justifyContent: 'center' }}>
+              <Text style={{ fontSize: 14, color: colors().text }}>{refreshing() ? '刷新中…' : '刷新'}</Text>
             </Button>
           </View>
         </View>
@@ -438,7 +454,7 @@ export default function Dashboard(props: { dark: boolean, preset?: string, colla
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 <Heading colors={colors()} label="24 小时消息分布" />
                 <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-                  <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: props.dark ? '#475569' : '#94a3b8' }} />
+                  <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: props.dark ? '#627e6b' : '#93a698' }} />
                   <Text style={{ color: colors().secondary, fontSize: 12 }}>收到</Text>
                   <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: colors().primary }} />
                   <Text style={{ color: colors().secondary, fontSize: 12 }}>发送</Text>

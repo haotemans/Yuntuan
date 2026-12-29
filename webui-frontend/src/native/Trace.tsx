@@ -259,7 +259,7 @@ export function Trace(props: PageProps) {
   const kind = signal('')
   const date = signal('')
   const chat = signal('')
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const narrow = computed(() => windowSize().width <= 620)
   const stacked = computed(() => windowSize().width <= 1080)
   const metrics = computed(() => queueStates.map(({ key, label }) => ({

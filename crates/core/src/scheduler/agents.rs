@@ -49,7 +49,7 @@ pub async fn options(path: &Path, tools: &Registry, actor: &str) -> Result<Vec<V
         ) {
             continue;
         }
-        let available = tool.available_in_chat(&context(actor))
+        let available = crate::capabilities::tool_visible(tool.as_ref(), &context(actor))
             && crate::capabilities::allowed(path, name, "tool", &context(actor)).await?;
         result.push(
             json!({"name":name,"description":tool.description(),"available":available,

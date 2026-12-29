@@ -62,7 +62,7 @@ async fn v31_outbox_is_unchanged_and_copies_survive_reopen_and_revision_changes(
         .execute(&mut *c).await.unwrap();
     db::migrate(&mut c).await.unwrap();
     db::migrate(&mut c).await.unwrap();
-    assert_eq!(db::SCHEMA_VERSION, 35);
+    assert_eq!(db::SCHEMA_VERSION, 36);
     let pending = artifacts::list(&mut c, "t1", 1).await.unwrap();
     assert_eq!(pending[0]["state"], "unregistered");
     assert!(!pending[0].to_string().contains("plugins"));

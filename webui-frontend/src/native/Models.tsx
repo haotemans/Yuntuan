@@ -283,7 +283,7 @@ function ProviderCard(props: {
 }
 
 export function Models(props: PageProps) {
-  const colors = computed(() => palette(props.dark, props.preset))
+  const colors = computed(() => palette(props.dark))
   const draft = signal<Draft>({ roles: {}, providers: [] })
   const loading = signal(false), loaded = signal(false), saving = signal(false)
   const locked = computed(() => loading() || saving())

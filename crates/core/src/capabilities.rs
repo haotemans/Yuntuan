@@ -1,4 +1,6 @@
 //! Persistent capability switches and invocation receipts; plugin permission checks still apply.
+pub mod ledger;
+
 use crate::{
     db::{self, params, SqliteExt},
     skills::Skill,
@@ -9,6 +11,16 @@ use serde_json::{json, Value};
 use sqlx::Row;
 use std::{path::Path, sync::Arc};
 pub use yuantuan_plugin_api::validate_tool_arguments as validate;
+
+pub(crate) fn tool_visible(tool: &dyn crate::tools::Tool, ctx: &ToolCtx) -> bool {
+    crate::platform::supports_all(&ctx.chat_id, tool.required_capabilities())
+        && tool.available_in_chat(ctx)
+}
+
+pub(crate) fn skill_visible(skill: &dyn Skill, chat_id: &str) -> bool {
+    crate::platform::supports_all(chat_id, skill.required_capabilities())
+        && skill.available_in_chat(chat_id)
+}
 
 pub async fn register(
     path: &Path,
@@ -51,7 +63,18 @@ pub async fn visible_skills(
         )
         .await?;
         if allowed(path, &name, "skill", ctx).await? {
-            result.push((name, description));
+            if let Some(skill) = registry
+                .get(&name)
+                .filter(|s| skill_visible(s.as_ref(), &ctx.chat_id))
+            {
+                let label = match skill.category() {
+                    yuantuan_plugin_api::PluginCategory::Channel => {
+                        format!("【渠道】{description}")
+                    }
+                    yuantuan_plugin_api::PluginCategory::Core => description,
+                };
+                result.push((name, label));
+            }
         }
     }
     Ok(result)
@@ -87,14 +110,17 @@ pub async fn invoke(
     .await?;
     ensure!(
         slots.is_object()
-            && skill.available_in_chat(&ctx.chat_id)
+            && skill_visible(skill.as_ref(), &ctx.chat_id)
             && allowed(path, def.name, "skill", ctx).await?,
         "技能已停用、范围不符或参数无效"
     );
     let id = {
         let mut c = db::connect(path).await?;
-        sqlx::query_scalar::<_,i64>("INSERT INTO capability_invocations(name,kind,chat_id,chat_type,actor,anchor_id,state,started_at) VALUES(?1,'skill',?2,?3,?4,?5,'started',unixepoch()) RETURNING id")
-            .bind(def.name).bind(&ctx.chat_id).bind(&ctx.chat_type).bind(&ctx.sender_pid).bind(anchor.filter(|id|*id>0)).fetch_one(&mut *c).await?
+        sqlx::query_scalar::<_,i64>("INSERT INTO capability_invocations(name,kind,chat_id,chat_type,actor,anchor_id,state,started_at,category) VALUES(?1,'skill',?2,?3,?4,?5,'started',unixepoch(),?6) RETURNING id")
+            .bind(def.name).bind(&ctx.chat_id).bind(&ctx.chat_type).bind(&ctx.sender_pid).bind(anchor.filter(|id|*id>0)).bind(match skill.category() {
+                yuantuan_plugin_api::PluginCategory::Core => "core",
+                yuantuan_plugin_api::PluginCategory::Channel => "channel",
+            }).fetch_one(&mut *c).await?
     };
     let result = skill.invoke(ctx, slots).await;
     let summary = match &result {

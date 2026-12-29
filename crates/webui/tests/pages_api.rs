@@ -888,6 +888,67 @@ impl Rig {
 }
 
 #[tokio::test]
+async fn ledger_is_authenticated_read_only_and_does_not_export_scope_or_chat_data() {
+    let rig = start().await;
+    let endpoint = "/api/capabilities/ledger";
+    let denied = rig
+        .http
+        .get(format!("{}{endpoint}", rig.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status().as_u16(), 401);
+    for query in [
+        "days=2",
+        "days=0",
+        "days=100000",
+        "chat_id=42",
+        "days=1&days=7",
+    ] {
+        assert_eq!(rig.get(&format!("{endpoint}?{query}")).await.0, 400);
+    }
+    let mut c = db::connect(&rig.db_path).await.unwrap();
+    c.execute_batch("INSERT INTO capability_invocations(name,kind,chat_id,chat_type,actor,summary,state,category,started_at)
+        VALUES ('example','skill','qq-official_private_999_secret','private','secret-actor','secret-message','succeeded','channel',unixepoch());
+        INSERT INTO capability_catalog(name,kind,description,schema_json,scopes,updated_at)
+        VALUES ('removed','tool','secret-description','{}','[\"group:secret-chat\"]',unixepoch());").await.unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM capability_catalog")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    let (code, data) = rig.get(endpoint).await;
+    assert_eq!(code, 200);
+    assert_eq!(data["days"], 7);
+    assert_eq!(
+        data["to"].as_i64().unwrap() - data["from"].as_i64().unwrap() + 1,
+        7 * 86400
+    );
+    let qq = data["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "qq_official")
+        .unwrap();
+    assert_eq!(qq["calls"]["succeeded"], 1);
+    assert!(!data.to_string().contains("secret"));
+    assert!(data["configured"]["sandbox"].is_boolean());
+    assert_eq!(
+        data["inventory"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["kind"] == "tool")
+            .count(),
+        rig.tools.names().len()
+    );
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM capability_catalog")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+}
+
+#[tokio::test]
 async fn capability_patch_updates_scope_and_switch_independently() {
     let rig = start().await;
     let name = "fixture.shared";
