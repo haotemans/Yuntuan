@@ -128,8 +128,22 @@ test('both books and the inventory remain usable on small screens with reduced m
   await expect(own).toBeVisible()
   await expect(channel).toBeVisible()
   await expect(page.locator('html')).toContainClass('dark')
-  const top = await own.boundingBox()
-  expect((await channel.boundingBox()).y).toBeGreaterThanOrEqual(top.y + top.height - 1)
+  // Returning from desktop used to give both stacked cards the same height.
+  // The card bounds didn't intersect, but their final text crossed the border.
+  for (const width of [360, 1376, 390, 320]) {
+    await page.setViewportSize({ width, height: 760 })
+    await expect.poll(async () => {
+      const a = await own.boundingBox(), b = await channel.boundingBox()
+      return !!a && !!b && (width > 1000 ? b.x >= a.x + a.width - 1 : b.y >= a.y + a.height - 1)
+    }).toBe(true)
+    for (const book of [own, channel]) {
+      await expect.poll(() => book.evaluate(node => {
+        const border = node.getBoundingClientRect().bottom
+        const content = node.lastElementChild.getBoundingClientRect().bottom
+        return { padded: border - content >= 12, overflow: node.scrollHeight > node.clientHeight + 1 }
+      })).toEqual({ padded: true, overflow: false })
+    }
+  }
   for (const el of [page.getByRole('main'), own, channel, region(page, '能力清单'), region(page, '成果与交付')]) {
     await expect.poll(() => el.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
   }

@@ -194,11 +194,9 @@ export default function Chat(props: { connected: boolean, dark: boolean }) {
               <If when={state().reasoning}>
                 <Button accessibilityLabel={'思考强度 · ' + state().reasoning + '，查看会话信息'}
                   onPress={() => host.post('chat.panel', { open: true })}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: colors().primarySoft }}>
-                  <View style={{ width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors().primary,
-                    borderLeftColor: state().reasoning === '高' ? colors().primary : colors().border,
-                    borderBottomColor: state().reasoning === '低' || state().reasoning === '默认' ? colors().border : colors().primary }} />
-                  <Text style={{ color: colors().primary, fontSize: 12 }}>{'思考 · ' + state().reasoning}</Text>
+                  style={{ alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, height: 32,
+                    borderRadius: 16, backgroundColor: colors().primarySoft }}>
+                  <Text style={{ color: colors().primary, fontSize: 12 }}>{'思考强度 · ' + state().reasoning}</Text>
                 </Button>
               </If>
               <Button accessibilityLabel="切换上下文面板" expanded={state().panelOpen}
