@@ -104,7 +104,7 @@ pub(super) fn screen(response: &mut DecisionResponse, offered: bool) {
     }
 }
 
-pub(super) fn safe_line(line: &str, max: usize) -> bool {
+pub(crate) fn safe_line(line: &str, max: usize) -> bool {
     (1..=max).contains(&line.chars().count())
         && !line.contains(['@', '＠', '‖', '{', '}', '[', ']', '`', '<', '>'])
         && !line.contains("::")

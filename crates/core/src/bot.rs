@@ -461,7 +461,7 @@ async fn handle_inner(
                         .count();
                     use futures_util::FutureExt;
                     let intent = decision::compact::photo(&gw, m, &snapshot).shared();
-                    let caption = (2..=3).contains(&attached).then(|| {
+                    let caption = (1..=3).contains(&attached).then(|| {
                         intent
                             .clone()
                             .map(|p| p.is_some_and(decision::compact::Photo::caption))

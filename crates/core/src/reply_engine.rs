@@ -1825,10 +1825,48 @@ pub async fn prepare_and_enqueue(
         }
 
         let started = Instant::now();
-        let mut raw = llm
-            .chat(llm::Role::BotChat, &ctx.system, &ctx.user, false)
-            .await
-            .context("bot_chat 调用失败")?;
+        let ordinary = llm.chat(llm::Role::BotChat, &ctx.system, &ctx.user, false);
+        let mut raw = if retort {
+            // Keep all completed primary results, including silence and errors.
+            // Only a slow read can start a second generation. Neither one sends.
+            let guard = freshness.as_ref().context("回怼必须绑定本轮消息")?;
+            let standby = async {
+                if guard
+                    .reason(&engine.db_path, &msg.chat_type, &msg.chat_id, msg.msg_id)
+                    .await
+                    .ok()?
+                    .is_some()
+                {
+                    // Yield immediately to the newer turn. Freshness is
+                    // checked once more before any output is enqueued.
+                    return Some(Ok(String::new()));
+                }
+                crate::decision::compact::retort(llm, msg, snapshot, out, routing_hint)
+                    .await
+                    .map(Ok)
+            };
+            let generation = llm.read_with_fallback(
+                Duration::from_secs(6),
+                async { Some(ordinary.await) },
+                standby,
+                Option::is_none,
+            );
+            // Expiry is inclusive at whole-second resolution. Don't keep a
+            // model slot occupied after the answer can no longer be sent.
+            let until = guard
+                .expires_at
+                .saturating_add(1)
+                .saturating_sub(crate::window::now());
+            let budget = Duration::from_secs(until.max(0) as u64);
+            let Ok(result) = tokio::time::timeout(budget, generation).await else {
+                engine.skipped(&msg.chat_id, "回怼已超过时效，停止等待生成");
+                return Ok(());
+            };
+            result.context("回怼未取得生成结果")?
+        } else {
+            ordinary.await
+        }
+        .context("bot_chat 调用失败")?;
         // 只对空正文重试一次，保留原快照；不重试工具调用、拒绝或网络错误。
         if raw.trim().is_empty() && !social {
             if let Some(guard) = &freshness {
