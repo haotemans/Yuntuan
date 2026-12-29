@@ -656,7 +656,7 @@ impl LlmGateway {
     /// One unprivileged, one-line decision. A reasoning model may use most of
     /// the allowance internally. Truncated output never authorizes a reply.
     pub(crate) async fn compact_decision(&self, system: &str, user: &str) -> Result<String> {
-        self.chat_content_limited(Role::Decision, system, json!(user), false, 1536, 0.3)
+        self.chat_content_limited(Role::Decision, system, json!(user), false, 2048, 0.3)
             .await
     }
 

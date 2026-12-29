@@ -569,8 +569,9 @@ async fn execute_outcome(
         }
         if route_turn == 0 {
             if let Some(review) = outcome.output.image_review.as_ref() {
-                crate::vision::inspect(&deps.db_path, &gw, m, &mut snapshot, review).await;
-                if outcome.policy.compact == Some("review_text") {
+                let copy = outcome.policy.compact == Some("review_text");
+                crate::vision::inspect(&deps.db_path, &gw, m, &mut snapshot, review, copy).await;
+                if copy {
                     outcome.output.quick_reply =
                         decision::compact::transcription(&snapshot, review);
                     quick = outcome.output.quick_reply.is_some();

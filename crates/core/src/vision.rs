@@ -14,6 +14,7 @@ use std::{path::Path, time::Duration};
 pub(crate) mod attachments;
 mod cache;
 mod inference;
+mod ocr;
 mod registered;
 mod review;
 pub use cache::{refresh, store_corrections, ImageCorrection};

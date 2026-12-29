@@ -59,6 +59,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         libstdc++6 \
         libatomic1 \
+        tesseract-ocr tesseract-ocr-eng \
         curl \
         tzdata \
     && rm -rf /var/lib/apt/lists/*
