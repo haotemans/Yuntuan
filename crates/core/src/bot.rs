@@ -459,6 +459,14 @@ async fn handle_inner(
                         .iter()
                         .filter(|v| v["reference_kind"] == "attached")
                         .count();
+                    use futures_util::FutureExt;
+                    let intent = decision::compact::photo(&gw, m, &snapshot).shared();
+                    let caption = (2..=3).contains(&attached).then(|| {
+                        intent
+                            .clone()
+                            .map(|p| p.is_some_and(decision::compact::Photo::caption))
+                            .boxed()
+                    });
                     let observe = tokio::time::timeout(
                         // All three slots run concurrently under the gateway limit.
                         std::time::Duration::from_secs(45),
@@ -468,9 +476,9 @@ async fn handle_inner(
                             m,
                             &snapshot,
                             &deps.memes_dir,
+                            caption,
                         ),
                     );
-                    let intent = decision::compact::photo(&gw, m, &snapshot);
                     tokio::pin!(observe, intent);
                     // A cache hit can refer to an earlier question. Once the
                     // reads finish, never wait for a classifier we cannot use.

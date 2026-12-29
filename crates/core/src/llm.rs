@@ -846,7 +846,23 @@ impl LlmGateway {
         .await
     }
 
+    pub(crate) async fn observe_scenes(&self, prompt: &str, frames: &[Vec<u8>]) -> Result<String> {
+        anyhow::ensure!((2..=3).contains(&frames.len()), "需要两到三张缩略图");
+        let mut parts = Vec::with_capacity(2 * frames.len());
+        for (index, png) in frames.iter().enumerate() {
+            parts.push(json!({"type":"text","text":format!("图 {index}")}));
+            parts.push(Self::image_part(png, "low")?);
+        }
+        self.chat_content_limited(Role::BotChat, prompt, Value::Array(parts), true, 3072, 0.1)
+            .await
+    }
+
     fn image_parts(user: &str, png: &[u8], detail: &str) -> Result<Value> {
+        let image = Self::image_part(png, detail)?;
+        Ok(json!([{"type":"text","text":user}, image]))
+    }
+
+    fn image_part(png: &[u8], detail: &str) -> Result<Value> {
         use base64::Engine;
         anyhow::ensure!(
             png.len() <= 2 * 1024 * 1024
@@ -857,10 +873,7 @@ impl LlmGateway {
             "data:image/png;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(png)
         );
-        Ok(json!([
-            {"type":"text","text":user},
-            {"type":"image_url","image_url":{"url":url,"detail":detail}}
-        ]))
+        Ok(json!({"type":"image_url","image_url":{"url":url,"detail":detail}}))
     }
 
     async fn chat_content(
