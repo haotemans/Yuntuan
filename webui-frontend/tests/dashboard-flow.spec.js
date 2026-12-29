@@ -367,13 +367,19 @@ test('today and cumulative model consumption remain distinct on desktop and mobi
 })
 
 test('retires saved colours, preserves dark mode and keeps quick jump accessible', async ({page}) => {
-  await page.addInitScript(() => localStorage.setItem('yt_preset', 'legacy'))
+  await page.addInitScript(() => {
+    if (window.top !== window || sessionStorage.getItem('legacy-seeded')) return
+    localStorage.setItem('yt_preset', 'legacy')
+    sessionStorage.setItem('legacy-seeded', 'yes')
+  })
   await openAdminNavigation(page)
   const root = page.locator('html')
+  const toggle = page.getByRole('button',{name:'切换主题',exact:true})
+  // A missing picker is only meaningful once the application has mounted.
+  await expect(toggle).toBeVisible()
   await expect(page.getByRole('button', {name:'主题风格',exact:true})).toHaveCount(0)
   await expect(root).not.toHaveAttribute('data-theme-preset', /.+/)
-  expect(await page.evaluate(() => localStorage.getItem('yt_preset'))).toBeNull()
-  const toggle = page.getByRole('button',{name:'切换主题',exact:true})
+  expect(await page.evaluate(() => [sessionStorage.getItem('legacy-seeded'), localStorage.getItem('yt_preset')])).toEqual(['yes', null])
   await toggle.click()
   await expect(root).toContainClass('dark')
   await page.reload()
