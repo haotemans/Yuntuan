@@ -109,6 +109,9 @@ pub struct PolicyTrace {
     pub quick_reply: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compact: Option<&'static str>,
+    /// A typed provider stop, independent of billed completion token counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub length_recovery: Option<&'static str>,
     pub review_requested: bool,
     pub recent_tension: Option<i64>,
     pub memory_count: usize,

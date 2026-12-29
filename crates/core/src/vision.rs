@@ -19,7 +19,7 @@ mod ocr;
 mod registered;
 mod review;
 pub use cache::{refresh, store_corrections, ImageCorrection};
-pub(crate) use review::inspect;
+pub(crate) use review::{inspect, requested as review_requested};
 pub use review::Review;
 
 const PROMPT: &str = r#"你是云团的图片观察器。结合当前消息、本人已确认资料和会话关系理解用途，观察附图，输出严格 JSON：{"summary":"可见内容，最多400字","visible_text":"与当前问题相关的图中文字，最多600字","uncertainty":"看不清、来源或关联不确定处，最多200字"}。
@@ -269,13 +269,15 @@ async fn original_bytes(
         return attachments::uploaded(&mut conn, db, &msg.chat_id, &msg.chat_type, target, index)
             .await;
     }
-    if let Some(bytes) = llm
-        .attachments
-        .get(&msg.chat_id, &msg.chat_type, target, index, url)
-    {
+    let cached = || llm.attachments.get(&msg.chat_id, &msg.chat_type, target, index, url);
+    if let Some(bytes) = cached() {
         return Ok(bytes);
     }
-    let bytes = llm.image_bytes(url).await?;
+    // A passive QQ prefetch can complete while this signed URL is expiring.
+    let bytes = match llm.image_bytes(url).await {
+        Ok(bytes) => bytes,
+        Err(error) => return cached().ok_or(error),
+    };
     llm.attachments
         .remember(&msg.chat_id, &msg.chat_type, target, index, url, &bytes);
     Ok(bytes)

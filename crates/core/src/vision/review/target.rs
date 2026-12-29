@@ -240,7 +240,10 @@ impl Review {
         }
         let index = slot(text).ok()?;
         let region = region(text).ok()?;
-        if region.is_none() && index.is_none() && !text.contains(['图', '张']) {
+        let short = text.trim_end_matches(['。', '！', '？', '!', '?', '吧', '呀', '啊', '呢']);
+        let short = short.strip_prefix('请').unwrap_or(short);
+        let bare_repeat = matches!(short, "再看" | "再看下" | "再看一下" | "再仔细看看" | "再仔细看一下" | "重新看一下" | "复看一下");
+        if region.is_none() && index.is_none() && !text.contains(['图', '张']) && !bare_repeat {
             return None;
         }
         let mut candidates = s.visual_context.iter().take(3).filter(|v| {
@@ -250,7 +253,9 @@ impl Review {
             ) && index.is_none_or(|n| v["image_index"] == n)
         });
         let v = candidates.next()?;
-        if candidates.next().is_some() {
+        if candidates.next().is_some()
+            || (bare_repeat && (v["shared_by"] != m.sender_pid || v["reference_kind"] != "quoted"))
+        {
             return None;
         }
         let q = Self {

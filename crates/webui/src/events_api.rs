@@ -110,10 +110,32 @@ async fn attach_timing(
          FROM messages a LEFT JOIN llm_call_metrics c ON c.anchor_msg_id=a.msg_id
             AND c.chat_id=a.chat_id AND c.role IN ('router','chat')
          WHERE a.msg_id IN (SELECT value FROM json_each(?)) AND a.sender_pid<>'self' GROUP BY a.msg_id"
-    ).bind(json!(ids).to_string()).fetch_all(conn).await?;
+    ).bind(json!(ids).to_string()).fetch_all(&mut *conn).await?;
     let mut by_id = std::collections::HashMap::new();
     for row in rows {
         by_id.insert(row.try_get::<i64, _>("msg_id")?, row);
+    }
+    // Only query failures for a page with a review request. The diagnostic
+    // never includes the original URL, provider text or observed pixels.
+    let mut failures = std::collections::HashMap::new();
+    if events.iter().any(|e| e["payload"]["policy"]["review_requested"] == true) {
+        let rows = sqlx::query(
+            "WITH f AS (
+                SELECT id,ts,CASE WHEN json_valid(payload) THEN payload END AS p
+                FROM events WHERE kind='RuntimeFailure'
+                  AND ts >= (SELECT MIN(ts) FROM messages WHERE msg_id IN (SELECT value FROM json_each(?1)))
+             )
+             SELECT a.msg_id,f.ts,json_extract(f.p,'$.code') AS code FROM f
+             JOIN messages a ON a.msg_id=json_extract(f.p,'$.source_msg_id')
+                AND a.chat_id=json_extract(f.p,'$.chat_id') AND a.chat_type=json_extract(f.p,'$.chat_type')
+             WHERE a.msg_id IN (SELECT value FROM json_each(?1)) AND json_extract(f.p,'$.stage')='image_review'
+               AND json_extract(f.p,'$.code') IN ('timeout','image_provider','image_source','image_download',
+                   'image_decode','image_storage','invalid_observation','character_count')
+             ORDER BY f.id"
+        ).bind(json!(ids).to_string()).fetch_all(&mut *conn).await?;
+        for row in rows {
+            failures.insert(row.try_get::<i64, _>("msg_id")?, (row.try_get::<i64, _>("ts")?, row.try_get::<String, _>("code")?));
+        }
     }
     for event in events {
         if event["kind"] != "DecisionMade" {
@@ -149,6 +171,13 @@ async fn attach_timing(
             "queue_ms":row.try_get::<Option<i64>,_>("queue_ms")?,
             "review_saved":row.try_get::<bool,_>("review_saved")?
         });
+        if p["policy"]["review_requested"] == true && p["timing"]["review_saved"] == false {
+            if let Some((_, code)) = failures.get(&row.try_get::<i64, _>("msg_id")?)
+                .filter(|(ts, _)| *ts >= decided)
+            {
+                p["timing"]["review_failure"] = json!(code);
+            }
+        }
     }
     Ok(())
 }

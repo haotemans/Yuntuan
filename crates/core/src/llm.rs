@@ -1087,15 +1087,15 @@ fn response_text(v: &Value) -> Result<String> {
     {
         bail!("provider 返回了未授权的工具调用（已请求 tool_choice=none），未执行；请检查模型路由");
     }
-    if choice["finish_reason"] == "length" {
-        return Err(OutputTruncated.into());
-    }
     if message["refusal"]
         .as_str()
         .is_some_and(|s| !s.trim().is_empty())
         || choice["finish_reason"] == "content_filter"
     {
         bail!("provider 拒绝生成本次回答");
+    }
+    if matches!(choice["finish_reason"].as_str(), Some("length" | "max_tokens" | "max_output_tokens")) {
+        return Err(OutputTruncated.into());
     }
     let text = message["content"]
         .as_str()
@@ -1111,7 +1111,7 @@ fn chat_response_text(v: &Value) -> Result<String> {
     let message = &choice["message"];
     if matches!(
         choice["finish_reason"].as_str(),
-        Some("length" | "content_filter")
+        Some("length" | "max_tokens" | "max_output_tokens" | "content_filter")
     ) || message["refusal"]
         .as_str()
         .is_some_and(|s| !s.trim().is_empty())
@@ -1504,11 +1504,15 @@ agent_exec = {{provider="mock", model="same-model"}}
             .contains("未授权的工具调用"));
         let mixed = json!({"choices":[{"finish_reason":"stop","message":{"content":"已经做完了", "tool_calls":[{}]}}]});
         assert!(response_text(&mixed).is_err());
-        for reason in ["length", "content_filter"] {
-            assert!(response_text(
-                &json!({"choices":[{"finish_reason":reason,"message":{"content":"部分内容"}}]})
-            )
-            .is_err());
+        for reason in ["length", "max_tokens", "max_output_tokens", "content_filter"] {
+            let mut reply = json!({"choices":[{"finish_reason":reason,"message":{"content":"部分内容"}}]});
+            for read in [response_text, chat_response_text] {
+                assert_eq!(read(&reply).unwrap_err().is::<OutputTruncated>(), reason != "content_filter");
+            }
+            reply["choices"][0]["message"]["refusal"] = json!("declined");
+            assert!(!chat_response_text(&reply).unwrap_err().is::<OutputTruncated>());
+            reply["choices"][0]["message"] = json!({"tool_calls":[{}]});
+            assert!(!chat_response_text(&reply).unwrap_err().is::<OutputTruncated>());
         }
         assert_eq!(response_text(&json!({"choices":[{"finish_reason":"stop","message":{"content":"回答","refusal":null}}]})).unwrap(), "回答");
     }

@@ -1285,11 +1285,17 @@ async fn official_direct_banter_recovers_after_truncation_without_authorizing_ac
                 assert_eq!(user["quoted_messages"][0]["person_id"], "self");
                 let text = user["anchor"]["text"].as_str().unwrap();
                 if n == 0 || text == "连续截断" {
+                    assert_eq!(body["tool_choice"], "none");
+                    assert_eq!(body.get("response_format").is_some(), n == 0 || n == 5);
                     return axum::Json(json!({"choices":[{"finish_reason":"length","message":{
                         "content":r#"{"action":"start_task","task_goal":"不可执行"}"#}}]}));
                 }
                 if n == 1 {
-                    assert!(body["messages"][0]["content"].as_str().unwrap().contains("上次输出达到长度上限"));
+                    let prompt = body["messages"][0]["content"].as_str().unwrap();
+                    assert!(prompt.contains("上次输出达到长度上限") && prompt.chars().count() < 800);
+                    assert!(body.get("response_format").is_none());
+                    assert_eq!(body["tool_choice"], "none");
+                    assert!(!body.to_string().contains("不可执行"));
                 }
                 let mut out = json!({"action":"ignore","mood":"calm","mention":false,"reply_len":"short",
                     "reason":"调侃性称呼，没有实质问题"});
@@ -1324,12 +1330,14 @@ async fn official_direct_banter_recovers_after_truncation_without_authorizing_ac
         assert_eq!(out.output.action.as_str(), expected, "{text}");
         assert!(out.output.task_goal.is_none() && out.output.skill_name.is_none() && out.output.memory_write.is_none());
         if text == "连续截断" {
+            assert_eq!(out.policy.length_recovery, Some("failed"));
             let failure = out.failure.unwrap();
             assert!(failure.terminal && failure.reason.contains("截断"));
             assert_eq!(out.retries, 1);
         } else {
             assert!(!out.fallback);
             if expected == "reply" {
+                assert_eq!(out.policy.length_recovery, Some("recovered"));
                 assert_eq!(out.retries, 1);
                 assert_eq!(out.policy.suggested_action, "ignore");
             }

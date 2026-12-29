@@ -7,13 +7,21 @@ function fixture(days) {
   const file = { name: 'file.export', category: 'core', kind: 'tool', requires: [], enabled: true, scoped: false }
   return {
     days, to: 1798500000, configured: { decision: true, chat: true, agent: true, sandbox: false },
-    self: { models: 32, memories: 12, files: days * 2, images: 9, reviews: 3, calls: { ...zeros, succeeded: 19, failed: 1 } },
+    self: {
+      models: 1719, timed: 52, usage: { decision: 1594, chat: 125, other: 0, agent: 0, tokens: 18199354 },
+      truncation: { recovered: 8, failed: 2 },
+      memories: 12, pending_memories: 1, files: days * 2, images: 9, reviews: 3, failed_images: 0, failed_reviews: 1,
+      calls: { ...zeros, succeeded: 19, failed: 1 },
+    },
     channels: [
       { id: 'onebot', state: 'offline', declared: ['image', 'group_moderation'], incoming: 42, replies: 8,
+        turns: 4, response: { addressed: null, other: { count: 4, median_secs: 7.5, p90_secs: 12 } },
         calls: { ...zeros, succeeded: 3 }, deliveries: { ...zeros, failed: 1 } },
       { id: 'qq_official', state: 'online', declared: ['image'], incoming: 68, replies: 16,
+        turns: 10, response: { addressed: { count: 7, median_secs: 3, p90_secs: 9 }, other: { count: 3, median_secs: 12, p90_secs: 29 } },
         calls: { ...zeros, failed: 1 }, deliveries: { ...zeros, succeeded: 6, unknown: 2 } },
-      { id: 'unassigned', state: 'unknown', declared: null, incoming: 1, replies: 0, calls: zeros, deliveries: zeros },
+      { id: 'unassigned', state: 'unknown', declared: null, incoming: 1, replies: 0, turns: 0,
+        response: { addressed: null, other: null }, calls: zeros, deliveries: zeros },
     ],
     inventory: [
       file, { ...file, name: 'image.generate', kind: 'skill', requires: ['image'], scoped: true },
@@ -97,6 +105,35 @@ test('ownership survives channel switching and each task revision keeps its own 
   await expect(page).toHaveURL(/\/tasks\?task=task42$/)
 })
 
+test('usage details stay global while first-reply times and volume follow the selected channel', async ({ page }) => {
+  await setup(page)
+  await page.goto('/capabilities')
+  const own = region(page, '云团自己的账'), channel = region(page, '渠道账')
+  const group = (parent, name) => parent.getByRole('group', { name, exact: true })
+  await expect(group(own, '模型调用')).toContainText('1719')
+  await expect(group(own, '待确认记忆')).toContainText('1')
+  await expect(own).toContainText('复看失败记录 1 条')
+  await expect(own).not.toContainText('自身能力调用')
+  const usage = button(page, '模型用量明细')
+  await expect(usage).toContainText('18,199,354')
+  await usage.press('Enter')
+  await expect(group(own, '模型调用分布')).toContainText('决策 1594 次')
+  await expect(group(own, '模型调用分布')).toContainText('52 条会话耗时记录')
+  await expect(group(own, '模型调用分布')).toContainText('决策截断 · 已恢复 8 次 · 未恢复 2 次')
+  await expect(group(channel, '回应轮次')).toContainText('10')
+  await expect(group(channel, '回复消息')).toContainText('16')
+  const timing = group(channel, '首条回复耗时')
+  await expect(timing).toContainText('中位 3 秒 · P90 9 秒 · 7 轮')
+  await button(page, 'OneBot 11').click()
+  await expect(timing).toContainText('中位 7.5 秒')
+  await expect(timing).toContainText('暂无样本')
+  await expect(group(own, '模型调用')).toContainText('1719')
+  await button(page, '未归属渠道').click()
+  await expect(timing.getByText('暂无样本', { exact: true })).toHaveCount(2)
+  await usage.click()
+  await expect(group(own, '模型调用分布')).toHaveCount(0)
+})
+
 test('a stale period cannot replace the current ledger or fabricate zeroes after an error', async ({ page }) => {
   let release
   let failed = false
@@ -138,6 +175,8 @@ test('both books and the inventory remain usable on small screens with reduced m
   await expect(own).toBeVisible()
   await expect(channel).toBeVisible()
   await expect(page.locator('html')).toContainClass('dark')
+  await button(page, '模型用量明细').click()
+  await expect(own).toContainText('聊天与识图 125 次')
   // Returning from desktop used to give both stacked cards the same height.
   // The card bounds didn't intersect, but their final text crossed the border.
   for (const width of [360, 1376, 390, 320]) {

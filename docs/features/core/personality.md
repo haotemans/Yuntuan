@@ -36,6 +36,8 @@ NSH 控制提示词、最多 20 组问答、版本列表和回滚确认。刷新
 
 ## 验证入口
 
+短答使用当前生效的核心人设和适用的表达习惯。引用接话也要核对双方原话和近期情绪，冲突交给[完整判断](decision.md#闲聊短答与近期情绪)。截断恢复只重新判断是否接话，不把残缺文本写入记忆。
+
 - [`webui-frontend/tests/personality-flow.spec.js`](../../../webui-frontend/tests/personality-flow.spec.js)
 - [`crates/webui/tests/pages_api.rs`](../../../crates/webui/tests/pages_api.rs)
 - [`crates/core/tests/bot_context.rs`](../../../crates/core/tests/bot_context.rs)

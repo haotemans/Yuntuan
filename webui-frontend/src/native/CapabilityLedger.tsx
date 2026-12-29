@@ -7,8 +7,10 @@ import { palette, type PaletteTokens } from './palette'
 type Theme = { colors: PaletteTokens }
 type BookProps = Theme & { padding: number, stacked: boolean }
 type Counts = { succeeded: number, failed: number, pending: number, unknown: number }
+type Delay = { count: number, median_secs: number, p90_secs: number } | null
 type Channel = {
   id: string, state: string, declared: string[] | null, incoming: number, replies: number,
+  turns: number, response: { addressed: Delay, other: Delay },
   calls: Counts, deliveries: Counts
 }
 type Capability = {
@@ -17,7 +19,12 @@ type Capability = {
 }
 type Ledger = {
   days: number, updated: string,
-  self: { calls: Counts, memories: number, models: number, images: number, reviews: number, files: number },
+  self: {
+    calls: Counts, memories: number, pending_memories: number, models: number, timed: number,
+    images: number, reviews: number, files: number, failed_images: number, failed_reviews: number,
+    truncation: { recovered: number, failed: number },
+    usage: { decision: number, chat: number, agent: number, other: number }, tokensLabel: string,
+  },
   configured: { decision: boolean, chat: boolean, agent: boolean, sandbox: boolean },
   channels: Channel[], inventory: Capability[], unclassified: Counts,
   handoffs: { task_id: string, revision: number, channel: string, date: string, delivery: string, files: number, url: string }[]
@@ -100,6 +107,72 @@ function Choice(props: Theme & { label: string, active: boolean, pick: () => voi
   )
 }
 
+function ModelUsage(props: Theme & { data: Ledger['self'] }) {
+  const expanded = signal(false)
+  const usage = computed(() => props.data.usage)
+  return (
+    <View style={{ gap: 12 }}>
+      <View role="button" accessibilityLabel="模型用量明细" accessibilityState={{ expanded: expanded() }}
+        onPress={() => expanded.set(!expanded())}
+        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 9,
+          justifyContent: 'space-between', borderTopColor: props.colors.border, borderTopWidth: 1 }}>
+        <Text style={{ fontSize: 14, fontWeight: '600', color: props.colors.text }}>
+          {'Token 用量  ·  ' + props.data.tokensLabel}
+        </Text>
+        <Text style={{ fontSize: 13, color: props.colors.primary }}>{expanded() ? '收起明细  ▴' : '用量明细  ▾'}</Text>
+      </View>
+      <If when={expanded()}>
+        <View role="group" accessibilityLabel="模型调用分布" style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            <Each of={[
+              { label: '决策', n: usage().decision }, { label: '聊天与识图', n: usage().chat },
+              { label: '任务', n: usage().agent }, { label: '其他', n: usage().other },
+            ]} key={item => item.label}>
+              {item => <Text style={{ fontSize: 13, color: props.colors.secondary }}>{item().label + ' ' + item().n + ' 次'}</Text>}
+            </Each>
+          </View>
+          <Text style={{ fontSize: 12, lineHeight: 19, color: props.colors.muted }}>
+            {'按模型返回的用量记录统计，含群聊定时判断。' + props.data.timed + ' 条会话耗时记录单独统计。'}
+          </Text>
+          <If when={props.data.truncation.recovered + props.data.truncation.failed > 0}>
+            <Text style={{ fontSize: 13, lineHeight: 20, color: props.data.truncation.failed ? props.colors.danger : props.colors.ok }}>
+              {'决策截断  ·  已恢复 ' + props.data.truncation.recovered + ' 次  ·  未恢复 ' + props.data.truncation.failed + ' 次'}
+            </Text>
+          </If>
+        </View>
+      </If>
+    </View>
+  )
+}
+
+function ReplyTime(props: Theme & { channel: Channel }) {
+  const rows = computed(() => [
+    { label: '私聊与 @', stats: props.channel.response.addressed },
+    { label: '其他群聊', stats: props.channel.response.other },
+  ])
+  return (
+    <View role="group" accessibilityLabel="首条回复耗时" style={{ gap: 9, paddingTop: 13, borderTopWidth: 1, borderTopColor: props.colors.border }}>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: props.colors.text }}>首条回复耗时</Text>
+      <Each of={rows()} key={item => item.label}>
+        {item => (
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7 }}>
+            <Text style={{ fontSize: 13, minWidth: 76, color: props.colors.secondary }}>{item().label}</Text>
+            <If when={item().stats} else={<Text style={{ fontSize: 13, color: props.colors.muted }}>暂无样本</Text>}>
+              {stats => (
+                <Text style={{ fontSize: 13, lineHeight: 20, color: props.colors.primary }}>
+                  {'中位 ' + duration(stats().median_secs) + '  ·  P90 ' + duration(stats().p90_secs) + '  ·  ' + stats().count + ' 轮'}
+                </Text>
+              )}
+            </If>
+          </View>
+        )}
+      </Each>
+    </View>
+  )
+}
+
+function duration(seconds: number) { return seconds < 1 ? '不到 1 秒' : seconds + ' 秒' }
+
 function OwnBook(props: BookProps & { data: Ledger }) {
   const core = computed(() => props.data.self)
   const settings = computed(() => [
@@ -109,15 +182,24 @@ function OwnBook(props: BookProps & { data: Ledger }) {
   return (
     <View role="region" accessibilityLabel="云团自己的账" style={{ ...box(props.colors, props.padding), flex: props.stacked ? undefined : 1 }}>
       <Heading label="云团自己的账" action="云团记忆" url="/memories/self" colors={props.colors} />
-      <Text style={{ fontSize: 13, color: props.colors.secondary }}>汇总所有渠道。启用记忆为当前总数，其余按所选时段统计。</Text>
+      <Text style={{ fontSize: 13, lineHeight: 20, color: props.colors.secondary }}>汇总所有渠道，记忆显示当前数量。</Text>
       <Figures colors={props.colors} rows={[
-        { label: '模型调用记录', value: core().models }, { label: '启用记忆', value: core().memories },
-        { label: '文件成果', value: core().files },
+        { label: '模型调用', value: core().models }, { label: '启用记忆', value: core().memories },
+        { label: '待确认记忆', value: core().pending_memories },
       ]} />
       <Figures colors={props.colors} rows={[
         { label: '已识别原图', value: core().images }, { label: '复看记录', value: core().reviews },
-        { label: '自身能力调用', value: count(core().calls) },
+        { label: '文件成果', value: core().files },
       ]} />
+      <If when={core().failed_images + core().failed_reviews > 0}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <Text style={{ fontSize: 13, color: props.colors.danger }}>
+            {'识图失败 ' + core().failed_images + ' 张  ·  复看失败记录 ' + core().failed_reviews + ' 条'}
+          </Text>
+          <Jump url="/trace" label="查看追踪" colors={props.colors} />
+        </View>
+      </If>
+      <ModelUsage colors={props.colors} data={core()} />
       <Outcomes colors={props.colors} label="自身工具和技能" calls={core().calls} />
       <View style={{ flexDirection: 'row', gap: 9, flexWrap: 'wrap' }}>
         <Each of={settings()} key={item => item.text}>
@@ -154,12 +236,14 @@ function ChannelBook(props: BookProps & { channels: Channel[], channel?: Channel
               </Text>
             </View>
             <Figures colors={props.colors} rows={[
-              { label: '收到消息', value: channel().incoming }, { label: '回复记录', value: channel().replies },
+              { label: '收到消息', value: channel().incoming }, { label: '回应轮次', value: channel().turns },
+              { label: '回复消息', value: channel().replies },
             ]} />
+            <ReplyTime channel={channel()} colors={props.colors} />
             <Outcomes colors={props.colors} label="渠道工具和技能" calls={channel().calls} />
             <Outcomes colors={props.colors} label="任务交付" calls={channel().deliveries} delivery />
             <Text style={{ fontSize: 12, color: props.colors.muted }}>
-              {channel().id === 'web_chat' ? '网页纯文本以写入会话为回执。' : '回复记录只统计对话流水。任务交付另查发送回执。'}
+              {'同一条来信分段回复只算一轮。' + (channel().id === 'web_chat' ? '网页纯文本以写入会话为回执。' : '任务交付另查发送回执。')}
             </Text>
           </View>
         )}
