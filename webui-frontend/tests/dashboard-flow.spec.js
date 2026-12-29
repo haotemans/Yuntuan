@@ -40,6 +40,10 @@ for (const width of [1440, 960, 390]) {
     await expect(summary).toHaveCSS('animation-name', 'none')
     await expect(summary.locator('.stat-num').first()).toHaveText('1245')
     await expect(summary.locator('.stat-num').first()).toHaveCSS('font-family', /Figtree Variable/)
+    const heatmap = page.getByRole('region', { name: 'Token 消耗热力图' })
+    await expect(heatmap.getByRole('heading').locator('span').first()).toHaveCSS('font-family', /Figtree Variable/)
+    await expect(page.getByRole('region', { name: '资源与模型消耗' }).locator('span').filter({ hasText: '12.8%' }))
+      .toHaveCSS('font-family', /Figtree Variable/)
     await expect.poll(() => page.evaluate(() => [...document.fonts].some(face =>
       face.family.includes('Figtree') && face.status === 'loaded'
     ))).toBe(true)
@@ -93,6 +97,25 @@ for (const width of [1440, 960, 390]) {
     await page.getByRole('heading',{level:1,name:'总览',exact:true}).evaluate(el=>el.blur())
     fs.mkdirSync('../data/artifacts',{recursive:true})
     await page.screenshot({path:`../data/artifacts/modern-workspace-${width}.png`,animations:'disabled'})
+    if (width === 390) {
+      await heatmap.getByRole('button', { name: '7×24 时段' }).click()
+      const visibleHours = () => heatmap.locator('.yt-hm-wh-header').evaluate(header => {
+        const left = header.firstElementChild.getBoundingClientRect().right
+        const right = header.closest('.yt-hm-scroll').getBoundingClientRect().right
+        return Array.from(header.querySelectorAll('.yt-hm-wh-hr')).filter(el => {
+          const box = el.getBoundingClientRect()
+          return box.left >= left && box.right <= right
+        }).map(el => el.textContent)
+      })
+      const half = start => Array.from({ length: 12 }, (_, i) => String(start + i).padStart(2, '0'))
+      await expect.poll(visibleHours).toEqual(half(0))
+      await heatmap.locator('.yt-hm-wh-cell').last().click()
+      await heatmap.getByRole('button', { name: '52 周日度' }).click()
+      await expect(heatmap.locator('.yt-hm-cell.is-selected')).toHaveCount(1)
+      await heatmap.getByRole('button', { name: '7×24 时段' }).click()
+      await expect.poll(visibleHours).toEqual(half(12))
+      await expect(heatmap.getByRole('group', { name: '用量详情' })).toContainText('周日 23:00')
+    }
     if(width>=900) {
       if(width!==960) await page.getByRole('button',{name:'切换导航栏'}).click()
       const nav=page.getByRole('navigation',{name:'主导航'})

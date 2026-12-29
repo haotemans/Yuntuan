@@ -9,6 +9,11 @@
 main[aria-label="云团总览"] {
   --yt-font: "Figtree Variable", "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
   --dashboard-edge: color-mix(in srgb, var(--yt-ink-1) 8%, transparent);
+}
+/* NSH applies a system font to each measured text run. Keep dynamic model names
+   and event text in that font, but match headings and values to the charts. */
+main[aria-label="云团总览"] :is(h1, h2, [aria-label="总览摘要"], [aria-label="资源与模型消耗"],
+    [aria-label="Token 消耗热力图"]) span:not([aria-label="按模型筛选"] *) {
   font-family: var(--yt-font);
 }
 .stat-num.mono {
@@ -87,6 +92,8 @@ main[aria-label="云团总览"] :is([aria-label="总览摘要"], [role="region"]
 
 /* Reserve the first row for the time axis. The weekday column stays visible while panning. */
 .yt-hm-scroll {
+  --weekday-width: 36px;
+  container-type: inline-size;
   overflow: auto hidden;
   padding: 4px 4px 4px 0;
   overscroll-behavior-x: contain;
@@ -96,7 +103,7 @@ main[aria-label="云团总览"] :is([aria-label="总览摘要"], [role="region"]
 .yt-hm-scroll, .yt-hm-scroll button { touch-action: pan-x pan-y; }
 @scope (.yt-hm-scroll) {
   .yt-hm-grid-52 {
-    grid-template-columns: 36px repeat(52, minmax(0, 1fr));
+    grid-template-columns: var(--weekday-width) repeat(52, minmax(0, 1fr));
     grid-template-rows: 18px repeat(7, minmax(0, 1fr));
     grid-auto-flow: column;
     display: grid;
@@ -148,15 +155,18 @@ main[aria-label="云团总览"] :is([aria-label="总览摘要"], [role="region"]
   .is-peak { background: var(--yt-peak); }
 
   .yt-hm-wh-wrap {
-    min-width: 552px;
     height: 100%;
     display: grid;
     grid-template-rows: 18px repeat(7, minmax(0, 1fr));
     gap: 3px;
   }
+  /* Share the pinned axis across two complete 12-hour windows on small screens. */
+  @container (width < 552px) {
+    .yt-hm-wh-wrap { width: calc(200% - var(--weekday-width)); }
+  }
   .yt-hm-wh-header, .yt-hm-wh-row {
     display: grid;
-    grid-template-columns: 36px repeat(24, minmax(0, 1fr));
+    grid-template-columns: var(--weekday-width) repeat(24, minmax(0, 1fr));
     gap: 3px;
     align-items: center;
   }

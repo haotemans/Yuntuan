@@ -185,6 +185,10 @@ function usageGrid(ctx) {
   // Keep the inspected date in view without scrolling the surrounding NSH page.
   function reveal(center = false) {
     if (!selected || element.scrollWidth <= element.clientWidth) return
+    if (center && hourly) {
+      element.scrollLeft = cells[Number(selected.value)].hour < 12 ? 0 : element.scrollWidth
+      return
+    }
     const box = element.getBoundingClientRect()
     const cell = selected.getBoundingClientRect()
     const left = element.querySelector('.yt-hm-wh-day').getBoundingClientRect().right + 3
