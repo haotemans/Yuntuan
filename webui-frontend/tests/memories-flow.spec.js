@@ -193,7 +193,7 @@ test('YunTuan has a personal library outside the channel and person directories'
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(button('早 30 天')).toBeVisible()
-    if (width > 320) await page.screenshot({ path: path.join(artifacts, 'growth-' + width + '.png') })
+    if (width > 320) await page.screenshot({ path: path.join(artifacts, '..', 'admin-layout-growth-' + width + '.png') })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   }
   await button('早 30 天').click()

@@ -142,9 +142,20 @@ test('numbered chat pictures retain upload order through removal, limits and ret
   const state = await setup(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/chat')
-  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
-  const files = [1, 2, 3, 4].map(n => ({
-    name: n + '.png', mimeType: 'image/png', buffer: Buffer.concat([pixel, Buffer.from([n])]),
+  const pixels = await page.evaluate(() => ['#0e779a', '#dc8328', '#7b47cf', '#068964'].map((color, i) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 144
+    const c = canvas.getContext('2d')
+    c.fillStyle = color
+    c.fillRect(0, 0, 144, 144)
+    c.fillStyle = 'white'
+    c.textAlign = 'center'
+    c.font = 'bold 52px sans-serif'
+    c.fillText(['A', 'B', 'C', 'D'][i], 72, 90)
+    return canvas.toDataURL().split(',')[1]
+  }))
+  const files = pixels.map((encoded, i) => ({
+    name: (i + 1) + '.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64'),
   }))
   const pick = async (label, images) => {
     const opened = page.waitForEvent('filechooser')

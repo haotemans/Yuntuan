@@ -93,3 +93,7 @@ V14迁移回归同步最新版本断言，继续验证已有申请、记忆、�
 ## 能力注册表装配
 
 启动装配通过 `ServiceRegistry` 注册协议网关（`onebot_gateway`、`official_gateway`）及扩展服务（群管理、QQ 空间），并经 `PluginManager::load_with_registry` 注入插件宿主，替代逐项位置参数；同时向 WebUI 注入 `adapter-qq::avatar_resolver()` 与 `config_hooks`（移除原核心层 `napcat_slot` 依赖）。
+
+## 自定义数据目录与响应时间
+
+应用启动和模型配置热更新都按当前 `data.dir` 定位数据库。模型调用耗时与 token 用量写入该库的 `llm_call_metrics` 和 `llm_usage`，与当前会话记录关联。使用独立目录验收时，应在未热更新配置的情况下发起一次网页对话，再检查当前目录的调用记录和[决策追踪](../webui/admin-ui.md#云团记忆与图片输入)。

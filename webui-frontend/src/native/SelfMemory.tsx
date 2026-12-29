@@ -170,7 +170,7 @@ export function SelfMemory(props: PageProps) {
         </Each>
       </View>
       <If when={loading()}><Label colors={colors()} text="正在读取记忆…" muted /></If>
-      <If when={mode() === '成长日记' && journal()}>
+      <If when={mode() === '成长日记' ? journal() : null}>
         {data => <GrowthJournal colors={colors()} data={data()} busy={busy()} load={load} />}
       </If>
       <If when={mode() === '试试召回'}>
