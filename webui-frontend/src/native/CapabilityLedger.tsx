@@ -5,6 +5,7 @@ import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
 
 type Theme = { colors: PaletteTokens }
+type BookProps = Theme & { padding: number, stacked: boolean }
 type Counts = { succeeded: number, failed: number, pending: number, unknown: number }
 type Channel = {
   id: string, state: string, declared: string[] | null, incoming: number, replies: number,
@@ -99,14 +100,14 @@ function Choice(props: Theme & { label: string, active: boolean, pick: () => voi
   )
 }
 
-function OwnBook(props: Theme & { data: Ledger, padding: number }) {
+function OwnBook(props: BookProps & { data: Ledger }) {
   const core = computed(() => props.data.self)
   const settings = computed(() => [
     { text: '决策', configured: props.data.configured.decision }, { text: '聊天', configured: props.data.configured.chat },
     { text: '任务', configured: props.data.configured.agent }, { text: '沙箱', configured: props.data.configured.sandbox },
   ])
   return (
-    <View role="region" accessibilityLabel="云团自己的账" style={{ ...box(props.colors, props.padding), flex: 1 }}>
+    <View role="region" accessibilityLabel="云团自己的账" style={{ ...box(props.colors, props.padding), flex: props.stacked ? undefined : 1 }}>
       <Heading label="云团自己的账" action="云团记忆" url="/memories/self" colors={props.colors} />
       <Text style={{ fontSize: 13, color: props.colors.secondary }}>汇总所有渠道。启用记忆为当前总数，其余按所选时段统计。</Text>
       <Figures colors={props.colors} rows={[
@@ -126,14 +127,14 @@ function OwnBook(props: Theme & { data: Ledger, padding: number }) {
           </Text>}
         </Each>
       </View>
-      <Text style={{ fontSize: 12, color: props.colors.muted }}>配置状态不代表调用成功。文件生成后，发送结果另看渠道回执。</Text>
+      <Text style={{ fontSize: 12, color: props.colors.muted }}>已配置不代表调用成功。文件送达以渠道回执为准。</Text>
     </View>
   )
 }
 
-function ChannelBook(props: Theme & { channels: Channel[], channel?: Channel, pick: (id: string) => void, padding: number }) {
+function ChannelBook(props: BookProps & { channels: Channel[], channel?: Channel, pick: (id: string) => void }) {
   return (
-    <View role="region" accessibilityLabel="渠道账" style={{ ...box(props.colors, props.padding), flex: 1 }}>
+    <View role="region" accessibilityLabel="渠道账" style={{ ...box(props.colors, props.padding), flex: props.stacked ? undefined : 1 }}>
       <Heading label="渠道账" action="平台接入" url="/platform" colors={props.colors} />
       <View role="group" accessibilityLabel="选择渠道" style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
         <Each of={props.channels} key={item => item.id}>
@@ -262,6 +263,8 @@ export function CapabilityLedger(props: PageProps) {
   const data = signal<Ledger | null>(null), selected = signal(''), days = signal(7), busy = signal(false), error = signal('')
   const width = computed(() => windowSize().width - (windowSize().width < 900 ? 0 : props.collapsed ? 64 : 276))
   const padding = computed(() => width() < 600 ? 16 : 22)
+  // Equal widths on desktop. In a column each book must fit its own wrapped text.
+  const stacked = computed(() => width() < 928)
   const channel = computed(() => {
     const channels = data()?.channels || []
     return channels.find(row => row.id === selected()) || channels.find(row => row.state === 'online') || channels[0]
@@ -297,9 +300,9 @@ export function CapabilityLedger(props: PageProps) {
       <If when={data()}>
         {value => (
           <View style={{ gap: 16 }}>
-            <View style={{ flexDirection: width() < 928 ? 'column' : 'row', gap: 16 }}>
-              <OwnBook colors={colors()} data={value()} padding={padding()} />
-              <ChannelBook colors={colors()} channels={value().channels} channel={channel()} padding={padding()} pick={id => selected.set(id)} />
+            <View style={{ flexDirection: stacked() ? 'column' : 'row', gap: 16 }}>
+              <OwnBook colors={colors()} data={value()} padding={padding()} stacked={stacked()} />
+              <ChannelBook colors={colors()} channels={value().channels} channel={channel()} padding={padding()} stacked={stacked()} pick={id => selected.set(id)} />
             </View>
             <If when={count(value().unclassified) > 0}>
               <Text style={{ fontSize: 13, color: colors().secondary }}>{'另有 ' + count(value().unclassified) + ' 次调用缺少归属证据，未计入任何一本账。'}</Text>
