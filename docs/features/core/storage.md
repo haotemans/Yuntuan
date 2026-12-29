@@ -78,7 +78,7 @@ V14给messages追加可空 `decision_error`，保留原始数据、已有失败�
 
 V15给message_images追加可空content_hash与meme_id，以及摘要索引；image_corrections按图片原消息、图片序号、纠正原消息唯一保存描述和逐字依据，外键随对应原消息删除。保留全部原始观察、旧消息、群记忆和配置；原始表不清空、不回填未知图片。迁移重放使用现有加列检查及IF NOT EXISTS。SQL为[`vision_v15.sql`](../../../crates/core/src/db/vision_v15.sql)，当时数据库版本为15，最新版本见下文。详细行为见[记忆功能](memory.md)。
 
-V14→V15迁移夹具使用独立消息编号，保留已有V3种子原文；重放加列后仍保留原始观察及纠正行。
+模拟 V14 库前先移除依赖图片列的两条 V35 触发器和复看表。测试用独立消息编号保留已有 V3 种子原文，升级及重放后核对原始观察、纠正行和两条触发器。V34 升级用例还会核对旧记忆的暂停状态、修订号和联想词默认值，以及旧单图的媒体编号和空序号。
 
 V16新增版本化working_context_versions及作用域索引，SQL见[`working_v16.sql`](../../../crates/core/src/db/working_v16.sql)。只新增表，不清空原消息、人物画像、群记忆、任务与配置；迁移重放幂等。该阶段数据库版本为16，来源、所有者及版本写入由Runtime事务校验；详见[工作记忆](memory.md)。
 

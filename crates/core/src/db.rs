@@ -666,7 +666,10 @@ mod tests {
         let mut conn = Connection::open_in_memory().await.unwrap();
         v3_database(&mut conn).await;
         migrate(&mut conn).await.unwrap();
-        conn.execute_batch("DROP TABLE image_corrections; DROP INDEX idx_image_content_hash;
+        // The V35 review triggers reference both image columns removed below.
+        conn.execute_batch("DROP TRIGGER invalidate_review_image; DROP TRIGGER invalidate_image_review;
+            DROP TABLE image_reviews;
+            DROP TABLE image_corrections; DROP INDEX idx_image_content_hash;
             ALTER TABLE message_images DROP COLUMN meme_id; ALTER TABLE message_images DROP COLUMN content_hash;
             INSERT INTO persons(person_id,first_seen,last_seen) VALUES('p_a',1,1);
             INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts) VALUES(100,'g','group','p_a','旧图',1),(101,'g','group','p_a','这是旧图纠正',2);
@@ -694,6 +697,51 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(original, ("原始观察".into(), None, None));
+        let restored: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'
+             AND name IN ('invalidate_image_review','invalidate_review_image')",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(restored, 2);
+    }
+
+    #[tokio::test]
+    async fn v35_upgrades_manual_memories_and_old_single_uploads_without_guessing_slots() {
+        let mut conn = Connection::open_in_memory().await.unwrap();
+        migrate(&mut conn).await.unwrap();
+        conn.execute_batch(
+            "DROP TRIGGER invalidate_review_image; DROP TRIGGER invalidate_image_review;
+             DROP TABLE image_reviews; DROP INDEX idx_web_chat_upload_slot;
+             DROP INDEX idx_own_deliveries; DROP INDEX idx_llm_anchor_role;
+             ALTER TABLE web_chat_media DROP COLUMN image_index;
+             ALTER TABLE self_memories DROP COLUMN important;
+             ALTER TABLE self_memories DROP COLUMN cues;
+             INSERT INTO self_memories(origin,kind,content,status,revision,created_at,updated_at)
+                 VALUES('manual','note','保留暂停状态','paused',5,100,120);
+             INSERT INTO web_chat_media(chat_id,platform_message_id,path,mime,bytes,created_at)
+                 VALUES('web-chat_private_old',-42,'old.bin','image/png',123,120);
+             PRAGMA user_version=34;",
+        )
+        .await
+        .unwrap();
+        migrate(&mut conn).await.unwrap();
+        migrate(&mut conn).await.unwrap();
+        let note: (String, i64, bool, String) = sqlx::query_as(
+            "SELECT status,revision,important,cues FROM self_memories WHERE content='保留暂停状态'",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(note, ("paused".into(), 5, false, "[]".into()));
+        let old: (i64, Option<i64>) = sqlx::query_as(
+            "SELECT platform_message_id,image_index FROM web_chat_media WHERE path='old.bin'",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(old, (-42, None));
     }
 
     #[tokio::test]
