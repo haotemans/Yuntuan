@@ -1712,88 +1712,119 @@ pub async fn prepare_and_enqueue(
             return Ok(());
         }
     }
-    let length_hint = match out.reply_len {
-        crate::decision::ReplyLen::Short => {
-            "本次回复长度：short（建议）。普通聊天与简单问题优先1至3句，一句能说明就不展开。用户明确要求详解，或技术推导、代码、排障、重要风险需要时，保留必要步骤，不为简短牺牲正确性。一泡能说明就不分泡。"
-        }
-        crate::decision::ReplyLen::Medium => {
-            "本次回复长度：medium（建议）。先直接回答，再补必要说明，通常200字以内；复杂技术问题和用户明确要求展开时，保留必要推导、代码与步骤。"
-        }
-        crate::decision::ReplyLen::Long => {
-            "本次回复长度：long（建议）。先给结论，再按步骤解释；数学问题保留必要推导，调试给出可执行检查与最小修复。按问题需要展开，避免重复和无依据扩写。"
-        }
-    };
-    let mode_hint = out.reply_mode.instruction();
     let retort = out.reply_mode == crate::engagement::ReplyMode::Retort;
     let social = out.reply_mode.is_social();
     let inventory = out.meme_requested;
     let attention_only = snapshot.dialogue["attention_request"].is_object();
-    let routing_hint = if retort {
-        "以当前作者刚才的话为靶子，若只补发了@，原话在dialogue.attention_request.source。专挑这句话的槽点下嘴，能回敬就别只说不高兴。直接输出一条短促、有梗的回击，80字内。不用称呼、表情指令、解释、工具请求或舞台动作。"
-    } else if attention_only {
-        "当前是用户补发单独@，结合dialogue.attention_request.source接上原问题，只输出文字回复，不输出execution_request、不重新执行旧工具/任务。原问题确实需要执行动作时只澄清本次要执行的具体要求。"
-    } else if inventory {
-        "本轮用户索取库存表情，只用可用图包和真实::meme指令，可简短配文；不提出execution_request，不调用生图或派工，不用动作描述冒充发图。要云团自己的表情就选self图包，缺货则直说。"
-    } else if social {
-        "本轮只输出自然接话正文，尽量100字内、最多240字，一泡。不输出执行需求、工具JSON或内部决策；不合适开口可以留空，不输出‘忽略’等解释。"
+    let mut raw = if let Some(line) = out.quick_reply.as_ref() {
+        line.clone()
     } else {
-        "通常直接输出聊天正文。capabilities.task_tools是当前可见底层Tool，不能因没有Skill就宣称不会联网或执行；需要工具结果时提出具体执行需求，不让用户填写工具名或JSON。确需技能、底层Tool或多步操作且 execution_results 尚无所需结果时，可以只输出严格 JSON：{\"type\":\"execution_request\",\"goal\":\"具体需求\"}。宿主会交回 Decision 核对授权，不直接执行。已经执行过但失败的需求不得重复请求，说明结果或追问。不得输出 send_message 调用。"
-    };
-    let reserve =
-        length_hint.chars().count() + mode_hint.chars().count() + routing_hint.chars().count() + 3;
-    let budget = context_builder::ContextCfg {
-        budget_chars: ctx_cfg.budget_chars.saturating_sub(reserve),
-        ..*ctx_cfg
-    };
-    let mut focused_snapshot = snapshot.clone();
-    focused_snapshot
-        .working_context
-        .retain(|v| out.focus_context_id.is_some_and(|id| v["context_id"] == id));
-    focused_snapshot.task_context.retain(|v| {
-        out.focus_task_id
-            .as_deref()
-            .is_some_and(|id| v["task_id"] == id)
-    });
-    let mut ctx = context_builder::render_bot_context_with_skills(
-        &focused_snapshot,
-        if crate::decision::boundary::local_only(out) { out.mood } else { mood.get() },
-        &budget,
-        skill_catalog,
-    )?;
-    for instruction in [length_hint, mode_hint, routing_hint] {
-        ctx.system.push('\n');
-        ctx.system.push_str(instruction);
-    }
-
-    let started = Instant::now();
-    let mut raw = llm
-        .chat(llm::Role::BotChat, &ctx.system, &ctx.user, false)
-        .await
-        .context("bot_chat 调用失败")?;
-    // 只对空正文重试一次，保留原快照；不重试工具调用、拒绝或网络错误。
-    if raw.trim().is_empty() && !social {
-        if let Some(guard) = &freshness {
-            if let Some(reason) = guard
-                .reason(&engine.db_path, &msg.chat_type, &msg.chat_id, msg.msg_id)
-                .await?
-            {
-                engine.skipped(&msg.chat_id, reason);
-                return Ok(());
+        let length_hint = match out.reply_len {
+            crate::decision::ReplyLen::Short => {
+                "本次回复长度：short（建议）。普通聊天与简单问题优先1至3句，一句能说明就不展开。用户明确要求详解，或技术推导、代码、排障、重要风险需要时，保留必要步骤，不为简短牺牲正确性。一泡能说明就不分泡。"
             }
+            crate::decision::ReplyLen::Medium => {
+                "本次回复长度：medium（建议）。先直接回答，再补必要说明，通常200字以内；复杂技术问题和用户明确要求展开时，保留必要推导、代码与步骤。"
+            }
+            crate::decision::ReplyLen::Long => {
+                "本次回复长度：long（建议）。先给结论，再按步骤解释；数学问题保留必要推导，调试给出可执行检查与最小修复。按问题需要展开，避免重复和无依据扩写。"
+            }
+        };
+        let mode_hint = out.reply_mode.instruction();
+        let routing_hint = if retort {
+            "以当前作者刚才的话为靶子，若只补发了@，原话在dialogue.attention_request.source。专挑这句话的槽点下嘴，能回敬就别只说不高兴。直接输出一条短促、有梗的回击，80字内。不用称呼、表情指令、解释、工具请求或舞台动作。"
+        } else if attention_only {
+            "当前是用户补发单独@，结合dialogue.attention_request.source接上原问题，只输出文字回复，不输出execution_request、不重新执行旧工具/任务。原问题确实需要执行动作时只澄清本次要执行的具体要求。"
+        } else if inventory {
+            "本轮用户索取库存表情，只用可用图包和真实::meme指令，可简短配文；不提出execution_request，不调用生图或派工，不用动作描述冒充发图。要云团自己的表情就选self图包，缺货则直说。"
+        } else if social {
+            "本轮只输出自然接话正文，尽量100字内、最多240字，一泡。不输出执行需求、工具JSON或内部决策；不合适开口可以留空，不输出‘忽略’等解释。"
+        } else {
+            "通常直接输出聊天正文。capabilities.task_tools是当前可见底层Tool，不能因没有Skill就宣称不会联网或执行；需要工具结果时提出具体执行需求，不让用户填写工具名或JSON。确需技能、底层Tool或多步操作且 execution_results 尚无所需结果时，可以只输出严格 JSON：{\"type\":\"execution_request\",\"goal\":\"具体需求\"}。宿主会交回 Decision 核对授权，不直接执行。已经执行过但失败的需求不得重复请求，说明结果或追问。不得输出 send_message 调用。"
+        };
+        let reserve = length_hint.chars().count()
+            + mode_hint.chars().count()
+            + routing_hint.chars().count()
+            + 3;
+        let budget = context_builder::ContextCfg {
+            budget_chars: ctx_cfg.budget_chars.saturating_sub(reserve),
+            ..*ctx_cfg
+        };
+        let mut focused_snapshot = snapshot.clone();
+        focused_snapshot
+            .working_context
+            .retain(|v| out.focus_context_id.is_some_and(|id| v["context_id"] == id));
+        focused_snapshot.task_context.retain(|v| {
+            out.focus_task_id
+                .as_deref()
+                .is_some_and(|id| v["task_id"] == id)
+        });
+        // No tool or skill invocation is possible on a social reply. Keep the
+        // original anchor, quotes, voice, relevant people and current visual evidence.
+        let skill_catalog = if social {
+            focused_snapshot.tool_capabilities = serde_json::json!({});
+            focused_snapshot.active_tasks.clear();
+            focused_snapshot.task_context.clear();
+            focused_snapshot.working_context.clear();
+            focused_snapshot.recent_messages.reverse();
+            focused_snapshot.recent_messages.truncate(8);
+            focused_snapshot.recent_messages.reverse();
+            focused_snapshot.memories.truncate(2);
+            focused_snapshot.participants.truncate(4);
+            focused_snapshot.relationships.truncate(4);
+            focused_snapshot
+                .visual_context
+                .retain(|v| v["reference_kind"] != "recent_context");
+            &[][..]
+        } else {
+            skill_catalog
+        };
+        let mut ctx = context_builder::render_bot_context_with_skills(
+            &focused_snapshot,
+            if crate::decision::boundary::local_only(out) {
+                out.mood
+            } else {
+                mood.get()
+            },
+            &budget,
+            skill_catalog,
+        )?;
+        for instruction in [length_hint, mode_hint, routing_hint] {
+            ctx.system.push('\n');
+            ctx.system.push_str(instruction);
         }
-        warn!(chat_id=%msg.chat_id, anchor_msg_id=msg.msg_id, "bot_chat 正文为空，使用同一上下文重试一次");
-        raw = llm
+
+        let started = Instant::now();
+        let mut raw = llm
             .chat(llm::Role::BotChat, &ctx.system, &ctx.user, false)
             .await
-            .context("bot_chat 空正文重试失败")?;
-    }
-    info!(
-        chat_id = %msg.chat_id,
-        anchor_msg_id = msg.msg_id,
-        k_used = ctx.k_used,
-        elapsed_ms = started.elapsed().as_millis() as u64,
-        "bot_chat 生成完成"
-    );
+            .context("bot_chat 调用失败")?;
+        // 只对空正文重试一次，保留原快照；不重试工具调用、拒绝或网络错误。
+        if raw.trim().is_empty() && !social {
+            if let Some(guard) = &freshness {
+                if let Some(reason) = guard
+                    .reason(&engine.db_path, &msg.chat_type, &msg.chat_id, msg.msg_id)
+                    .await?
+                {
+                    engine.skipped(&msg.chat_id, reason);
+                    return Ok(());
+                }
+            }
+            warn!(chat_id=%msg.chat_id, anchor_msg_id=msg.msg_id, "bot_chat 正文为空，使用同一上下文重试一次");
+            raw = llm
+                .chat(llm::Role::BotChat, &ctx.system, &ctx.user, false)
+                .await
+                .context("bot_chat 空正文重试失败")?;
+        }
+        info!(
+            chat_id = %msg.chat_id,
+            anchor_msg_id = msg.msg_id,
+            k_used = ctx.k_used,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "bot_chat 生成完成"
+        );
+        raw
+    };
     if let Some(guard) = &freshness {
         if let Some(reason) = guard
             .reason(&engine.db_path, &msg.chat_type, &msg.chat_id, msg.msg_id)

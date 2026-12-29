@@ -24,13 +24,15 @@ pub struct Filter {
     search: String,
     status: String,
     page: i64,
+    view: String,
 }
 
 pub async fn list(
     State(state): State<AppState>,
     Query(q): Query<Filter>,
 ) -> Result<Json<Value>, Error> {
-    if !matches!(q.status.as_str(), "" | "pending" | "paused" | "active")
+    if !matches!(q.view.as_str(), "" | "library" | "growth" | "recall")
+        || !matches!(q.status.as_str(), "" | "pending" | "paused" | "active")
         || q.search.chars().count() > 160
     {
         return Err((
@@ -40,9 +42,19 @@ pub async fn list(
     }
     let mut conn = state.open_db().await.map_err(storage)?;
     let mut tx = conn.transaction().await.map_err(storage)?;
-    let page = library::list(&mut tx, &q.search, &q.status, q.page)
-        .await
-        .map_err(storage)?;
+    let page = match q.view.as_str() {
+        "growth" => {
+            library::growth::journal(&mut tx, q.page, yuantuan_core::memory::processing::now())
+                .await
+                .map_err(storage)?
+        }
+        "recall" => {
+            json!({"items":library::retrieve(&mut tx, &q.search, i64::MAX, None).await.map_err(storage)?})
+        }
+        _ => library::list(&mut tx, &q.search, &q.status, q.page)
+            .await
+            .map_err(storage)?,
+    };
     tx.commit().await.map_err(storage)?;
     Ok(Json(page))
 }
@@ -54,7 +66,9 @@ pub async fn change(
     if !change.valid() {
         return Err((
             StatusCode::BAD_REQUEST,
-            Json(json!({"error":"请用 2 至 160 字的单行文字记录，去掉账号、链接或敏感信息"})),
+            Json(
+                json!({"error":"记忆需 2 至 160 字，联想词最多 5 个，每个 2 至 20 字。请去掉账号、链接和敏感信息。"}),
+            ),
         ));
     }
     let mut conn = state.open_db().await.map_err(storage)?;

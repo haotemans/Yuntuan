@@ -94,7 +94,7 @@ async fn mock(path: &Path, calls: Arc<Mutex<Vec<Value>>>, fail_first: bool) -> L
                 } else {
                     json!({"experiences":proposals,"self_notes":[
                         {"feedback_id":id,"reply_quote":"捏造的回复","kind":"preference","content":"我有未经实际回答支持的偏好"},
-                        {"feedback_id":id,"reply_quote":"最小示例","kind":"lesson","content":"我会先把复杂问题拆成可验证的小例子"}
+                        {"feedback_id":id,"reply_quote":"最小示例","kind":"lesson","content":"我会先把复杂问题拆成可验证的小例子","cues":["新问题","举例说明"]}
                     ]}).to_string()
                 };
                 axum::Json(json!({"choices":[{"message":{"content":content}}]}))
@@ -199,7 +199,7 @@ async fn isolated_reviews_fuse_only_host_practices_and_never_rewrite_persona() {
     let user: Value = serde_json::from_str(&ctx.user).unwrap();
     assert_eq!(
         user["self_experience"],
-        json!([{"scope":"shared","practice":list[0]["text"]}])
+        json!([{"scope":"shared","practice":list[0]["text"],"phase":"trying"}])
     );
     for private in [
         "我会先把复杂问题",
@@ -329,7 +329,9 @@ async fn library_migration_and_recall_keep_own_history_without_channel_details()
             &mut c,
             Change::Add {
                 kind: "note".into(),
-                content: note.into()
+                content: note.into(),
+                important: None,
+                cues: None
             }
         )
         .await
@@ -340,7 +342,7 @@ async fn library_migration_and_recall_keep_own_history_without_channel_details()
     let snapshot = capture_reply_snapshot(&path, &q, 7, &Default::default())
         .await
         .unwrap();
-    assert_eq!(snapshot.self_memories.len(), 4);
+    assert_eq!(snapshot.self_memories.len(), 1, "only relevant memories");
     assert_eq!(snapshot.self_memories[0]["content"], "我喜欢水彩画");
     let found = library::list(&mut c, "水彩", "active", 1).await.unwrap();
     let id = found["items"][0]["id"].as_i64().unwrap();
@@ -485,4 +487,239 @@ async fn malformed_review_reduces_the_next_budgeted_input_without_skipping_older
     let original = ids(&seen[0]);
     assert_eq!(original, (38_i64..=83).step_by(3).collect::<Vec<_>>());
     assert_eq!([ids(&seen[1]), ids(&seen[2])].concat(), original);
+}
+
+#[tokio::test]
+async fn association_importance_and_age_never_promote_unrelated_or_paused_notes() {
+    use yuantuan_core::memory::library::{self, Change, Lookup};
+    let path = fixture();
+    seed(&path).await;
+    let mut c = db::connect(&path).await.unwrap();
+    let add = |content: &str, cues: &[&str]| Change::Add {
+        kind: "note".into(),
+        content: content.to_owned(),
+        important: None,
+        cues: Some(cues.iter().map(|s| s.to_string()).collect()),
+    };
+    assert!(!add("普通笔记", &["我"]).valid());
+    assert!(!add("普通笔记", &["@名字"]).valid());
+    assert!(!add("普通笔记", &["12345"]).valid());
+    assert!(
+        library::apply(&mut c, add("我曾画过灯塔", &["海边散步", "航标"]))
+            .await
+            .unwrap()
+    );
+    let row = library::list(&mut c, "航标", "active", 1).await.unwrap();
+    let id = row["items"][0]["id"].as_i64().unwrap();
+    assert_eq!(row["items"][0]["cues"], json!(["海边散步", "航标"]));
+    sqlx::query("UPDATE self_memories SET updated_at=unixepoch()-91*86400 WHERE id=?")
+        .bind(id)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert!(library::retrieve(&mut c, "灯塔", 20, None)
+        .await
+        .unwrap()
+        .is_empty());
+    for query in ["海边散步去吗", "画过灯塔"] {
+        let results = library::retrieve(&mut c, query, 20, None).await.unwrap();
+        assert_eq!(results[0]["content"], "我曾画过灯塔");
+        assert!(results[0].get("cues").is_none());
+    }
+    let lookup = Lookup {
+        kind: "note".into(),
+        terms: vec!["航标".into()],
+    };
+    assert_eq!(
+        library::retrieve(&mut c, "导航", 20, Some(&lookup))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let category = Lookup {
+        kind: "note".into(),
+        terms: vec![],
+    };
+    assert_eq!(
+        library::retrieve(&mut c, "随笔", 20, Some(&category))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(library::retrieve(
+        &mut c,
+        "偏好",
+        20,
+        Some(&Lookup {
+            kind: "preference".into(),
+            terms: vec![]
+        })
+    )
+    .await
+    .unwrap()
+    .is_empty());
+    let mark = || Change::SetImportant {
+        id,
+        revision: 1,
+        important: true,
+    };
+    assert!(library::apply(&mut c, mark()).await.unwrap());
+    assert!(!library::apply(&mut c, mark()).await.unwrap());
+    sqlx::query("UPDATE self_memories SET updated_at=unixepoch()-91*86400 WHERE id=?")
+        .bind(id)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    for n in 0..6 {
+        library::apply(&mut c, add(&format!("灯塔记录 {n}"), &[]))
+            .await
+            .unwrap();
+    }
+    let hits = library::retrieve(&mut c, "灯塔", 20, None).await.unwrap();
+    assert_eq!(hits.len(), 4);
+    assert_eq!(hits[0]["content"], "我曾画过灯塔");
+    assert!(library::retrieve(&mut c, "雨伞", 20, None)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(library::apply(
+        &mut c,
+        Change::SetActive {
+            id,
+            revision: 2,
+            active: false
+        }
+    )
+    .await
+    .unwrap());
+    assert!(library::retrieve(&mut c, "海边散步", 20, Some(&lookup))
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn growth_is_rebuilt_from_distinct_days_receipts_and_enabled_evidence() {
+    use yuantuan_core::memory::library::growth;
+    let path = fixture();
+    seed(&path).await;
+    let mut c = db::connect(&path).await.unwrap();
+    // Around a CST midnight. Two feedback messages on the same day count once.
+    let today = 20_000 * 86_400 - 8 * 3600;
+    for (offset, day) in [0, 0, 1, 2, 3, 4].into_iter().enumerate() {
+        let i = 100 + offset as i64 * 4;
+        let t = today + day * 86_400;
+        let outcome = if offset == 4 { "correction" } else { "helpful" };
+        c.execute_batch(&format!("
+            INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts,reply_anchor_id) VALUES
+              ({i},'room','group','alice','私下原话',{t},NULL),
+              ({i}+1,'room','group','self','答复第一段',{t}+1,{i}),
+              ({i}+2,'room','group','self','答复第二段',{t}+2,{i}),
+              ({i}+3,'room','group','alice','反馈原话',{t}+3,NULL);
+            INSERT INTO self_experiences(feedback_id,reply_id,question_id,space_id,chat_id,chat_type,practice,outcome,reflection,created_at)
+              SELECT {i}+3,{i}+1,{i},space_id,chat_id,chat_type,'example','{outcome}','不可外传的经验',{t}+4
+              FROM memory_space_routes WHERE chat_id='room';
+        ")).await.unwrap();
+        let habits = experience::overview(&mut c).await.unwrap();
+        assert_eq!(habits[0]["confirmed_days"], [1, 1, 2, 3, 0, 1][offset]);
+        assert_eq!(
+            habits[0]["phase"],
+            [
+                "trying",
+                "trying",
+                "reinforcing",
+                "established",
+                "adjusting",
+                "trying"
+            ][offset]
+        );
+    }
+    sqlx::query(
+        "INSERT INTO events(kind,ts,payload) VALUES('DecisionMade',?,?),('DecisionMade',?,?)",
+    )
+    .bind(today)
+    .bind(json!({"action":"reply","reply_mode":"retort","anchor_msg_id":100}).to_string())
+    .bind(today)
+    .bind(json!({"action":"reply","reply_mode":"retort","anchor_msg_id":999}).to_string())
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO message_images(msg_id,image_index,url,status,observation,observed_at,content_hash)
+        VALUES(100,0,'','ready','{}',?,'aa'),(104,0,'','ready','{}',?,'aa')")
+        .bind(today).bind(today+1).execute(&mut *c).await.unwrap();
+    let now = today + 5 * 86_400;
+    let diary = growth::journal(&mut c, 1, now).await.unwrap();
+    let days = diary["days"].as_array().unwrap();
+    assert_eq!(days.len(), 5);
+    assert_eq!(days[4]["metrics"]["replies"], 2);
+    assert_eq!(days[4]["metrics"]["retorts"], 1);
+    assert_eq!(days[4]["metrics"]["pictures"], 1);
+    assert_eq!(days[4]["metrics"]["learned"], 2);
+    assert_eq!(days[1]["metrics"]["corrections"], 1);
+    assert!(days[4]["metrics"]["practices"][0]
+        .as_str()
+        .unwrap()
+        .contains("例子"));
+    assert_eq!(diary["habits"][0]["shared"], false);
+    for secret in ["alice", "room", "原话", "不可外传", "第一段"] {
+        assert!(!diary.to_string().contains(secret));
+    }
+    assert!(growth::journal(&mut c, 2, now).await.unwrap()["days"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    experience::set_enabled(&mut c, "example", false)
+        .await
+        .unwrap();
+    let hidden = growth::journal(&mut c, 1, now).await.unwrap();
+    assert_eq!(hidden["habits"], json!([]));
+    assert_eq!(hidden["days"][4]["metrics"]["learned"], 0);
+    assert_eq!(hidden["days"][4]["metrics"]["practices"], json!([]));
+}
+
+#[tokio::test]
+async fn anger_needs_a_delivered_retort_to_the_same_person_and_cools_down() {
+    let path = fixture();
+    seed(&path).await;
+    let mut c = db::connect(&path).await.unwrap();
+    c.execute_batch("INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts,reply_anchor_id) VALUES
+        (20,'room','group','alice','有人调侃',999,NULL),
+        (22,'room','group','alice','后续',1001,NULL),
+        (23,'room','group','visitor','换人',1002,NULL),
+        (24,'room','group','alice','稍后',1450,NULL),
+        (25,'room','group','alice','冷静',1901,NULL);
+        INSERT INTO events(kind,ts,payload) VALUES('DecisionMade',999,'{\"action\":\"reply\",\"reply_mode\":\"retort\",\"mood\":\"angry\",\"anchor_msg_id\":20}');").await.unwrap();
+    let tone = |id: i64, person: &str, t: i64| {
+        let mut m = anchor(id, "room", "group", person);
+        m.ts = t;
+        let path = path.clone();
+        async move {
+            capture_reply_snapshot(&path, &m, id, &Default::default())
+                .await
+                .unwrap()
+                .dialogue["recent_tone"]
+                .clone()
+        }
+    };
+    assert!(tone(22, "alice", 1001).await.is_null());
+    c.execute_batch(
+        "INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts,reply_anchor_id)
+        VALUES(21,'room','group','self','实际回复',1000,20);",
+    )
+    .await
+    .unwrap();
+    assert_eq!(tone(22, "alice", 1001).await["tension"], 59);
+    assert!(tone(23, "visitor", 1002).await.is_null());
+    assert_eq!(tone(24, "alice", 1450).await["tension"], 30);
+    assert!(tone(25, "alice", 1901).await.is_null());
+    c.execute_batch(
+        "INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts,reply_anchor_id)
+        VALUES(26,'room','group','self','正常回答',1451,24),
+              (27,'room','group','alice','恢复对话',1452,NULL);",
+    )
+    .await
+    .unwrap();
+    assert!(tone(27, "alice", 1452).await.is_null());
 }

@@ -678,6 +678,10 @@ impl LlmGateway {
     }
 
     pub fn encode_image_pixels(bytes: Vec<u8>) -> Result<Vec<u8>> {
+        Self::normalized_png(Self::decode_pixels(bytes)?)
+    }
+
+    pub(crate) fn decode_pixels(bytes: Vec<u8>) -> Result<image::DynamicImage> {
         anyhow::ensure!(
             !bytes.is_empty() && bytes.len() <= 8 * 1024 * 1024,
             "图片为空或超过8MB"
@@ -689,7 +693,31 @@ impl LlmGateway {
         limits.max_image_height = Some(4096);
         limits.max_alloc = Some(32 * 1024 * 1024);
         reader.limits(limits);
-        let img = reader.decode()?;
+        Ok(reader.decode()?)
+    }
+
+    /// A web upload is also the only local source for a later crop. Preserve
+    /// fine type on compressible screenshots within the same 2 MiB file cap.
+    /// Metadata and encoded originals are never stored.
+    pub fn encode_upload_pixels(bytes: Vec<u8>) -> Result<Vec<u8>> {
+        let source = Self::decode_pixels(bytes)?;
+        if source.width().max(source.height()) > 1024 {
+            let pixels = if source.width().max(source.height()) > 2560 {
+                source.thumbnail(2560, 2560)
+            } else {
+                source
+            };
+            let mut out = std::io::Cursor::new(Vec::new());
+            pixels.write_to(&mut out, image::ImageFormat::Png)?;
+            if out.get_ref().len() <= 2 * 1024 * 1024 {
+                return Ok(out.into_inner());
+            }
+            return Self::normalized_png(pixels);
+        }
+        Self::normalized_png(source)
+    }
+
+    pub(crate) fn normalized_png(img: image::DynamicImage) -> Result<Vec<u8>> {
         let img = if img.width() > 1024 || img.height() > 1024 {
             img.thumbnail(1024, 1024)
         } else {
@@ -721,6 +749,16 @@ impl LlmGateway {
     pub async fn observe_image_data(&self, system: &str, user: &str, png: &[u8]) -> Result<String> {
         // Reading characters and positions needs less variation than dialogue.
         self.image_data_request(system, user, png, "auto", 4096, 0.1)
+            .await
+    }
+
+    pub(crate) async fn inspect_detail(
+        &self,
+        system: &str,
+        user: &str,
+        png: &[u8],
+    ) -> Result<String> {
+        self.image_data_request(system, user, png, "high", 4096, 0.1)
             .await
     }
 

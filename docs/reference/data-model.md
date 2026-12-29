@@ -8,7 +8,9 @@
 
 ## 后续迁移说明（2026-10-09）
 
-当前迁移版本为 [V34](../../crates/core/src/db/self_memory_v34.sql)，新增云团自己的记忆、状态、修订号和来源关联。详见[功能说明](../features/core/memory.md#云团自己的记忆库)。本页下方继续保留 V0.1 基线。V5 新增任务调度/列表索引；2026-10-10 的 V6 按 [ADR-0008](../adr/0008-grounded-bot-context.md) 增加：
+当前迁移版本为 [V35](../../crates/core/src/db/self_growth_v35.sql)。`self_memories.important` 默认为 0，`cues` 默认为空数组。网页上传的 `web_chat_media.image_index` 从 0 开始，旧记录可空。`image_reviews` 以复看请求消息为主键，按原消息、图序号和摘要匹配，随来源失效。成长日记和习惯阶段从已有记录计算。
+
+[V34](../../crates/core/src/db/self_memory_v34.sql) 新增云团自己的记忆、状态、修订号和来源关联。详见[功能说明](../features/core/memory.md#云团自己的记忆库)。本页下方继续保留 V0.1 基线。V5 新增任务调度/列表索引；2026-10-10 的 V6 按 [ADR-0008](../adr/0008-grounded-bot-context.md) 增加：
 
 同日按 [ADR-0010](../adr/0010-sqlx-sqlite-access.md) 将驱动迁移为 SQLx；SQLite 文件、迁移 SQL 和 user_version 保持不变，不新增 V8 或 `_sqlx_migrations`。连接池、事务、异步 API 与备份契约见[异步访问参考](sqlite-access.md)。
 

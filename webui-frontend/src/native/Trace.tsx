@@ -50,6 +50,10 @@ function color(kind: string, colors: PaletteTokens) {
   return colors.secondary
 }
 
+function seconds(value: number) {
+  return value < 1 ? '不到 1 秒' : '约 ' + value + ' 秒'
+}
+
 function Decision(props: Theme & { row: Row }) {
   const p = computed(() => props.row.payload)
   const policy = computed(() => p().policy)
@@ -65,6 +69,23 @@ function Decision(props: Theme & { row: Row }) {
           <Label colors={props.colors} muted text={trigger(p())} />
           <Label colors={props.colors} muted text={'消息 #' + p().anchor_msg_id + ' · ' +
             (p().chat_type === 'private' ? '私聊 ' : '群聊 ') + p().chat_id} />
+        </View>
+      </If>
+      <If when={p().elapsed_ms != null || !!p().timing}>
+        <View role="group" accessibilityLabel="响应耗时" style={{ gap: 6, backgroundColor: props.colors.surfaceSoft, borderRadius: 10, padding: 12 }}>
+          <View style={inline}>
+            <If when={policy()?.quick_reply}><Badge colors={props.colors} color={props.colors.ok} text="直接短答" /></If>
+            <If when={p().timing?.first_reply_secs != null}>
+              <Label colors={props.colors} strong text={'首条回复 ' + seconds(p().timing?.first_reply_secs)} />
+            </If>
+            <If when={p().timing?.to_decision_secs != null}>
+              <Label colors={props.colors} muted text={'消息到决策完成 ' + seconds(p().timing?.to_decision_secs)} />
+            </If>
+          </View>
+          <View style={inline}>
+            <If when={p().elapsed_ms != null}><Label colors={props.colors} text={'决策 ' + p().elapsed_ms + ' ms'} /></If>
+            <If when={p().timing?.chat_ms != null}><Label colors={props.colors} text={'对话模型合计 ' + p().timing?.chat_ms + ' ms'} /></If>
+          </View>
         </View>
       </If>
       <If when={p().reason}>
@@ -90,6 +111,8 @@ function Decision(props: Theme & { row: Row }) {
               {plan => <Badge colors={props.colors} text={'计划表情: ' + (scopes[plan().scope] || plan().scope) + ' · ' + plan().category} />}
             </If>
             <If when={p().reply_mode}><Badge colors={props.colors} text={'模式: ' + (replies[p().reply_mode] || p().reply_mode)} /></If>
+            <If when={rule().memory_count > 0}><Badge colors={props.colors} text={'初选记忆 ' + rule().memory_count + ' 条'} /></If>
+            <If when={rule().recent_tension > 0}><Badge colors={props.colors} text={'近期火气 ' + rule().recent_tension + '/100'} /></If>
             <If when={rule().evidence_valid === false}><Badge colors={props.colors} text="依据未通过" color={props.colors.danger} /></If>
             <If when={rule().notes?.length}><Label colors={props.colors} danger text={rule().notes?.join('；')} /></If>
           </View>

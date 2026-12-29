@@ -106,6 +106,9 @@ pub struct PolicyTrace {
     pub activity: Option<Activity>,
     pub participation: Option<String>,
     pub meme_plan: Option<serde_json::Value>,
+    pub quick_reply: bool,
+    pub recent_tension: Option<i64>,
+    pub memory_count: usize,
 }
 
 pub struct PolicyInput<'a> {

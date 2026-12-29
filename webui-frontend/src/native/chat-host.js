@@ -51,6 +51,18 @@ function observe(ctx, snapshot) {
   })
 }
 
+function decisionTime(row, messages) {
+  const anchor = row.anchor_msg_id
+  const from = messages.find(m => m.msg_id === anchor && m.sender === 'user')
+  const reply = from && row.action === 'reply' && messages.find(m => m.reply_anchor_id === anchor && m.sender === 'bot')
+  const seconds = row.timing?.first_reply_secs ?? (reply ? reply.ts - from.ts : null)
+  return [
+    row.policy?.quick_reply && '直接短答',
+    row.elapsed_ms != null && '决策 ' + row.elapsed_ms + ' ms',
+    Number.isFinite(seconds) && seconds >= 0 && (seconds ? '首条约 ' + seconds + ' 秒' : '首条不到 1 秒'),
+  ].filter(Boolean).join(' · ')
+}
+
 function details(s) {
   const call = s.latestCall.value
   return {
@@ -67,7 +79,7 @@ function details(s) {
     error: s.runtimeError.value,
     decisions: s.decisions.value.map(row => ({
       action: row.action || '未知动作', reason: row.reason || '无理由',
-      elapsed: row.elapsed_ms != null ? row.elapsed_ms + 'ms' : '',
+      elapsed: decisionTime(row, s.messages.value),
     })),
     failures: s.failures.value.map(row => (row.stage || '未知阶段') + ' · ' + (row.code || '未知错误')),
   }
@@ -77,7 +89,7 @@ function composerState(s) {
   const size = s.input.value.length
   return {
     id: s.activeId.value,
-    canAttach: !!s.activeId.value && !s.sending.value, hasImage: !!s.attachment.value,
+    canAttach: !!s.activeId.value && !s.sending.value && (s.attachment.value?.length || 0) < 3, imageCount: s.attachment.value?.length || 0,
     canSend: s.canSend.value, remaining: size > 3000 ? size + ' / ' + s.MAX_TEXT : '',
     error: s.sendError.value, model: s.activeModel.value, dirty: s.modelDirty.value,
     speed: s.speed(s.latestCall.value?.tokens_per_second), percent: s.contextPercent.value,
@@ -105,20 +117,15 @@ function draft(ctx) {
   input.disabled = true
   const picker = document.createElement('input')
   picker.type = 'file'
+  picker.multiple = true
   picker.accept = 'image/png,image/jpeg,image/webp,image/gif'
   picker.hidden = true
   picker.setAttribute('aria-label', '选择聊天图片')
   const preview = document.createElement('div')
   preview.className = 'chat-image-draft'
   preview.hidden = true
-  const photo = document.createElement('img')
-  photo.alt = '待发送图片'
-  const caption = document.createElement('span')
-  const remove = document.createElement('button')
-  remove.type = 'button'
-  remove.setAttribute('aria-label', '移除图片')
-  remove.textContent = '×'
-  preview.append(photo, caption, remove)
+  preview.setAttribute('aria-label', '图片草稿')
+  preview.setAttribute('role', 'group')
   element.append(picker, preview, input)
   function measure() {
     input.style.height = 'auto'
@@ -146,41 +153,69 @@ function draft(ctx) {
         requestedFor = session.activeId.value
         picker.click()
       }
-      function select(file) {
-        if (session.sending.value || !session.activeId.value) return
-        session.sendError.value = ''
-        session.attachment.value = null
-        if (file && (!picker.accept.split(',').includes(file.type) || !file.size || file.size > 8 * 1024 * 1024)) {
-          session.sendError.value = '请选择 8 MiB 以内的 PNG、JPEG、WebP 或 GIF 图片'
+      function select(incoming) {
+        if (session.sending.value || !session.activeId.value || !incoming.length) return
+        const files = [...(session.attachment.value || []), ...incoming]
+        if (files.length > 3 || files.reduce((n, f) => n + f.size, 0) > 8 * 1024 * 1024) {
+          session.sendError.value = '一次最多 3 张图片，合计不超过 8 MiB'
           return
         }
-        session.attachment.value = file
+        if (files.some(f => !picker.accept.split(',').includes(f.type) || !f.size)) {
+          session.sendError.value = '请选择 PNG、JPEG、WebP 或 GIF 图片'
+          return
+        }
+        session.sendError.value = ''
+        session.attachment.value = files
         input.focus({ preventScroll: true })
       }
       picker.onchange = () => {
-        const file = picker.files?.[0]
+        const files = Array.from(picker.files || [])
         picker.value = ''
-        if (file && requestedFor === session.activeId.value) select(file)
+        if (requestedFor === session.activeId.value) select(files)
       }
-      remove.onclick = () => select(null)
       input.onpaste = event => {
-        const file = Array.from(event.clipboardData?.files || []).find(file => file.type.startsWith('image/'))
-        if (file) { event.preventDefault(); select(file) }
+        const files = Array.from(event.clipboardData?.files || []).filter(f => f.type.startsWith('image/'))
+        if (files.length) { event.preventDefault(); select(files) }
+      }
+      input.ondragover = event => {
+        if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+      }
+      input.ondrop = event => {
+        if (!event.dataTransfer?.files.length) return
+        event.preventDefault()
+        select(Array.from(event.dataTransfer.files))
       }
       const show = effect(() => {
-        const file = session.attachment.value
-        preview.hidden = !file
-        if (!file) {
-          photo.removeAttribute('src')
-          caption.textContent = ''
-          measure()
-          return
-        }
-        const url = URL.createObjectURL(file)
-        photo.src = url
-        caption.textContent = file.name + ' · ' + Math.ceil(file.size / 1024) + ' KiB'
+        const files = session.attachment.value || []
+        preview.hidden = !files.length
+        preview.replaceChildren()
+        const urls = files.map((file, index) => {
+          const tile = document.createElement('div')
+          const photo = document.createElement('img')
+          const caption = document.createElement('span')
+          const remove = document.createElement('button')
+          const url = URL.createObjectURL(file)
+          photo.src = url
+          photo.alt = files.length === 1 ? '待发送图片' : '第 ' + (index + 1) + ' 张待发送图片'
+          tile.title = file.name + ' · ' + Math.ceil(file.size / 1024) + ' KiB'
+          caption.textContent = String(index + 1)
+          remove.type = 'button'
+          remove.disabled = session.sending.value
+          remove.setAttribute('aria-label', files.length === 1 ? '移除图片' : '移除第 ' + (index + 1) + ' 张图片')
+          remove.textContent = '×'
+          remove.onclick = () => {
+            if (session.sending.value || session.attachment.value !== files) return
+            const rest = files.filter((_, i) => i !== index)
+            session.attachment.value = rest.length ? rest : null
+            session.sendError.value = ''
+            input.focus({ preventScroll: true })
+          }
+          tile.append(photo, caption, remove)
+          preview.append(tile)
+          return url
+        })
         measure()
-        return () => URL.revokeObjectURL(url)
+        return () => { for (const url of urls) URL.revokeObjectURL(url) }
       })
       input.maxLength = session.MAX_TEXT
       input.oninput = () => { session.input.value = input.value }
@@ -193,7 +228,6 @@ function draft(ctx) {
       const stop = effect(() => {
         const id = session.activeId.value
         input.disabled = !id || session.sending.value
-        remove.disabled = input.disabled
         if (input.value !== session.input.value) input.value = session.input.value
         measure()
         if (sent && sent === id && !input.disabled) input.focus({ preventScroll: true })
@@ -205,7 +239,7 @@ function draft(ctx) {
         detach()
         show()
         delete session.pickImage
-        remove.onclick = picker.onchange = input.onpaste = null
+        picker.onchange = input.onpaste = input.ondrop = input.ondragover = null
         input.onkeydown = input.oninput = null
       }
     })

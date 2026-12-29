@@ -121,12 +121,26 @@ test('YunTuan has a personal library outside the channel and person directories'
         const item = items.find(i => i.id === op.id)
         expect(op.revision).toBe(item.revision)
         if (op.action === 'delete') items.splice(items.indexOf(item), 1)
-        if (op.action === 'edit') item.content = op.content
+        if (op.action === 'edit') Object.assign(item, { content: op.content, cues: op.cues, important: op.important })
+        if (op.action === 'set_important') item.important = op.important
         if (op.action === 'set_active') item.status = op.active ? 'active' : 'paused'
         item.revision++
       }
       return route.fulfill({ json: { ok: true } })
     }
+    if (q.get('view') === 'growth') {
+      const page = Number(q.get('page'))
+      return route.fulfill({ json: { page, more: page === 1, start: 1697472000, end: 1700000001, habits: [
+        { key: 'example', text: '我试着先举一个直观的例子。', channels: 2, observations: 5, corrections: 1,
+          shared: true, phase: 'established', confirmed_days: 3 },
+      ], days: page === 1 ? [{ date: '2023-11-15', summary: '我回应了 4 次，其中有 1 次回怼。', metrics: {
+        replies: 4, retorts: 1, pictures: 2, learned: 1, corrections: 0,
+        practices: ['我会先举个小例子。'], notes: items.filter(i => i.status === 'active').map(i => i.content),
+      } }] : [] } })
+    }
+    if (q.get('view') === 'recall') return route.fulfill({ json: { items: items
+      .filter(i => i.status === 'active' && i.cues?.some(cue => q.get('search').includes(cue)))
+      .map(i => ({ kind: i.kind, recorded: '2023-11-15', content: i.content })) } })
     const rows = items.filter(i => (!q.get('status') || q.get('status') === i.status) && i.content.includes(q.get('search') || ''))
     const counts = { all: items.length, active: 0, pending: 0, paused: 0 }
     for (const i of items) counts[i.status]++
@@ -146,19 +160,52 @@ test('YunTuan has a personal library outside the channel and person directories'
   await button('新增记忆').click()
   await button('偏好').click()
   await page.getByLabel('记忆内容').fill('我喜欢看雨后的彩虹。')
+  await page.getByLabel('联想词', { exact: true }).fill('雨')
+  await expect(button('保存并启用')).toBeDisabled()
+  await page.getByLabel('联想词', { exact: true }).fill('阵雨，七色光、阵雨')
   await button('保存并启用').click()
+  await expect(page.getByText('联想词 · 阵雨、七色光')).toBeVisible()
+  expect(changes.at(-1).cues).toEqual(['阵雨', '七色光'])
   await expect(page.getByText('我喜欢看雨后的彩虹。')).toBeVisible()
   await page.getByLabel('搜索云团记忆').fill('彩虹')
   await expect(button('恢复')).toHaveCount(0)
+  await button('标为重要').click()
+  await expect(button('取消重要')).toBeVisible()
   await button('编辑').click()
+  await expect(page.getByLabel('联想词', { exact: true })).toHaveValue('阵雨，七色光')
   await page.getByLabel('记忆内容').fill('我喜欢画雨后的彩虹。')
   await button('保存').click()
   await expect(page.getByText('我喜欢画雨后的彩虹。')).toBeVisible()
+  await button('试试召回').click()
+  const query = page.getByLabel('试说一句话')
+  await query.fill('今天吃什么')
+  await button('查看匹配').click()
+  await expect(page.getByText('这句话没有匹配的记忆')).toBeVisible()
+  await query.fill('阵雨来了')
+  await button('查看匹配').click()
+  await expect(page.getByText('我喜欢画雨后的彩虹。')).toBeVisible()
+  await button('成长日记').click()
+  await expect(page.getByText('已养成 · 3 天获肯定')).toBeVisible()
+  await expect(page.getByText('下次 · 我会先举个小例子。')).toBeVisible()
+  await expect(page.getByText(/我回应了 4 次/)).toBeVisible()
+  await expect(page.getByText('我喜欢画雨后的彩虹。')).toBeVisible()
+  await expect(page.getByText('我发现一个具体的小例子能说清很多事。')).toHaveCount(0)
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(button('早 30 天')).toBeVisible()
+    if (width > 320) await page.screenshot({ path: path.join(artifacts, 'growth-' + width + '.png') })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+  }
+  await button('早 30 天').click()
+  await expect(page.getByText('这段时间还没有可展示的经历。')).toBeVisible()
+  await button('晚 30 天').click()
+  await expect(page.getByText('我正在养成的习惯')).toBeVisible()
+  await button('记忆库').click()
   await page.setViewportSize({ width: 390, height: 844 })
   await button('删除').click()
   await button('确认删除').click()
   await expect(page.getByText('没有匹配的记忆')).toBeVisible()
-  expect(changes.map(c => c.action)).toEqual(['set_active', 'set_active', 'add', 'edit', 'delete'])
+  expect(changes.map(c => c.action)).toEqual(['set_active', 'set_active', 'add', 'set_important', 'edit', 'delete'])
   expect(state.requests.some(r => r.path === '/api/memories/people')).toBe(false)
 })
 

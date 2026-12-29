@@ -471,6 +471,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V0.32 任务成果副本", include_str!("db/task_artifacts_v32.sql")),
     ("V0.33 工作区、浏览器接管和任务归档", include_str!("db/task_workbench_v33.sql")),
     ("V0.34 云团自己的记忆库", include_str!("db/self_memory_v34.sql")),
+    ("V0.35 记忆联想与图片复看", include_str!("db/self_growth_v35.sql")),
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -567,6 +568,30 @@ pub async fn migrate(conn: &mut sqlx::SqliteConnection) -> Result<()> {
                 "personality_versions",
                 "reply_examples",
                 "TEXT NOT NULL DEFAULT '[]'",
+            )
+            .await?;
+        }
+        if version == 35 {
+            add_column_if_missing(
+                &mut tx,
+                "self_memories",
+                "important",
+                "INTEGER NOT NULL DEFAULT 0 CHECK(important IN (0,1))",
+            )
+            .await?;
+            add_column_if_missing(
+                &mut tx,
+                "self_memories",
+                "cues",
+                "TEXT NOT NULL DEFAULT '[]'",
+            )
+            .await?;
+            // Legacy receipts are ordered singly. New uploads carry their original position.
+            add_column_if_missing(
+                &mut tx,
+                "web_chat_media",
+                "image_index",
+                "INTEGER CHECK(image_index BETWEEN 0 AND 2)",
             )
             .await?;
         }

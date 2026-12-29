@@ -99,6 +99,33 @@ impl Attachments {
         });
     }
 
+    /// Keep the bytes from a directed QQ observation for one later crop. Only
+    /// the same short-lived origin as passive prefetch can enter the cache.
+    pub(super) fn remember(
+        self: &Arc<Self>,
+        chat: &str,
+        kind: &str,
+        message: i64,
+        index: i64,
+        url: &str,
+        bytes: &[u8],
+    ) {
+        if temporary_media(url)
+            && crate::platform::supports(chat, crate::platform::Capability::IndexedQuotes)
+            && image::guess_format(bytes).is_ok()
+        {
+            self.insert(Entry {
+                chat: chat.into(),
+                kind: kind.into(),
+                message,
+                index,
+                url: url.into(),
+                bytes: bytes.to_vec(),
+                expires: Instant::now() + TTL,
+            });
+        }
+    }
+
     fn insert(self: &Arc<Self>, item: Entry) {
         let mut entries = self.entries.lock().unwrap();
         let start_cleanup = entries.is_empty();
@@ -171,7 +198,7 @@ pub(super) async fn uploaded(
          JOIN web_chat_media f ON f.chat_id=m.chat_id AND f.platform_message_id=m.external_msg_id
          JOIN message_images i ON i.msg_id=m.msg_id
          WHERE m.msg_id=? AND m.chat_id=? AND m.chat_type=? AND m.sender_pid<>'self'
-           AND i.image_index=? AND i.image_index=0 AND i.url='' AND i.meme_id IS NULL AND f.mime='image/png'")
+           AND i.image_index=? AND COALESCE(f.image_index,0)=i.image_index AND i.url='' AND i.meme_id IS NULL AND f.mime='image/png'")
         .bind(message).bind(chat).bind(kind).bind(index).fetch_one(conn).await?;
     ensure!((1..=MAX as i64).contains(&size), "媒体大小不符");
     let root = db

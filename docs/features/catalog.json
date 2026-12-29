@@ -99,7 +99,8 @@
         "crates/core/src/prefilter.rs",
         "crates/core/src/window.rs",
         "crates/core/src/bot/dispatch_tests.rs",
-        "crates/core/src/bot/dispatch_tests/boundaries.rs"
+        "crates/core/src/bot/dispatch_tests/boundaries.rs",
+        "crates/core/src/bot/dispatch_tests/short_replies.rs"
       ],
       "tests": [
         "crates/adapter-qq/tests/pipeline.rs",
@@ -107,7 +108,8 @@
         "crates/core/tests/bot_context.rs",
         "crates/core/src/bot/dispatch_tests.rs",
         "crates/core/src/bot/dispatch_tests/boundaries.rs",
-        "crates/core/src/window/tests.rs"
+        "crates/core/src/window/tests.rs",
+        "crates/core/src/bot/dispatch_tests/short_replies.rs"
       ],
       "module": "core"
     },
@@ -121,13 +123,15 @@
         "crates/core/src/decision/boundary.rs",
         "crates/core/src/engagement.rs",
         "crates/core/src/engagement/activity.rs",
-        "crates/core/src/state.rs"
+        "crates/core/src/state.rs",
+        "crates/core/src/decision/quick.rs"
       ],
       "tests": [
         "crates/core/examples/verify_participation.rs",
         "crates/core/src/decision/boundary.rs",
         "crates/core/src/bot/dispatch_tests/boundaries.rs",
-        "crates/core/tests/bot_context.rs"
+        "crates/core/tests/bot_context.rs",
+        "crates/core/src/bot/dispatch_tests/short_replies.rs"
       ],
       "module": "core"
     },
@@ -145,7 +149,8 @@
         "crates/adapter-qq/tests/reply.rs",
         "crates/core/src/reply_engine.rs",
         "crates/core/src/bot/dispatch_tests/boundaries.rs",
-        "crates/adapter-qq/tests/delayed_delivery.rs"
+        "crates/adapter-qq/tests/delayed_delivery.rs",
+        "crates/core/src/bot/dispatch_tests/short_replies.rs"
       ],
       "module": "core"
     },
@@ -177,7 +182,10 @@
         "crates/core/src/vision/cache.rs",
         "crates/core/src/vision/registered.rs",
         "crates/core/src/context_builder/conversation.rs",
-        "crates/core/src/working_context.rs"
+        "crates/core/src/working_context.rs",
+        "crates/core/src/memory/library/growth.rs",
+        "crates/core/src/vision/review.rs",
+        "webui-frontend/src/native/GrowthJournal.tsx"
       ],
       "tests": [
         "crates/webui/tests/chat_api.rs",
@@ -193,7 +201,8 @@
         "crates/core/tests/context_runtime.rs",
         "crates/core/tests/visual_followup.rs",
         "crates/core/tests/visual_registered.rs",
-        "crates/core/tests/working_context.rs"
+        "crates/core/tests/working_context.rs",
+        "crates/core/src/vision/review/tests.rs"
       ],
       "module": "core"
     },
@@ -370,7 +379,8 @@
         "crates/core/src/llm/session/tests.rs",
         "webui-frontend/tests/models-flow.spec.js",
         "webui-frontend/tests/trace-flow.spec.js",
-        "crates/webui/tests/pages_api.rs"
+        "crates/webui/tests/pages_api.rs",
+        "crates/core/src/vision/review/tests.rs"
       ],
       "module": "webui"
     },
@@ -411,7 +421,8 @@
         "webui-frontend/tests/login-flow.spec.js",
         "webui-frontend/tests/dashboard-flow.spec.js",
         "webui-frontend/tests/modal-geometry.js",
-        "webui-frontend/tests/trace-flow.spec.js"
+        "webui-frontend/tests/trace-flow.spec.js",
+        "crates/webui/tests/chat_api.rs"
       ],
       "module": "webui"
     },

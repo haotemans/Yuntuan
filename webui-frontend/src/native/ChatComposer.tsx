@@ -13,7 +13,7 @@ type Details = {
   decisions: { action: string, reason: string, elapsed: string }[], failures: string[]
 }
 type State = {
-  id: string, canAttach: boolean, hasImage: boolean, canSend: boolean, remaining: string, error: string, model: string, dirty: boolean,
+  id: string, canAttach: boolean, imageCount: number, canSend: boolean, remaining: string, error: string, model: string, dirty: boolean,
   speed: string, percent: number | null, reasoning: string, info: Details | null, menu: Menu | null
 }
 const Draft = nativeComponent<{}, { state: State }>('yuntuan.ChatDraft', { props: [], events: ['state'] })
@@ -193,7 +193,7 @@ function ModelSettings(props: Theme & { menu: Menu, id: string }) {
 
 export default function ChatComposer(props: Theme & { dark: boolean, width: number }) {
   const state = signal<State>({
-    id: '', canAttach: false, hasImage: false, canSend: false, remaining: '', error: '', model: '', dirty: false,
+    id: '', canAttach: false, imageCount: 0, canSend: false, remaining: '', error: '', model: '', dirty: false,
     speed: '— t/s', percent: null, info: null, menu: null, reasoning: '',
   })
   const high = computed(() => (state().percent ?? 0) >= 85)
@@ -245,11 +245,11 @@ export default function ChatComposer(props: Theme & { dark: boolean, width: numb
             </Popover>
           </View>
           <If when={state().remaining}><Text style={{ fontSize: 10, color: props.colors.muted }}>{state().remaining}</Text></If>
-          <Button accessibilityLabel={state().hasImage ? '更换图片' : '添加图片'} disabled={!state().canAttach}
+          <Button accessibilityLabel={state().imageCount ? '继续添加图片' : '添加图片'} disabled={!state().canAttach}
             onPress={() => host.post('chat.pickImage', { id: state().id })}
             style={{ height: 34, borderRadius: 17, paddingHorizontal: 12, justifyContent: 'center',
               opacity: state().canAttach ? 1 : .5, backgroundColor: props.colors.surfaceSoft }}>
-            <Text style={{ fontSize: 13, color: props.colors.primary }}>{state().hasImage ? '换图' : '图片'}</Text>
+            <Text style={{ fontSize: 13, color: props.colors.primary }}>{state().imageCount ? state().imageCount + '/3' : '图片'}</Text>
           </Button>
           <Button accessibilityLabel="发送" disabled={!state().canSend}
             onPress={() => host.post('chat.send', { id: state().id })}

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 #[path = "dispatch_tests/boundaries.rs"]
 mod boundaries;
+mod short_replies;
 
 #[derive(Clone, Default)]
 struct Model {
