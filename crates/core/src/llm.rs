@@ -472,6 +472,52 @@ impl LlmGateway {
         self.concurrency.available_permits()
     }
 
+    /// Keep a slow but still useful request alive while its one fallback
+    /// starts. Only for side-effect-free model reads. Both futures use the
+    /// normal gate; dropping the loser cannot enqueue a message or write data.
+    pub(crate) async fn read_with_fallback<T>(
+        &self,
+        delay: Duration,
+        primary: impl std::future::Future<Output = T>,
+        fallback: impl std::future::Future<Output = T>,
+        retry: impl Fn(&T) -> bool,
+    ) -> T {
+        tokio::pin!(primary);
+        tokio::pin!(fallback);
+        let result = match tokio::time::timeout(delay, &mut primary).await {
+            Ok(result) => result,
+            Err(_) if self.spare_capacity() => {
+                tokio::select! {
+                    biased;
+                    first=&mut primary=>first,
+                    second=&mut fallback=>{
+                        if !retry(&second) {return second;}
+                        let first=primary.await;
+                        return if retry(&first) {second} else {first};
+                    }
+                }
+            }
+            Err(_) => primary.await,
+        };
+        if retry(&result) {
+            fallback.await
+        } else {
+            result
+        }
+    }
+
+    fn spare_capacity(&self) -> bool {
+        let used = self
+            .gate
+            .inner
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.elapsed() < Duration::from_secs(60))
+            .count();
+        self.concurrency_available() > 0 && used < self.gate.per_min()
+    }
+
     /// 连通性测试（WebUI /api/llm/test）：发一次最短 chat，不过成本闸；
     /// 返回 (model, latency_ms)。请求/响应体不入日志（防泄 key 路径上的中间日志）。
     pub async fn test_chat(&self, role: Role) -> Result<(String, u64)> {
@@ -1157,6 +1203,77 @@ pub const DEFAULT_PROVIDERS_TEMPLATE: &str = r#"# 云团 LLM Provider 配置（�
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_primary_and_fallback_only_race_when_capacity_is_available() {
+        let path = std::env::temp_dir().join(format!("yt-read-{}.toml", rand::random::<u64>()));
+        std::fs::write(
+            &path,
+            "[provider.mock]\nbase_url='http://127.0.0.1'\n[roles]\n",
+        )
+        .unwrap();
+        let gw = LlmGateway::load(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let wait = Duration::from_secs(4);
+        let read = |n: u64, value: u8| async move {
+            tokio::time::sleep(Duration::from_secs(n)).await;
+            value
+        };
+        let retry = |n: &u8| *n == 0;
+        async fn unexpected_read() -> u8 {
+            panic!("unnecessary second read")
+        }
+        assert_eq!(
+            gw.read_with_fallback(wait, read(2, 1), unexpected_read(), retry)
+                .await,
+            1
+        );
+        assert_eq!(
+            gw.read_with_fallback(wait, read(1, 0), read(1, 2), retry)
+                .await,
+            2
+        );
+        let now = tokio::time::Instant::now();
+        assert_eq!(
+            gw.read_with_fallback(wait, read(6, 1), read(7, 2), retry)
+                .await,
+            1
+        );
+        assert!(now.elapsed() < Duration::from_secs(7));
+        assert_eq!(
+            gw.read_with_fallback(wait, read(20, 1), read(1, 2), retry)
+                .await,
+            2
+        );
+        assert_eq!(
+            gw.read_with_fallback(wait, read(6, 1), read(1, 0), retry)
+                .await,
+            1
+        );
+        assert_eq!(
+            gw.read_with_fallback(wait, read(6, 0), read(5, 2), retry)
+                .await,
+            2
+        );
+        let all = gw
+            .concurrency
+            .acquire_many(gw.concurrency_limit() as u32)
+            .await
+            .unwrap();
+        assert_eq!(
+            gw.read_with_fallback(wait, read(6, 1), unexpected_read(), retry)
+                .await,
+            1
+        );
+        drop(all);
+        gw.set_cost_per_min(1);
+        gw.gate.acquire().await;
+        assert_eq!(
+            gw.read_with_fallback(wait, read(6, 1), unexpected_read(), retry)
+                .await,
+            1
+        );
+    }
 
     #[test]
     fn image_catalog_is_scoped_masked_and_follows_provider_reload() {

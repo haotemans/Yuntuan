@@ -57,7 +57,7 @@ fn eligible(gw: &LlmGateway, m: &MessageReceivedPayload, s: &ReplySnapshot) -> b
 }
 
 async fn classify(gw: &LlmGateway, system: &str, text: &str) -> Option<String> {
-    let line = tokio::time::timeout(Duration::from_secs(5), gw.compact_decision(system, text))
+    let line = tokio::time::timeout(Duration::from_secs(9), gw.compact_decision(system, text))
         .await
         .ok()?
         .ok()?;
@@ -116,7 +116,7 @@ fn picture_lines(images: &[serde_json::Value], anchor: i64, mode: Mode) -> Optio
         }
         let obs = &item["observation"];
         if item["status"] == "failed" {
-            if rows.len() < 2 || !obs.is_null() {
+            if !obs.is_null() {
                 return None;
             }
             let reason = match item["failure"].as_str()? {
@@ -125,7 +125,11 @@ fn picture_lines(images: &[serde_json::Value], anchor: i64, mode: Mode) -> Optio
                 "image_download" | "image_decode" => "没能读取原图，请重新发一下这张图",
                 _ => return None,
             };
-            lines.push(format!("第{}张：{reason}", slot + 1));
+            lines.push(if rows.len() == 1 {
+                format!("这张图{reason}。")
+            } else {
+                format!("第{}张：{reason}", slot + 1)
+            });
             continue;
         }
         if !obs["uncertainty"].as_str()?.trim().is_empty() {
@@ -167,6 +171,7 @@ pub(crate) fn transcription(s: &ReplySnapshot, q: &Review) -> Option<String> {
                     "我没能重新读取原图，能再发一次那张图吗？"
                 }
                 Some("timeout") => "这次局部识别超时了，我没能重新核实那里的文字。",
+                Some("character_count") => "读到的字符数和你说的对不上，我还没能核实。",
                 _ => "这次没有拿到可靠的局部识别结果，那里的文字还没核实。",
             }
             .into(),
@@ -225,10 +230,14 @@ pub(super) async fn propose(
         }
         (mode, Intent::Question, elapsed)
     } else if let Some(q) = Review::explicit(m, s) {
-        let mode = match classify(gw, REVIEW, &m.text).await?.as_str() {
-            "字" => Mode::ReviewText,
-            "述" => Mode::Review,
-            _ => return None,
+        let mode = if q.direct_copy() {
+            Mode::ReviewText
+        } else {
+            match classify(gw, REVIEW, &m.text).await?.as_str() {
+                "字" => Mode::ReviewText,
+                "述" => Mode::Review,
+                _ => return None,
+            }
         };
         out.reason = "提问明确指定图片和区域，需读取原图重新核对".into();
         out.image_review = Some(q);
@@ -372,6 +381,14 @@ mod tests {
         assert_eq!(
             picture_lines(&failed, 9, Mode::Caption).as_deref(),
             Some("第1张：红圆\n第2张：识别超时，没能确认内容\n第3张：绿三角")
+        );
+        let mut lone = slots[..1].to_vec();
+        lone[0]["status"] = json!("failed");
+        lone[0]["failure"] = json!("timeout");
+        lone[0]["observation"] = serde_json::Value::Null;
+        assert_eq!(
+            picture_lines(&lone, 9, Mode::Text).as_deref(),
+            Some("这张图识别超时，没能确认内容。")
         );
         for (path, v) in [
             ("/image_index", json!(0)),

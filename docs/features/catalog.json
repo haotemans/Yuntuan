@@ -207,6 +207,7 @@
         "crates/core/tests/visual_registered.rs",
         "crates/core/tests/working_context.rs",
         "crates/core/src/vision/review/target.rs",
+        "crates/core/src/vision/inference.rs",
         "crates/core/src/vision/review/tests.rs"
       ],
       "module": "core"
@@ -379,6 +380,7 @@
         "webui-frontend/src/native/Params.tsx"
       ],
       "tests": [
+        "crates/core/src/llm.rs",
         "crates/webui/tests/config_hot.rs",
         "crates/webui/tests/llm_test.rs",
         "crates/core/src/llm/session/tests.rs",

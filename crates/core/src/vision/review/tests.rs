@@ -75,7 +75,15 @@ async fn completion(State(s): State<VisionServer>, Json(body): Json<Value>) -> J
         assert_eq!(image.get_pixel(0, 0).0, [11, 255, 255]);
         "detail-1".to_owned()
     };
-    let observation = json!({"summary":tag,"visible_text":"","uncertainty":""});
+    let code = if question["question"]
+        .as_str()
+        .is_some_and(|s| s.contains("抄出"))
+    {
+        "K28"
+    } else {
+        ""
+    };
+    let observation = json!({"summary":tag,"visible_text":code,"uncertainty":""});
     Json(json!({"choices":[{"message":{"content":observation.to_string()}}]}))
 }
 
@@ -118,7 +126,7 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     let port = listener.local_addr().unwrap().port();
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let providers = dir.join("providers.toml");
-    std::fs::write(&providers,format!("[provider.test]\nbase_url=\"http://127.0.0.1:{port}/v1\"\napi_key_env=\"\"\n[roles]\nbot_chat={{provider=\"test\",model=\"mock\"}}\n")).unwrap();
+    std::fs::write(&providers,format!("[provider.test]\nbase_url=\"http://127.0.0.1:{port}/v1\"\napi_key_env=\"\"\n[roles]\nbot_chat={{provider=\"test\",model=\"mock\"}}\ndecision={{provider=\"test\",model=\"mock\",reasoning_effort=\"low\"}}\n")).unwrap();
     let gw = LlmGateway::load(&providers).unwrap();
     let first = MessageReceivedPayload {
         msg_id: 1,
@@ -287,7 +295,11 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
 
     // A whole-image timeout after decoding leaves a hash. An explicit follow-up
     // may verify this one crop immediately, without inventing a full description.
-    c.execute_batch("UPDATE messages SET text='核对第二张的右下角' WHERE msg_id=2;
+    let msg = MessageReceivedPayload {
+        text: "放大第二张的右下角，抄出三个字符".into(),
+        ..msg
+    };
+    c.execute_batch("UPDATE messages SET text='放大第二张的右下角，抄出三个字符' WHERE msg_id=2;
         UPDATE message_images SET status='failed',observation=NULL,observed_at=unixepoch()
             WHERE msg_id=1 AND image_index=1;
         INSERT INTO state_kv(key,value,updated_at) VALUES('vision:failure:1:1','timeout',unixepoch());").await.unwrap();
@@ -295,13 +307,28 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
         .await
         .unwrap();
     assert_eq!(retry.visual_context[1]["status"], "failed");
-    let selected = Review::explicit(&msg, &retry).unwrap();
+    retry.quick_voice = Some("我是云团".into());
+    let outcome = crate::decision::decide(
+        &db,
+        &gw,
+        &crate::event::EventBus::default(),
+        &crate::state::MoodState::default(),
+        &msg,
+        None,
+        &retry,
+    )
+    .await;
+    assert_eq!(outcome.policy.compact, Some("review_text"));
+    assert!(outcome.policy.review_requested && outcome.output.quick_reply.is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    let selected = outcome.output.image_review.unwrap();
     assert_eq!(selected.image_index, 1);
     assert!(!observe(&db, &gw, &msg, &retry).await.unwrap());
     inspect(&db, &gw, &msg, &mut retry, &selected).await;
     assert_eq!(calls.load(Ordering::SeqCst), 5);
     assert_eq!(retry.visual_context[1]["detail"]["status"], "ready");
     assert_eq!(retry.visual_context[1]["detail"]["this_turn"], true);
+    assert_eq!(transcribe(&retry, &selected).as_deref(), Some("K28"));
     let saved = context(&mut c, chat, "private", 2, &[1]).await.unwrap();
     assert_eq!(saved[1]["status"], "failed");
     assert!(saved[1]["observation"].is_null());
