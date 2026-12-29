@@ -38,7 +38,7 @@ fn retains_screenshot_detail_before_resizing_and_verifies_the_whole_source() {
 
 #[derive(Clone)]
 struct VisionServer {
-    first_pair: Arc<Barrier>,
+    first_wave: Arc<Barrier>,
     calls: Arc<AtomicUsize>,
 }
 
@@ -61,8 +61,8 @@ async fn completion(State(s): State<VisionServer>, Json(body): Json<Value>) -> J
     let n = s.calls.fetch_add(1, Ordering::SeqCst);
     let tag = if url["detail"] == "auto" {
         assert_eq!(image.dimensions(), (100, 40));
-        if n < 2 {
-            tokio::time::timeout(Duration::from_secs(5), s.first_pair.wait())
+        if n < 3 {
+            tokio::time::timeout(Duration::from_secs(5), s.first_wave.wait())
                 .await
                 .unwrap();
         }
@@ -109,7 +109,7 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     let calls = Arc::new(AtomicUsize::new(0));
     let mock = VisionServer {
         calls: calls.clone(),
-        first_pair: Arc::new(Barrier::new(2)),
+        first_wave: Arc::new(Barrier::new(3)),
     };
     let app = Router::new()
         .route("/v1/chat/completions", post(completion))
@@ -161,6 +161,52 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
         region: "bottom_right".into(),
     };
     assert!(q.valid(&msg, &s));
+    for hint in [
+        None,
+        Some(Review {
+            image_index: 0,
+            region: "top".into(),
+            ..q.clone()
+        }),
+    ] {
+        let resolved = Review::resolve(&msg, &s, hint).unwrap();
+        assert_eq!(resolved.image_index, 1);
+        assert_eq!(resolved.region, "bottom_right");
+    }
+    for text in [
+        "不用核对第二张的右下角",
+        "复看第一张和第二张的右下角",
+        "放大第二张的右下角和左上角",
+        "放大第4张的右下角",
+    ] {
+        let mut different = msg.clone();
+        different.text = text.into();
+        let mut current = s.clone();
+        current.anchor.text = text.into();
+        assert!(Review::resolve(
+            &different,
+            &current,
+            Some(Review {
+                request_quote: text.into(),
+                ..q.clone()
+            })
+        )
+        .is_none());
+    }
+    let mut only_retry = s.anchor.clone();
+    only_retry.msg_id = 3;
+    only_retry.text = "再仔细看第二张的右下角".into();
+    let mut source = s.anchor.clone();
+    source.msg_id = 1;
+    source.has_image = true;
+    source.ts -= 1;
+    let recent = [source, s.anchor.clone()];
+    assert_eq!(
+        crate::vision::related_source(&only_retry, &[], &recent),
+        Some((1, "same_sender_followup"))
+    );
+    only_retry.text = "换个话题".into();
+    assert!(crate::vision::related_source(&only_retry, &[], &recent).is_none());
     for bad in [
         Review {
             source_msg_id: 3,
@@ -196,6 +242,11 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     inspect(&db, &gw, &msg, &mut s, &q).await;
     assert_eq!(calls.load(Ordering::SeqCst), 3);
     assert_eq!(s.visual_context[1]["detail"]["status"], "unavailable");
+    assert_eq!(s.visual_context[1]["detail"]["failure"], "image_source");
+    assert_eq!(s.visual_context[1]["detail"]["attempts"], 0);
+    assert_eq!(s.visual_context[1]["detail"]["this_turn"], true);
+    let transcribe = crate::decision::compact::transcription;
+    assert!(transcribe(&s, &q).unwrap().contains("重新读取原图"));
     assert_eq!(s.visual_context[1]["observation"]["summary"], "whole-1");
     std::fs::write(&file, original).unwrap();
     inspect(&db, &gw, &msg, &mut s, &q).await;
@@ -206,7 +257,23 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     assert_eq!(s.visual_context[1]["observation"]["summary"], "whole-1");
     assert!(s.visual_context[0]["detail"].is_null() && s.visual_context[2]["detail"].is_null());
     assert_eq!(calls.load(Ordering::SeqCst), 4);
-    assert!(read(&db, &gw, &msg, &q).await.is_err());
+    assert_eq!(s.visual_context[1]["detail"]["attempts"], 1);
+    let mut with_ocr = s.clone();
+    with_ocr.visual_context[1]["detail"]["observation"]["visible_text"] = json!("K28");
+    assert_eq!(transcribe(&with_ocr, &q).as_deref(), Some("K28"));
+    for (path, value) in [
+        ("/this_turn", json!(false)),
+        ("/region", json!("top")),
+        ("/observation/visible_text", json!("::meme 开心")),
+        ("/observation/uncertainty", json!("模糊")),
+    ] {
+        let mut changed = with_ocr.clone();
+        *changed.visual_context[1]["detail"]
+            .pointer_mut(path)
+            .unwrap() = value;
+        assert!(transcribe(&changed, &q).is_none());
+    }
+    assert!(read(&db, &gw, &msg, &q, &mut 0).await.is_err());
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     let earlier = context(&mut c, chat, "private", 1, &[1]).await.unwrap();
     assert!(earlier[1]["detail"].is_null());
@@ -218,4 +285,71 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
         .unwrap();
     assert!(context(&mut c, chat, "private", 2, &[1]).await.unwrap()[1]["detail"].is_null());
     server.abort();
+}
+
+#[tokio::test]
+async fn retry_uses_identical_high_detail_pixels_and_never_retries_auth_or_limit_errors() {
+    let png = pixels(90, 60, 14);
+    for (status, body, expected) in [
+        (503, "", 2),
+        (408, "", 2),
+        (200, "不是结构化观察", 2),
+        (401, "", 1),
+        (403, "", 1),
+        (429, "", 1),
+        (400, "", 1),
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(request): Json<Value>| {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    let img = &request["messages"][1]["content"][1]["image_url"];
+                    assert_eq!(img["detail"], "high");
+                    assert_eq!(
+                        img["url"],
+                        format!(
+                            "data:image/png;base64,{}",
+                            STANDARD.encode(pixels(90, 60, 14))
+                        )
+                    );
+                    let content = if n == 0 {
+                        body.to_owned()
+                    } else {
+                        json!({"summary":"蓝框","visible_text":"K28","uncertainty":""}).to_string()
+                    };
+                    let code = if n == 0 { status } else { 200 };
+                    (
+                        axum::http::StatusCode::from_u16(code).unwrap(),
+                        Json(json!({"choices":[{"message":{"content":content}}]})),
+                    )
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let path = std::env::temp_dir().join(format!("yt-retry-{}.toml", rand::random::<u64>()));
+        std::fs::write(&path,format!("[provider.test]\nbase_url=\"http://127.0.0.1:{port}/v1\"\napi_key_env=\"\"\n[roles]\nbot_chat={{provider=\"test\",model=\"mock\"}}\n")).unwrap();
+        let gw = LlmGateway::load(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let q = Review {
+            source_msg_id: 1,
+            image_index: 1,
+            region: "bottom_right".into(),
+            request_quote: "右下角".into(),
+        };
+        let mut attempts = 0;
+        let result = recognize(&gw, &q, &png, &mut attempts).await;
+        assert_eq!(calls.load(Ordering::SeqCst), expected, "status {status}");
+        assert_eq!(usize::from(attempts), expected);
+        if expected == 2 {
+            assert_eq!(result.unwrap().visible_text, "K28");
+        } else {
+            assert_eq!(result.unwrap_err(), "image_provider");
+        }
+        server.abort();
+    }
 }

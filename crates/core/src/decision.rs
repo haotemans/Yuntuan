@@ -17,6 +17,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tracing::{debug, info, warn};
 
 pub(crate) mod boundary;
+pub(crate) mod compact;
 mod quick;
 
 // Malformed optional suggestions must not turn an otherwise valid response
@@ -251,6 +252,7 @@ impl std::fmt::Display for DecisionFailure {
 }
 impl std::error::Error for DecisionFailure {}
 struct DecisionResponse {
+    compact: Option<compact::Mode>,
     parsed: Option<DecisionOutput>,
     target: Option<i64>,
     quiet_noop: bool,
@@ -303,7 +305,37 @@ pub async fn decide(
     skills: Option<&crate::skills::SkillRegistry>,
     snapshot: &crate::context_builder::ReplySnapshot,
 ) -> DecisionOutcome {
+    immediate(db_path, llm, bus, mood, msg, skills, snapshot, None).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn immediate(
+    db_path: &Path,
+    llm: &LlmGateway,
+    bus: &EventBus,
+    mood: &MoodState,
+    msg: &MessageReceivedPayload,
+    skills: Option<&crate::skills::SkillRegistry>,
+    snapshot: &crate::context_builder::ReplySnapshot,
+    photo: Option<compact::Photo>,
+) -> DecisionOutcome {
     let started = Instant::now();
+    if let Some((response, duration)) = compact::propose(llm, msg, snapshot, photo).await {
+        let start = Instant::now().checked_sub(duration).unwrap_or(started);
+        return finish_decision(
+            db_path,
+            bus,
+            mood,
+            msg,
+            skills,
+            snapshot,
+            response,
+            std::collections::BTreeSet::from([msg.msg_id]),
+            start,
+            &[],
+        )
+        .await;
+    }
     let mut ctx = build_context(mood, msg, snapshot);
     ctx["anchor"] = compact_message(&snapshot.anchor, 500);
     ctx["window_messages"] = json!(snapshot
@@ -468,6 +500,7 @@ async fn request_decision(
     mood: MoodValue,
 ) -> DecisionResponse {
     let mut result = DecisionResponse {
+        compact: None,
         parsed: None,
         target: None,
         quiet_noop: false,
@@ -673,6 +706,7 @@ async fn finish_decision(
     batch_message_ids: &[i64],
 ) -> DecisionOutcome {
     let DecisionResponse {
+        compact,
         mut parsed,
         target,
         quiet_noop,
@@ -1007,9 +1041,15 @@ async fn finish_decision(
             Err(_) => policy.notes.push("自身记忆补查暂不可用".into()),
         }
     }
-    output.image_review = output
-        .image_review
-        .filter(|q| allow_lookup && q.valid(msg, snapshot));
+    output.image_review = if allow_lookup {
+        crate::vision::Review::resolve(msg, snapshot, output.image_review.take())
+    } else {
+        None
+    };
+    policy.review_requested = output.image_review.is_some();
+    if let Some(mode) = compact {
+        compact::commit(mode, &mut output, &mut policy, snapshot);
+    }
     let elapsed_ms = started.elapsed().as_millis() as u64;
     // action 是 Runtime 最终动作；模型的原建议保存在 policy 中。
     bus.publish(Event::DecisionMade(DecisionMadePayload {

@@ -99,9 +99,17 @@ async fn attach_timing(
         "SELECT a.msg_id,a.ts,a.chat_id,a.chat_type,
             (SELECT MIN(b.ts) FROM messages b WHERE b.reply_anchor_id=a.msg_id AND b.msg_id>a.msg_id
                AND b.chat_id=a.chat_id AND b.chat_type=a.chat_type AND b.sender_pid='self') AS delivered,
-            (SELECT SUM(elapsed_ms) FROM llm_call_metrics c WHERE c.anchor_msg_id=a.msg_id
-               AND c.chat_id=a.chat_id AND c.role='chat') AS chat_ms
-         FROM messages a WHERE a.msg_id IN (SELECT value FROM json_each(?)) AND a.sender_pid<>'self'"
+            SUM(c.elapsed_ms) FILTER (WHERE c.role='chat') AS chat_ms,
+            MAX(c.elapsed_ms) FILTER (WHERE c.role='chat') AS longest_chat_ms,
+            SUM(c.elapsed_ms) FILTER (WHERE c.role='router') AS router_ms,
+            MAX(c.queue_ms) AS queue_ms,
+            EXISTS(SELECT 1 FROM image_reviews r JOIN messages src ON src.msg_id=r.source_msg_id
+                JOIN message_images i ON i.msg_id=src.msg_id AND i.image_index=r.image_index
+                WHERE r.review_msg_id=a.msg_id AND r.content_hash=i.content_hash
+                AND src.chat_id=a.chat_id AND src.chat_type=a.chat_type AND src.msg_id<=a.msg_id) AS review_saved
+         FROM messages a LEFT JOIN llm_call_metrics c ON c.anchor_msg_id=a.msg_id
+            AND c.chat_id=a.chat_id AND c.role IN ('router','chat')
+         WHERE a.msg_id IN (SELECT value FROM json_each(?)) AND a.sender_pid<>'self' GROUP BY a.msg_id"
     ).bind(json!(ids).to_string()).fetch_all(conn).await?;
     let mut by_id = std::collections::HashMap::new();
     for row in rows {
@@ -135,7 +143,11 @@ async fn attach_timing(
         p["timing"] = json!({
             "to_decision_secs":decided-start,
             "first_reply_secs":first,
-            "chat_ms":if first.is_some(){row.try_get::<Option<i64>,_>("chat_ms")?}else{None}
+            "chat_ms":row.try_get::<Option<i64>,_>("chat_ms")?,
+            "longest_chat_ms":row.try_get::<Option<i64>,_>("longest_chat_ms")?,
+            "router_ms":row.try_get::<Option<i64>,_>("router_ms")?,
+            "queue_ms":row.try_get::<Option<i64>,_>("queue_ms")?,
+            "review_saved":row.try_get::<bool,_>("review_saved")?
         });
     }
     Ok(())

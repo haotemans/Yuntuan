@@ -451,23 +451,29 @@ async fn handle_inner(
             };
             // 成本闸热应用：prefilter 槽 → gateway（每条对齐一次，换槽/调参即生效）
             gw.set_cost_per_min(pf.decision_cost_per_min.max(1) as usize);
+            let mut photo = None;
             if decision::is_directed(m, &snapshot) {
-                match tokio::time::timeout(
-                    // Up to three bounded 40s image observations, plus DB work.
-                    std::time::Duration::from_secs(125),
-                    crate::vision::observe_with_memes(
-                        &deps.db_path,
-                        &gw,
-                        m,
-                        &snapshot,
-                        &deps.memes_dir,
-                    ),
-                )
-                .await
-                {
-                    Ok(Ok(false)) => {}
+                let observe = tokio::time::timeout(
+                    // All three slots run concurrently under the gateway limit.
+                    std::time::Duration::from_secs(45),
+                    crate::vision::observe_slots(&deps.db_path, &gw, m, &snapshot, &deps.memes_dir),
+                );
+                let (observed, intent) =
+                    tokio::join!(observe, decision::compact::photo(&gw, m, &snapshot));
+                match observed {
+                    Ok(Ok(stats)) if !stats.changed => {}
                     result => {
-                        if !matches!(result, Ok(Ok(true))) {
+                        if let Ok(Ok(stats)) = result {
+                            // A cached description may answer a different question.
+                            let attached = snapshot
+                                .visual_context
+                                .iter()
+                                .filter(|v| v["reference_kind"] == "attached")
+                                .count();
+                            if attached > 0 && attached == stats.fresh {
+                                photo = intent;
+                            }
+                        } else {
                             warn!(chat_id=%m.chat_id,"识图未完成，使用明确标记的缺失/失败语境");
                         }
                         if let Ok(updated) = crate::context_builder::capture_reply_snapshot(
@@ -490,7 +496,7 @@ async fn handle_inner(
                 &m.sender_pid,
             )
             .await;
-            let outcome = decision::decide(
+            let outcome = decision::immediate(
                 &deps.db_path,
                 &gw,
                 &deps.bus,
@@ -498,6 +504,7 @@ async fn handle_inner(
                 m,
                 deps.skill_registry.as_ref(),
                 &snapshot,
+                photo,
             )
             .await;
 
@@ -527,7 +534,7 @@ async fn execute_outcome(
     ctx_cfg: crate::context_builder::ContextCfg,
 ) {
     for route_turn in 0..3 {
-        let quick = outcome.output.quick_reply.is_some();
+        let mut quick = outcome.output.quick_reply.is_some();
         if !quick {
             crate::tools::discovery::refresh(
                 &deps.db_path,
@@ -563,6 +570,11 @@ async fn execute_outcome(
         if route_turn == 0 {
             if let Some(review) = outcome.output.image_review.as_ref() {
                 crate::vision::inspect(&deps.db_path, &gw, m, &mut snapshot, review).await;
+                if outcome.policy.compact == Some("review_text") {
+                    outcome.output.quick_reply =
+                        decision::compact::transcription(&snapshot, review);
+                    quick = outcome.output.quick_reply.is_some();
+                }
             }
         }
         if let Some(query) = outcome.output.history_query.as_deref() {

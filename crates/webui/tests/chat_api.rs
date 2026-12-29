@@ -459,7 +459,17 @@ async fn trace_latency_uses_the_first_real_delivery_in_the_same_chat() {
     }
     sqlx::query("INSERT INTO llm_call_metrics(chat_id,anchor_msg_id,role,provider,model,elapsed_ms,queue_ms,created_at)
         VALUES('a',10,'chat','mock','test',850,60,107),('b',10,'chat','mock','test',500,80,108),
-              ('a',10,'router','mock','test',301,1,104)").execute(&mut *c).await.unwrap();
+              ('a',10,'router','mock','test',301,1,104),('a',10,'chat','mock','test',50,22,103),
+              ('a',10,'agent','mock','test',555,821,108)").execute(&mut *c).await.unwrap();
+    sqlx::query(
+        "INSERT INTO message_images(msg_id,image_index,url,status,content_hash)
+        VALUES(10,0,'','ready','source')",
+    )
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO image_reviews(source_msg_id,image_index,review_msg_id,content_hash,region,observation)
+        VALUES(10,0,11,'source','bottom_right','private-crop')").execute(&mut *c).await.unwrap();
     let items = r.get("/api/events?kind=DecisionMade").await;
     assert_eq!(
         items["events"][0]["payload"]["timing"]["first_reply_secs"],
@@ -467,8 +477,15 @@ async fn trace_latency_uses_the_first_real_delivery_in_the_same_chat() {
     );
     assert_eq!(
         items["events"][1]["payload"]["timing"],
-        json!({"to_decision_secs":4,"first_reply_secs":8,"chat_ms":850})
+        json!({"to_decision_secs":4,"first_reply_secs":8,"chat_ms":900,"longest_chat_ms":850,
+            "router_ms":301,"queue_ms":60,"review_saved":false})
     );
+    assert_eq!(
+        items["events"][0]["payload"]["timing"]["review_saved"],
+        true
+    );
+    assert!(items["events"][0]["payload"]["timing"]["queue_ms"].is_null());
+    assert!(!items.to_string().contains("private-crop"));
     assert_eq!(items["events"][1]["payload"]["elapsed_ms"], 314);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM events WHERE payload LIKE '%timing%'")

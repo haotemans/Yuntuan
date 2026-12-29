@@ -107,6 +107,9 @@ pub struct PolicyTrace {
     pub participation: Option<String>,
     pub meme_plan: Option<serde_json::Value>,
     pub quick_reply: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compact: Option<&'static str>,
+    pub review_requested: bool,
     pub recent_tension: Option<i64>,
     pub memory_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
