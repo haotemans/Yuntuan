@@ -81,6 +81,7 @@ function Picker(props: {
 
 function RoleCard(props: {
   role: typeof roles[number], binding: Binding, providers: Provider[], colors: PaletteTokens, result?: TestResult,
+  briefPreview: boolean,
   update: (changes: Partial<Binding>) => void, test: () => void, locked: boolean,
 }) {
   const models = computed(() => {
@@ -106,7 +107,9 @@ function RoleCard(props: {
       <Picker colors={props.colors} label="思考强度" placeholder="服务商默认" items={reasoning}
         value={props.binding.effort} choose={effort => props.update({ effort })} />
       <Text style={{ fontSize: 12, lineHeight: 18, color: props.colors.muted }}>
-        {props.role.hint + '；实际效果取决于模型和服务商。'}
+        {props.briefPreview
+          ? '简述画面时，缩略图用 low 快速读取。原图、复看和聊天仍用 medium。'
+          : props.role.hint + '。实际效果取决于模型和服务商。'}
       </Text>
       <If when={props.role.id === 'agent_exec'}>
         <Picker colors={props.colors} label="工具协议" items={protocols}
@@ -478,6 +481,9 @@ export function Models(props: PageProps) {
                 <Each of={roles} key={role => role.id}>
                   {role => (
                     <RoleCard role={role()} colors={colors()} binding={draft().roles[role().id]} providers={draft().providers}
+                      briefPreview={role().id === 'bot_chat' && draft().roles.bot_chat.effort === 'medium'
+                        && draft().roles.decision.effort === 'low' && !!draft().roles.bot_chat.provider
+                        && draft().roles.bot_chat.provider === draft().roles.decision.provider}
                       result={results()[role().id]} locked={locked()} test={() => test(role().id)}
                       update={patch => configure(role().id, patch)} />
                   )}

@@ -454,7 +454,7 @@ async fn trace_latency_uses_the_first_real_delivery_in_the_same_chat() {
     .unwrap();
     for id in [10, 11] {
         sqlx::query("INSERT INTO events(kind,payload,ts) VALUES('DecisionMade',?,104)")
-            .bind(json!({"chat_id":"a","chat_type":"private","anchor_msg_id":id,"action":"reply","elapsed_ms":314}).to_string())
+            .bind(json!({"chat_id":"a","chat_type":"private","anchor_msg_id":id,"action":"reply","elapsed_ms":314,"policy":{"review_requested":true}}).to_string())
             .execute(&mut *c).await.unwrap();
     }
     sqlx::query("INSERT INTO llm_call_metrics(chat_id,anchor_msg_id,role,provider,model,elapsed_ms,queue_ms,created_at)
@@ -487,6 +487,15 @@ async fn trace_latency_uses_the_first_real_delivery_in_the_same_chat() {
     assert!(items["events"][0]["payload"]["timing"]["queue_ms"].is_null());
     assert!(!items.to_string().contains("private-crop"));
     assert_eq!(items["events"][1]["payload"]["elapsed_ms"], 314);
+    for (chat, id, code) in [("a",10,"timeout"), ("b",10,"image_source"), ("a",10,"private-detail"), ("a",11,"image_provider")] {
+        sqlx::query("INSERT INTO events(kind,payload,ts) VALUES('RuntimeFailure',?,105)")
+            .bind(json!({"chat_id":chat,"chat_type":"private","source_msg_id":id,"stage":"image_review","code":code}).to_string())
+            .execute(&mut *c).await.unwrap();
+    }
+    let failed = r.get("/api/events?kind=DecisionMade").await;
+    assert_eq!(failed["events"][1]["payload"]["timing"]["review_failure"], "timeout");
+    assert!(failed["events"][0]["payload"]["timing"]["review_failure"].is_null());
+    assert!(!failed.to_string().contains("private-detail"));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM events WHERE payload LIKE '%timing%'")
             .fetch_one(&mut *c)

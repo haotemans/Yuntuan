@@ -199,11 +199,11 @@ test('JSON details preserve valid data and report clipboard failure honestly', a
 
 test('a review request displays success only with a matching new pixel record', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 })
-  const trace = { requests: [], events: [true, false].map((saved, i) => ({
+  const trace = { requests: [], events: [true, false, false].map((saved, i) => ({
     ...events[0], id: 8 - i,
     payload: { ...events[0].payload, trigger: 'immediate', anchor_msg_id: 18 - i,
       policy: { compact: 'review_text', review_requested: true },
-      timing: { ...events[0].payload.timing, review_saved: saved } }
+      timing: { ...events[0].payload.timing, review_saved: saved, ...(i === 2 ? { review_failure: 'image_download', first_reply_secs: null } : {}) } }
   })) }
   const writes = await setup(page, false, trace)
   await page.goto('/trace')
@@ -214,6 +214,9 @@ test('a review request displays success only with a matching new pixel record', 
   await entries(page).nth(1).click()
   await expect(timing).toContainText('未取得复看记录')
   await expect(timing).not.toContainText('已重新读图')
+  await entries(page).nth(2).click()
+  await expect(timing).toContainText('无法读取原图')
+  await expect(timing).not.toContainText('未取得复看记录')
   expect(await timing.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   expect(writes).toEqual([])
 })

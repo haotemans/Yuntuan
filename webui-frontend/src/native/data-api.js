@@ -17,13 +17,23 @@ async function ledger(days) {
   const { data } = await api.get('/capabilities/ledger', { params: { days } })
   const nonnegative = n => Number.isSafeInteger(n) && n >= 0
   const counts = row => ['succeeded', 'failed', 'pending', 'unknown'].every(k => nonnegative(row?.[k]))
+  const time = row => row === null || (nonnegative(row?.count) && row.count > 0
+    && Number.isFinite(row.median_secs) && row.median_secs >= 0
+    && nonnegative(row.p90_secs) && row.p90_secs >= row.median_secs)
+  const roles = ['decision', 'chat', 'agent', 'other']
   const names = list => Array.isArray(list) && list.every(value => typeof value === 'string' && value.length)
   if (data?.days !== days || !nonnegative(data.to) || !counts(data.self?.calls) || !counts(data.unclassified)
-    || !['memories','models','files','images','reviews'].every(k => nonnegative(data.self[k]))
+    || !['memories','pending_memories','models','timed','files','images','reviews','failed_images','failed_reviews']
+      .every(k => nonnegative(data.self[k]))
+    || ![...roles, 'tokens'].every(k => nonnegative(data.self.usage?.[k]))
+    || !['recovered', 'failed'].every(k => nonnegative(data.self.truncation?.[k]))
+    || roles.reduce((n, k) => n + data.self.usage[k], 0) !== data.self.models
     || !['decision','chat','agent','sandbox'].every(k => typeof data.configured?.[k] === 'boolean')
     || !Array.isArray(data.channels) || !data.channels.every(row => names([row.id, row.state])
       && (row.declared === null || names(row.declared)) && counts(row.calls) && counts(row.deliveries)
-      && nonnegative(row.incoming) && nonnegative(row.replies))
+      && nonnegative(row.incoming) && nonnegative(row.replies) && nonnegative(row.turns) && row.turns <= row.replies
+      && time(row.response?.addressed) && time(row.response?.other)
+      && (row.response.addressed?.count ?? 0) + (row.response.other?.count ?? 0) === row.turns)
     || !Array.isArray(data.inventory) || !data.inventory.every(row => names([row.name]) && names(row.requires)
       && ['core','channel'].includes(row.category) && ['skill','tool'].includes(row.kind)
       && typeof row.enabled === 'boolean' && typeof row.scoped === 'boolean')
@@ -31,6 +41,7 @@ async function ledger(days) {
       && nonnegative(row.files) && nonnegative(row.revision) && nonnegative(row.ts))) throw Error()
   return {
     ...data, updated: fmtTs(data.to),
+    self: { ...data.self, tokensLabel: data.self.usage.tokens.toLocaleString('zh-CN') },
     handoffs: data.handoffs.map(row => ({
       ...row, date: fmtTs(row.ts), url: '/tasks?task=' + encodeURIComponent(row.task_id),
     })),

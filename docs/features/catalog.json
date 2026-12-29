@@ -310,6 +310,7 @@
         "crates/plugin-api/src/membership.rs",
         "crates/core/src/capabilities.rs",
         "crates/core/src/capabilities/ledger.rs",
+        "crates/core/src/capabilities/ledger/activity.rs",
         "crates/plugin-api/src/schema.rs",
         "crates/plugin-api/src/qzone.rs",
         "webui-frontend/src/native/PluginSettings.tsx",

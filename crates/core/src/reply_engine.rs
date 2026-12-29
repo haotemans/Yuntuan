@@ -1880,7 +1880,7 @@ pub async fn prepare_and_enqueue(
 
         let started = Instant::now();
         let ordinary = llm.chat(llm::Role::BotChat, &ctx.system, &ctx.user, false);
-        let mut raw = if retort {
+        let result = if retort {
             // Keep all completed primary results, including silence and errors.
             // Only a slow read can start a second generation. Neither one sends.
             let guard = freshness.as_ref().context("回怼必须绑定本轮消息")?;
@@ -1919,10 +1919,12 @@ pub async fn prepare_and_enqueue(
             result.context("回怼未取得生成结果")?
         } else {
             ordinary.await
-        }
-        .context("bot_chat 调用失败")?;
-        // 只对空正文重试一次，保留原快照；不重试工具调用、拒绝或网络错误。
-        if raw.trim().is_empty() && !social {
+        };
+        // A provider length stop never supplies usable text. Re-answer from
+        // the original snapshot once. Retorts already have their own budget.
+        let truncated = !retort && result.as_ref().is_err_and(|e| e.is::<llm::OutputTruncated>());
+        let empty = !social && result.as_ref().is_ok_and(|s| s.trim().is_empty());
+        let raw = if truncated || empty {
             if let Some(guard) = &freshness {
                 if let Some(reason) = guard
                     .reason(&engine.db_path, &msg.chat_type, &msg.chat_id, msg.msg_id)
@@ -1932,12 +1934,21 @@ pub async fn prepare_and_enqueue(
                     return Ok(());
                 }
             }
-            warn!(chat_id=%msg.chat_id, anchor_msg_id=msg.msg_id, "bot_chat 正文为空，使用同一上下文重试一次");
-            raw = llm
+            if truncated {
+                ctx.system.push_str("\n上次输出达到长度上限。根据本轮资料重新作答，直接给最重要的结论。只给一行纯文字，最多200字，不能返回执行请求、表情指令、链接或推理过程。");
+            }
+            warn!(chat_id=%msg.chat_id, anchor_msg_id=msg.msg_id, truncated, "bot_chat 未取得完整正文，重试一次");
+            let retry = llm
                 .chat(llm::Role::BotChat, &ctx.system, &ctx.user, false)
                 .await
-                .context("bot_chat 空正文重试失败")?;
-        }
+                .context("bot_chat 正文重试失败")?;
+            if truncated && !crate::decision::safe_line(retry.trim(), 200) {
+                anyhow::bail!("bot_chat 截断后的重试未返回有效的简短正文");
+            }
+            retry
+        } else {
+            result.context("bot_chat 调用失败")?
+        };
         info!(
             chat_id = %msg.chat_id,
             anchor_msg_id = msg.msg_id,
@@ -2414,7 +2425,15 @@ mod tests {
                         serde_json::from_str(body["messages"][1]["content"].as_str().unwrap())
                             .unwrap();
                     let kind = context["anchor"]["text"].as_str().unwrap();
-                    if kind != "answer-execute" {
+                    if kind.starts_with("length-") {
+                        let system = body["messages"][0]["content"].as_str().unwrap();
+                        assert_eq!(body["tool_choice"], "none");
+                        assert!(!body.to_string().contains("截断片段"));
+                        if !system.contains("上次输出达到长度上限") || kind == "length-twice" {
+                            return axum::Json(json!({"choices":[{"finish_reason":"length","message":{"content":"截断片段"}}]}));
+                        }
+                    }
+                    if kind != "answer-execute" && !kind.starts_with("length-") {
                         assert!(body["messages"][0]["content"]
                             .as_str()
                             .unwrap()
@@ -2430,9 +2449,10 @@ mod tests {
                     }
                     let raw = match kind {
                         "empty" => String::new(),
-                        "execute" | "answer-execute" => {
+                        "execute" | "answer-execute" | "length-execute" => {
                             json!({"type":"execution_request","goal":"生成图片"}).to_string()
                         }
+                        "length-answer" => "完整的短答".into(),
                         "long" => "啊".repeat(241),
                         _ => "头发先记账。‖这图值得。".into(),
                     };
@@ -2458,17 +2478,20 @@ mod tests {
             tx,
             abort: idle.abort_handle(),
         };
-        for (index, kind) in [
+        for kind in [
             "normal",
             "empty",
             "execute",
             "long",
             "answer-execute",
+            "length-answer",
+            "length-twice",
+            "length-execute",
             "superseded",
         ]
         .iter()
-        .enumerate()
         {
+            let before = calls.load(Ordering::SeqCst);
             conn.execute("INSERT INTO messages(chat_id,chat_type,sender_pid,text,ts) VALUES('123','group','p_1',?1,unixepoch())",params![kind]).await.unwrap();
             let msg = MessageReceivedPayload {
                 msg_id: conn.last_insert_rowid().await.unwrap(),
@@ -2491,7 +2514,7 @@ mod tests {
             )
             .await
             .unwrap();
-            let out:DecisionOutput=serde_json::from_value(json!({"action":"reply","reply_mode":if *kind=="answer-execute" {"answer"} else {"social"},"mood":"calm","mention":false,"reply_len":"short","reason":"测试自然接话"})).unwrap();
+            let out:DecisionOutput=serde_json::from_value(json!({"action":"reply","reply_mode":if *kind=="answer-execute" || kind.starts_with("length-") {"answer"} else {"social"},"mood":"calm","mention":false,"reply_len":"short","reason":"测试自然接话"})).unwrap();
             let result = prepare_and_enqueue(
                 &engine,
                 &snapshot,
@@ -2506,10 +2529,10 @@ mod tests {
             .await;
             assert_eq!(
                 calls.load(Ordering::SeqCst),
-                index + 1,
-                "自然接话不为留空补调模型"
+                before + if kind.starts_with("length-") { 2 } else { 1 },
+                "{kind}"
             );
-            if *kind == "normal" {
+            if matches!(*kind, "normal" | "length-answer") {
                 result.unwrap();
                 let EngineCommand::Enqueue(job) = rx.try_recv().unwrap() else {
                     panic!("expected reply job")
@@ -2519,7 +2542,7 @@ mod tests {
                     panic!("expected bubbles")
                 };
                 assert_eq!(bubbles.len(), 1);
-                assert!(bubbles[0].text.contains("这图值得"));
+                assert!(bubbles[0].text.contains(if *kind == "normal" { "这图值得" } else { "完整的短答" }));
             } else if *kind == "superseded" {
                 result.unwrap();
                 assert!(

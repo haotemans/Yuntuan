@@ -2,7 +2,8 @@
 //! additional evidence, never a replacement for the full image or a correction.
 use super::*;
 mod target;
-pub(super) use target::{requested, transcription_requested};
+pub(crate) use target::requested;
+pub(super) use target::transcription_requested;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,6 +116,7 @@ async fn recognize(
     llm: &LlmGateway,
     q: &Review,
     pixels: &[u8],
+    copy: bool,
     focus: Option<&[u8]>,
     attempts: &mut u8,
 ) -> Result<Observation, &'static str> {
@@ -124,7 +126,7 @@ async fn recognize(
         llm,
         &user,
         pixels,
-        if q.direct_copy() {
+        if copy || q.direct_copy() {
             inference::View::Copy(q.expected_chars())
         } else {
             inference::View::Detail
@@ -140,7 +142,7 @@ async fn read(
     llm: &LlmGateway,
     msg: &MessageReceivedPayload,
     q: &Review,
-    local_count: Option<usize>,
+    copy: bool,
     attempts: &mut u8,
 ) -> Result<Value, &'static str> {
     let mut conn = crate::db::connect(db).await.map_err(|_| "image_storage")?;
@@ -174,16 +176,16 @@ async fn read(
         .map_err(|_| "image_source")?;
     // Always verify the original before either reader sees the crop. Both
     // readers must pass the same transactional checks before we can reply.
-    let local = match local_count {
+    let local = match q.expected_chars().filter(|_| copy) {
         Some(count) => ocr::label(&pixels, count).await,
         None => None,
     };
     let observed = match local {
         Some(ocr::Label::Verified(observation)) => observation,
         Some(ocr::Label::Focus(strip)) => {
-            recognize(llm, q, &pixels, Some(&strip), attempts).await?
+            recognize(llm, q, &pixels, copy, Some(&strip), attempts).await?
         }
-        None => recognize(llm, q, &pixels, None, attempts).await?,
+        None => recognize(llm, q, &pixels, copy, None, attempts).await?,
     };
     let failure = "image_storage";
     let mut conn = crate::db::connect(db).await.map_err(|_| failure)?;
@@ -211,29 +213,27 @@ pub(crate) async fn inspect(
     s: &mut ReplySnapshot,
     q: &Review,
     copy: bool,
-) {
+) -> Option<&'static str> {
     if !q.valid(msg, s) {
-        return;
+        return Some("image_source");
     }
     let started = std::time::Instant::now();
     let mut attempts = 0;
-    let local_count = if copy
+    let copy = copy
         && q.request_quote.trim() == msg.text.trim()
         && s.visual_context.iter().any(|v| {
             v["source_msg_id"] == q.source_msg_id
                 && v["image_index"] == q.image_index
                 && v["correction"].is_null()
-        }) {
-        q.expected_chars()
-    } else {
-        None
-    };
+        });
     let result = tokio::time::timeout(
         Duration::from_secs(38),
-        read(db, llm, msg, q, local_count, &mut attempts),
+        read(db, llm, msg, q, copy, &mut attempts),
     )
     .await;
-    let mut detail = match result.unwrap_or(Err("timeout")) {
+    let result = result.unwrap_or(Err("timeout"));
+    let failure_code = result.as_ref().err().copied();
+    let mut detail = match result {
         Ok(v) => v,
         Err(failure) => {
             tracing::warn!(
@@ -263,4 +263,5 @@ pub(crate) async fn inspect(
     {
         image["detail"] = detail;
     }
+    failure_code
 }

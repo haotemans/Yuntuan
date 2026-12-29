@@ -20,9 +20,9 @@ const PROMPT: &str = "每图一行，只输出 图号|简体中文描述。简�
 // A question mark rejects just that slot. Broken numbering rejects the whole set.
 type Results = Result<Vec<Option<Observation>>, (&'static str, bool)>;
 
-// A provider can support individual images while explicitly rejecting
-// multiple image parts. Other permanent errors (including auth) never retry.
-fn single_only(e: &anyhow::Error) -> bool {
+// A provider can support the full image but reject the thumbnail request's
+// image count or effort. Only those mismatches permit the ordinary read.
+fn preview_incompatible(e: &anyhow::Error) -> bool {
     let Some(http) = e.downcast_ref::<crate::llm::HttpFailure>() else {
         return false;
     };
@@ -36,6 +36,8 @@ fn single_only(e: &anyhow::Error) -> bool {
         "at most 1 image",
         "multiple images are not supported",
         "too many images",
+        "reasoning_effort",
+        "reasoning effort",
         "只支持单张",
         "最多一张图片",
     ]
@@ -152,7 +154,7 @@ impl<'a> Plan<'a> {
                 let raw = llm.observe_scenes(PROMPT, &previews).await.map_err(|e| {
                     (
                         "image_provider",
-                        inference::retryable(&e) || single_only(&e),
+                        inference::retryable(&e) || preview_incompatible(&e),
                     )
                 })?;
                 parse(&raw, count)
@@ -230,17 +232,19 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
-    fn only_explicit_single_image_limits_can_downgrade_a_permanent_error() {
+    fn only_explicit_preview_incompatibilities_can_downgrade_a_permanent_error() {
         let http = |status, detail: &str| {
             anyhow::Error::new(crate::llm::HttpFailure {
                 status,
                 detail: detail.to_string(),
             })
         };
-        assert!(single_only(&http(400, "Only one image supported")));
-        assert!(!single_only(&http(422, "invalid arguments")));
+        assert!(preview_incompatible(&http(400, "Only one image supported")));
+        assert!(preview_incompatible(&http(422, "unsupported reasoning_effort")));
+        assert!(!preview_incompatible(&http(422, "invalid arguments")));
         for status in [401, 403, 429] {
-            assert!(!single_only(&http(status, "Only one image supported")));
+            assert!(!preview_incompatible(&http(status, "Only one image supported")));
+            assert!(!preview_incompatible(&http(status, "reasoning_effort")));
         }
     }
 

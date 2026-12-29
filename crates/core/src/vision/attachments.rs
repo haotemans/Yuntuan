@@ -20,6 +20,7 @@ struct Entry {
     index: i64,
     url: String,
     bytes: Vec<u8>,
+    directed: bool,
     expires: Instant,
 }
 
@@ -91,6 +92,7 @@ impl Attachments {
                             index,
                             url,
                             bytes,
+                            directed: false,
                             expires: Instant::now() + TTL,
                         });
                     }
@@ -121,18 +123,35 @@ impl Attachments {
                 index,
                 url: url.into(),
                 bytes: bytes.to_vec(),
+                directed: true,
                 expires: Instant::now() + TTL,
             });
         }
     }
 
     fn insert(self: &Arc<Self>, item: Entry) {
+        if item.bytes.len() > MAX_BYTES {
+            return;
+        }
         let mut entries = self.entries.lock().unwrap();
         let start_cleanup = entries.is_empty();
+        let now = Instant::now();
+        entries.retain(|e| e.expires > now);
+        if let Some(pos) = entries.iter().position(|e| {
+            e.chat == item.chat && e.kind == item.kind && e.message == item.message
+                && e.index == item.index && e.url == item.url
+        }) {
+            // A late prefetch must never displace bytes we already used.
+            if entries[pos].directed || !item.directed {
+                return;
+            }
+            entries.remove(pos);
+        }
         entries.push_back(item);
         let mut size: usize = entries.iter().map(|e| e.bytes.len()).sum();
         while entries.len() > MAX_FILES || size > MAX_BYTES {
-            if let Some(old) = entries.pop_front() {
+            let remove = entries.iter().position(|e| !e.directed).unwrap_or(0);
+            if let Some(old) = entries.remove(remove) {
                 size -= old.bytes.len();
             } else {
                 break;
@@ -163,9 +182,9 @@ impl Attachments {
         index: i64,
         url: &str,
     ) -> Option<Vec<u8>> {
-        let entries = self.entries.lock().unwrap();
+        let mut entries = self.entries.lock().unwrap();
         entries
-            .iter()
+            .iter_mut()
             .rev()
             .find(|e| {
                 e.expires > Instant::now()
@@ -175,7 +194,10 @@ impl Attachments {
                     && e.index == index
                     && e.url == url
             })
-            .map(|e| e.bytes.clone())
+            .map(|e| {
+                e.directed = true;
+                e.bytes.clone()
+            })
     }
 }
 
@@ -257,6 +279,7 @@ mod tests {
                 index: 0,
                 url: url.into(),
                 bytes: vec![1, 2, 3],
+                directed: false,
                 expires: Instant::now() + TTL,
             })
         };
@@ -272,10 +295,17 @@ mod tests {
         ] {
             assert!(cache.get(chat, kind, id, index, u).is_none());
         }
+        store(1);
+        assert_eq!(cache.entries.lock().unwrap().len(), 1);
         for id in 2..=33 {
             store(id)
         }
+        // Slot 1 was used. Evict an idle prefetch, without extending slot 1's TTL.
+        assert!(cache.get("room", "group", 1, 0, url).is_some());
+        assert!(cache.get("room", "group", 2, 0, url).is_none());
+        tokio::time::advance(Duration::from_secs(292)).await;
         assert!(cache.get("room", "group", 1, 0, url).is_none());
+        assert!(cache.get("room", "group", 33, 0, url).is_some());
         tokio::time::advance(TTL + Duration::from_secs(1)).await;
         tokio::task::yield_now().await;
         assert!(cache.get("room", "group", 33, 0, url).is_none());

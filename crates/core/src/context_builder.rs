@@ -260,6 +260,43 @@ pub async fn capture_reply_snapshot(
     if next.is_some() {
         limitations.push("引用链仅展开三层，更早部分未读取。".into());
     }
+    // Our outgoing text bubbles record their local anchor, not a platform
+    // reply_to. Follow that exact edge even after the picture leaves k_init.
+    // A new picture in the room or a quoted preview cannot supply this edge.
+    if let [answer] = quotes.as_slice() {
+        if answer.person_id == "self"
+            && !answer.has_image
+            && answer.reply_to_external_id.is_none()
+            && !anchor.has_image
+            && crate::vision::review_requested(&anchor.text)
+        {
+            if let Some(id) = answer.reply_anchor_id.filter(|id| *id < answer.msg_id) {
+                let source = sqlx::query(&format!(
+                    "SELECT {MESSAGE_COLUMNS} FROM messages WHERE msg_id=? AND chat_id=? AND chat_type=?
+                     AND sender_pid=? AND sender_bot=0 AND sender_pid<>'self'"
+                ))
+                .bind(id)
+                .bind(&anchor.chat_id)
+                .bind(&anchor.chat_type)
+                .bind(&anchor.sender_pid)
+                .fetch_optional(&mut *tx)
+                .await?
+                .as_ref()
+                .map(row_message)
+                .transpose()?;
+                if let Some(source) = source {
+                    if source.has_image {
+                        quotes.push(source);
+                    } else if let Some(external) = source.reply_to_external_id {
+                        let photo = quoted(&mut tx, &anchor.chat_id, &anchor.chat_type, external, id).await?;
+                        if let Some(photo) = photo.filter(|m| m.has_image && m.person_id == anchor.sender_pid) {
+                            quotes.extend([source, photo]);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let mut st = tx.prepare(&format!(
         "SELECT {MESSAGE_COLUMNS} FROM messages WHERE chat_id=?1 AND chat_type=?2 AND msg_id<=?3 ORDER BY msg_id DESC LIMIT ?4"
     )).await?;

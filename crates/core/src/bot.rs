@@ -451,7 +451,8 @@ async fn handle_inner(
             };
             // 成本闸热应用：prefilter 槽 → gateway（每条对齐一次，换槽/调参即生效）
             gw.set_cost_per_min(pf.decision_cost_per_min.max(1) as usize);
-            let mut photo = None;
+            use futures_util::FutureExt;
+            let mut photo = futures_util::future::ready(None).boxed();
             if decision::is_directed(m, &snapshot) {
                 let observed = {
                     let attached = snapshot
@@ -459,7 +460,6 @@ async fn handle_inner(
                         .iter()
                         .filter(|v| v["reference_kind"] == "attached")
                         .count();
-                    use futures_util::FutureExt;
                     let intent = decision::compact::photo(&gw, m, &snapshot).shared();
                     let caption = (1..=3).contains(&attached).then(|| {
                         intent
@@ -479,19 +479,17 @@ async fn handle_inner(
                             caption,
                         ),
                     );
-                    tokio::pin!(observe, intent);
-                    // A cache hit can refer to an earlier question. Once the
-                    // reads finish, never wait for a classifier we cannot use.
-                    let (result, classified) = tokio::select! {
-                        result = &mut observe => (result, None),
-                        value = &mut intent => (observe.await, Some(value)),
+                    tokio::pin!(observe);
+                    let result = tokio::select! {
+                        result = &mut observe => result,
+                        _ = intent.clone() => observe.await,
                     };
                     if matches!(&result, Ok(Ok(stats)) if attached > 0 && attached == stats.fresh + stats.failed)
                     {
-                        photo = match classified {
-                            Some(value) => value,
-                            None => intent.await,
-                        };
+                        // Let the short path await the remaining intent read
+                        // under the same deadline as ordinary routing. Cached
+                        // observations never answer a new request directly.
+                        photo = intent.boxed();
                     }
                     result
                 };
@@ -560,7 +558,7 @@ async fn execute_outcome(
 ) {
     for route_turn in 0..3 {
         let mut quick = outcome.output.quick_reply.is_some();
-        if !quick {
+        if !quick && !outcome.output.reply_mode.is_social() {
             crate::tools::discovery::refresh(
                 &deps.db_path,
                 deps.tools_registry.as_ref(),
@@ -570,17 +568,13 @@ async fn execute_outcome(
             .await;
             // Re-read the accepted source event, then project only the Router-selected topic.
             snapshot.working_context.clear();
-            if let Ok(mut c) = crate::db::connect(&deps.db_path).await {
-                if let Ok(rows) = crate::working_context::view(&mut c, m, snapshot.cutoff).await {
-                    snapshot.working_context = rows
-                        .into_iter()
-                        .filter(|v| {
-                            outcome
-                                .output
-                                .focus_context_id
-                                .is_some_and(|id| v["context_id"] == id)
-                        })
-                        .collect();
+            if let Some(id) = outcome.output.focus_context_id {
+                if let Ok(mut c) = crate::db::connect(&deps.db_path).await {
+                    if let Ok(rows) = crate::working_context::view(&mut c, m, snapshot.cutoff).await {
+                        snapshot.working_context = rows.into_iter()
+                            .filter(|v| v["context_id"] == id)
+                            .collect();
+                    }
                 }
             }
         }
@@ -595,10 +589,18 @@ async fn execute_outcome(
         if route_turn == 0 {
             if let Some(review) = outcome.output.image_review.as_ref() {
                 let copy = outcome.policy.compact == Some("review_text");
-                crate::vision::inspect(&deps.db_path, &gw, m, &mut snapshot, review, copy).await;
-                if copy {
+                if let Some(code) = crate::vision::inspect(&deps.db_path, &gw, m, &mut snapshot, review, copy).await {
+                    deps.bus.publish(Event::RuntimeFailure {
+                        chat_id: m.chat_id.clone(),
+                        chat_type: m.chat_type.clone(),
+                        source_msg_id: m.msg_id,
+                        stage: "image_review",
+                        code,
+                    });
+                }
+                if matches!(outcome.policy.compact, Some("review" | "review_text")) {
                     outcome.output.quick_reply =
-                        decision::compact::transcription(&snapshot, review);
+                        decision::compact::review_answer(&snapshot, review, copy);
                     quick = outcome.output.quick_reply.is_some();
                 }
             }

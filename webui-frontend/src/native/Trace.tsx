@@ -30,7 +30,12 @@ const scopes: Record<string, string> = { self: '云团专属', other: '其他图
 const heat: Record<string, string> = { quiet: '群聊安静', warming: '群聊渐热', lively: '群聊活跃', crowded: '群聊密集' }
 const actions: Record<string, string> = { reply: '回应', ignore: '保持安静', send_meme: '发表情', start_task: '派发任务', invoke_skill: '调用技能' }
 const triggers: Record<string, string> = { periodic: '群聊批次', immediate: '即时请求', task_result: '任务回聊', chat_loop: '聊天转路由' }
-const compactModes: Record<string, string> = { social: '闲聊短答', image: '直接读图', image_text: '直接抄字', review: '局部复看', review_text: '复看文字' }
+const compactModes: Record<string, string> = { social: '闲聊短答', exchange: '引用接话', image: '直接读图', image_text: '直接抄字', review: '局部复看', review_text: '复看文字' }
+const reviewFailures: Record<string, string> = {
+  timeout: '复看超时', image_source: '原图已变化或不可用', image_download: '无法读取原图',
+  image_decode: '原图解码失败', image_provider: '视觉服务调用失败', image_storage: '复看记录保存失败',
+  invalid_observation: '识别结果不可靠', character_count: '识别字符数不符'
+}
 const inline = { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 } as const
 
 function trigger(p: Row['payload']) {
@@ -81,8 +86,8 @@ function Decision(props: Theme & { row: Row }) {
             <If when={p().timing?.review_saved}>
               <Badge colors={props.colors} color={props.colors.ok} text="已重新读图" />
             </If>
-            <If when={policy()?.review_requested && p().timing?.review_saved === false && p().timing?.first_reply_secs != null}>
-              <Badge colors={props.colors} color={props.colors.danger} text="未取得复看记录" />
+            <If when={policy()?.review_requested && p().timing?.review_saved === false && (p().timing?.first_reply_secs != null || !!p().timing?.review_failure)}>
+              <Badge colors={props.colors} color={props.colors.danger} text={reviewFailures[p().timing?.review_failure] || '未取得复看记录'} />
             </If>
             <If when={p().timing?.first_reply_secs != null}>
               <Label colors={props.colors} strong text={'首条回复 ' + seconds(p().timing?.first_reply_secs)} />

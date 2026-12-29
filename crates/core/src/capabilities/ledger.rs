@@ -12,6 +12,8 @@ use sqlx::{Connection, Row, SqliteConnection};
 use std::collections::BTreeMap;
 use yuantuan_plugin_api::PluginCategory;
 
+mod activity;
+
 #[derive(Default, Serialize)]
 struct Counts {
     succeeded: i64,
@@ -38,6 +40,8 @@ struct Channel {
     declared: Option<&'static [Capability]>,
     incoming: i64,
     replies: i64,
+    turns: i64,
+    response: activity::Response,
     calls: Counts,
     deliveries: Counts,
 }
@@ -50,6 +54,8 @@ impl Channel {
             declared: platform::declared(id).map(|spec| spec.capabilities),
             incoming: 0,
             replies: 0,
+            turns: 0,
+            response: activity::Response::default(),
             calls: Counts::default(),
             deliveries: Counts::default(),
         }
@@ -194,6 +200,7 @@ pub async fn snapshot(
         channel.incoming += row.try_get::<i64, _>("incoming")?;
         channel.replies += row.try_get::<i64, _>("replies")?;
     }
+    activity::first_replies(&mut tx, &mut books, start, now).await?;
     for row in sqlx::query(
         "SELECT t.chat_id, CASE
             WHEN o.state='sent' AND length(trim(o.receipt))>0 THEN 'succeeded'
@@ -203,15 +210,29 @@ pub async fn snapshot(
     ).bind(start).bind(now).fetch_all(&mut *tx).await? {
         book(&mut books, row.try_get("chat_id")?).deliveries.add(row.try_get("outcome")?,row.try_get("n")?);
     }
+    let usage = activity::usage(&mut tx, start, now).await?;
+    // A full token budget alone does not establish a provider length stop.
+    let (recovered, unresolved): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE outcome='recovered'), count(*) FILTER (WHERE outcome='failed')
+         FROM (SELECT CASE WHEN json_valid(payload) THEN json_extract(payload,'$.policy.length_recovery') END AS outcome
+               FROM events WHERE kind='DecisionMade' AND ts BETWEEN ?1 AND ?2 AND instr(payload,'length_recovery')>0)"
+    ).bind(start).bind(now).fetch_one(&mut *tx).await?;
     let metrics = sqlx::query(&format!(
-        "SELECT (SELECT count(*) FROM llm_call_metrics WHERE created_at BETWEEN ?1 AND ?2) AS models,
+        "SELECT (SELECT count(*) FROM llm_call_metrics WHERE created_at BETWEEN ?1 AND ?2) AS timed,
             (SELECT count(*) FROM self_memories s WHERE s.status='active' AND {}) AS memories,
+            (SELECT count(*) FROM self_memories s WHERE s.status='pending' AND {}) AS pending_memories,
             (SELECT count(*) FROM task_artifacts WHERE state='ready' AND created_at BETWEEN ?1 AND ?2) AS files,
             (SELECT count(*) FROM message_images i JOIN messages m USING(msg_id)
               WHERE i.status='ready' AND i.content_hash IS NOT NULL AND i.meme_id IS NULL AND json_valid(i.observation)
                 AND m.sender_pid!='self' AND m.sender_bot=0 AND i.observed_at BETWEEN ?1 AND ?2) AS images,
+            (SELECT count(*) FROM message_images i JOIN messages m USING(msg_id)
+              WHERE i.status='failed' AND i.meme_id IS NULL AND m.sender_pid!='self' AND m.sender_bot=0
+                AND i.observed_at BETWEEN ?1 AND ?2) AS failed_images,
+            (SELECT count(*) FROM events WHERE kind='RuntimeFailure' AND ts BETWEEN ?1 AND ?2
+              AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.stage') END='image_review') AS failed_reviews,
             (SELECT count(*) FROM image_reviews i JOIN messages m ON m.msg_id=i.review_msg_id
               WHERE m.ts BETWEEN ?1 AND ?2) AS reviews",
+        crate::memory::library::VISIBLE,
         crate::memory::library::VISIBLE
     )).bind(start).bind(now).fetch_one(&mut *tx).await?;
     let mut handoffs = Vec::new();
@@ -228,8 +249,11 @@ pub async fn snapshot(
     }
     tx.commit().await?;
     Ok(json!({"from":start,"to":now,"days":days,"inventory":items,
-        "self":{"calls":own,"models":metrics.try_get::<i64,_>("models")?,"memories":metrics.try_get::<i64,_>("memories")?,
+        "self":{"calls":own,"models":usage.total(),"usage":usage,"timed":metrics.try_get::<i64,_>("timed")?,
+          "truncation":{"recovered":recovered,"failed":unresolved},
+          "memories":metrics.try_get::<i64,_>("memories")?,"pending_memories":metrics.try_get::<i64,_>("pending_memories")?,
           "files":metrics.try_get::<i64,_>("files")?,"images":metrics.try_get::<i64,_>("images")?,
+          "failed_images":metrics.try_get::<i64,_>("failed_images")?,"failed_reviews":metrics.try_get::<i64,_>("failed_reviews")?,
           "reviews":metrics.try_get::<i64,_>("reviews")?},
         "channels":books.into_values().collect::<Vec<_>>(),
         "unclassified":unclassified,"handoffs":handoffs}))
@@ -239,6 +263,54 @@ pub async fn snapshot(
 mod tests {
     use super::*;
     use crate::db::{self, SqliteExt};
+
+    #[tokio::test]
+    async fn usage_and_first_replies_have_separate_clocks_and_no_double_counts() -> Result<()> {
+        let mut c = db::Connection::open_in_memory().await?;
+        db::migrate(&mut c).await?;
+        c.execute_batch(r#"
+            INSERT INTO llm_usage(ts,role,model,total_tokens) VALUES
+              (13600,'decision','private-model',900),(13601,'decision','private-model',50),
+              (99900,'bot_chat','private-model',10),(99901,'agent_exec','private-model',30),
+              (100000,'old-role','private-model',20),(100001,'bot_chat','private-model',900);
+            INSERT INTO llm_call_metrics(chat_id,anchor_msg_id,role,provider,model,elapsed_ms,queue_ms,created_at)
+            VALUES ('42',10,'chat','private-host','private-model',5,1,99900);
+            INSERT OR IGNORE INTO persons(person_id,first_seen,last_seen) VALUES ('p',1,1),('self',1,1);
+            INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,ts,at_me,reply_anchor_id) VALUES
+              (1,'42','group','p',13550,0,NULL),(2,'42','group','self',13600,0,1),
+              (3,'42','group','self',13601,0,1),
+              (4,'42','group','p',13600,1,NULL),(5,'42','group','self',13603,0,4),
+              (6,'42','group','self',13605,0,4),
+              (7,'42','group','p',90000,1,NULL),(8,'42','group','self',90008,0,7),
+              (9,'42','group','p',99900,0,NULL),(10,'42','group','self',99920,0,9),
+              (11,'42','group','p',99990,1,NULL),(12,'42','private','self',99993,0,11),
+              (13,'43','group','self',99994,0,11),(14,'42','group','self',100001,0,11);
+            INSERT INTO events(kind,payload,ts) VALUES
+              ('RuntimeFailure','{"stage":"image_review","code":"timeout"}',99999),
+              ('DecisionMade','{"policy":{"length_recovery":"recovered"}}',99999),
+              ('DecisionMade','{"policy":{"length_recovery":"failed"}}',99999),
+              ('DecisionMade','{"policy":{"length_recovery":"failed"}}',13600),
+              ('DecisionMade','{"policy":{"length_recovery":"other"}}',99999),
+              ('DecisionMade','{"retries":1}',99999),
+              ('RuntimeFailure','{"stage":"chat"}',99998);
+            PRAGMA query_only=ON;
+        "#).await?;
+        let view = snapshot(&mut c, &Registry::new(), &SkillRegistry::new(), vec![], 1, 100000).await?;
+        let own = &view["self"];
+        assert_eq!(own["models"], 4);
+        assert_eq!(own["usage"], json!({"decision":1,"chat":1,"agent":1,"other":1,"tokens":110}));
+        assert_eq!(own["timed"], 1);
+        assert_eq!(own["truncation"], json!({"recovered":1,"failed":1}));
+        assert_eq!(own["failed_reviews"], 1);
+        assert!(!view.to_string().contains("private-"));
+        let channel = view["channels"].as_array().unwrap().iter().find(|r| r["id"]=="onebot").unwrap();
+        assert_eq!(channel["turns"], 3);
+        assert_eq!(channel["replies"], 7);
+        assert_eq!(channel["response"]["addressed"], json!({"count":2,"median_secs":5.5,"p90_secs":8}));
+        assert_eq!(channel["response"]["other"]["count"], 1);
+        assert_eq!(channel["response"]["other"]["p90_secs"], 20);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn upgrade_and_projection_keep_owners_destinations_and_receipts_independent() -> Result<()>

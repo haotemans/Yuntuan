@@ -247,17 +247,19 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     let file = dir.join("chat-media/0000000000000001.bin");
     let original = std::fs::read(&file).unwrap();
     std::fs::write(&file, pixels(100, 40, 77)).unwrap();
-    inspect(&db, &gw, &msg, &mut s, &q, false).await;
+    assert_eq!(inspect(&db, &gw, &msg, &mut s, &q, false).await, Some("image_source"));
     assert_eq!(calls.load(Ordering::SeqCst), 3);
     assert_eq!(s.visual_context[1]["detail"]["status"], "unavailable");
     assert_eq!(s.visual_context[1]["detail"]["failure"], "image_source");
     assert_eq!(s.visual_context[1]["detail"]["attempts"], 0);
     assert_eq!(s.visual_context[1]["detail"]["this_turn"], true);
-    let transcribe = crate::decision::compact::transcription;
+    let transcribe = |s: &ReplySnapshot, q: &Review| crate::decision::compact::review_answer(s, q, true);
     assert!(transcribe(&s, &q).unwrap().contains("重新读取原图"));
     assert_eq!(s.visual_context[1]["observation"]["summary"], "whole-1");
     std::fs::write(&file, original).unwrap();
-    inspect(&db, &gw, &msg, &mut s, &q, false).await;
+    assert_eq!(inspect(&db, &gw, &msg, &mut s, &q, false).await, None);
+    assert_eq!(crate::decision::compact::review_answer(&s, &q, false).as_deref(), Some("detail-1"));
+    assert!(transcribe(&s, &q).is_none());
     assert_eq!(
         s.visual_context[1]["detail"]["observation"]["summary"],
         "detail-1"
@@ -281,7 +283,7 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
             .unwrap() = value;
         assert!(transcribe(&changed, &q).is_none());
     }
-    assert!(read(&db, &gw, &msg, &q, None, &mut 0).await.is_err());
+    assert!(read(&db, &gw, &msg, &q, false, &mut 0).await.is_err());
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     let earlier = context(&mut c, chat, "private", 1, &[1]).await.unwrap();
     assert!(earlier[1]["detail"].is_null());
@@ -308,6 +310,17 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
         .unwrap();
     assert_eq!(retry.visual_context[1]["status"], "failed");
     retry.quick_voice = Some("我是云团".into());
+    let quoted = MessageReceivedPayload { reply_to: Some(123), ..msg.clone() };
+    let mut quoted_snapshot = retry.clone();
+    quoted_snapshot.quoted_messages = vec![snap.anchor.clone()];
+    quoted_snapshot.anchor.reply_to_external_id = Some(123);
+    quoted_snapshot.addressing["quoted_message_id"] = json!(1);
+    for slot in &mut quoted_snapshot.visual_context {
+        slot["reference_kind"] = json!("quoted");
+    }
+    assert!(crate::decision::compact::eligible(&gw, &quoted, &quoted_snapshot));
+    quoted_snapshot.quoted_messages[0].person_id = "other".into();
+    assert!(!crate::decision::compact::eligible(&gw, &quoted, &quoted_snapshot));
     let outcome = crate::decision::decide(
         &db,
         &gw,
@@ -324,7 +337,7 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     let selected = outcome.output.image_review.unwrap();
     assert_eq!(selected.image_index, 1);
     assert!(!observe(&db, &gw, &msg, &retry).await.unwrap());
-    inspect(&db, &gw, &msg, &mut retry, &selected, true).await;
+    assert_eq!(inspect(&db, &gw, &msg, &mut retry, &selected, true).await, None);
     assert_eq!(calls.load(Ordering::SeqCst), 5);
     assert_eq!(retry.visual_context[1]["detail"]["status"], "ready");
     assert_eq!(retry.visual_context[1]["detail"]["this_turn"], true);
@@ -339,12 +352,54 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
 }
 
 #[tokio::test]
+async fn a_verified_answer_leads_back_to_its_own_photo_even_outside_recent_context() {
+    let db = std::env::temp_dir().join(format!("yt-photo-quote-{}.db", rand::random::<u64>()));
+    let mut c = crate::db::connect(&db).await.unwrap();
+    crate::db::migrate(&mut c).await.unwrap();
+    c.execute_batch(r#"
+        INSERT INTO persons(person_id,first_seen,last_seen) VALUES('user',1,1),('other',1,1),('self',1,1);
+        INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts,has_image,external_msg_id,reply_anchor_id,reply_to) VALUES
+            (1,'42','group','user','这是什么图',1001,1,101,NULL,NULL),
+            (2,'42','group','self','有圆形',1002,0,102,1,NULL),
+            (3,'42','group','other','这是什么图',1003,1,103,NULL,NULL),
+            (4,'42','group','user','再看一下',1004,0,104,NULL,102);
+        INSERT INTO message_images(msg_id,image_index,url,content_hash,status,observation) VALUES
+            (1,0,'','hash1','ready','{"summary":"圆形","visible_text":"","uncertainty":""}'),
+            (3,0,'','hash3','ready','{"summary":"方形","visible_text":"","uncertainty":""}');
+    "#).await.unwrap();
+    let mut m = MessageReceivedPayload {
+        msg_id: 4, chat_id: "42".into(), chat_type: "group".into(), sender_pid: "user".into(),
+        text: "再看一下".into(), ts: 1004, has_image: false, at_me: true, image_urls: vec![],
+        reply_to: Some(102), sender_bot: false,
+    };
+    let cfg = crate::context_builder::ContextCfg { k_init: 1, ..Default::default() };
+    let mut snapshot = capture_reply_snapshot(&db, &m, 4, &cfg).await.unwrap();
+    assert_eq!(snapshot.quoted_messages[0].msg_id, 2);
+    let q = Review::explicit(&m, &snapshot).unwrap();
+    assert_eq!((q.source_msg_id,q.region.as_str()), (1,"full"));
+    for text in ["别再看一下", "再看一下代码", "再看一下第二张图"] {
+        m.text = text.into();
+        snapshot.anchor.text = text.into();
+        assert!(Review::explicit(&m, &snapshot).is_none(), "{text}");
+    }
+    m.text = "再看一下".into();
+    c.execute_batch("UPDATE messages SET reply_anchor_id=3 WHERE msg_id=2").await.unwrap();
+    let other = capture_reply_snapshot(&db, &m, 4, &cfg).await.unwrap();
+    assert_eq!(other.quoted_messages.len(), 1);
+    assert!(Review::explicit(&m, &other).is_none());
+    m.reply_to = Some(999);
+    let absent = capture_reply_snapshot(&db, &m, 4, &cfg).await.unwrap();
+    assert!(Review::explicit(&m, &absent).is_none());
+}
+
+#[tokio::test]
 async fn retry_uses_identical_pixels_and_never_retries_auth_or_limit_errors() {
     let png = pixels(90, 60, 14);
     for (status, body, expected) in [
         (0, "", 2), // stall the first whole-image call
         (503, "", 2),
         (408, "", 2),
+        (200, "{", 2), // an incomplete whole-image object, without a length stop
         (200, "不是结构化观察", 2),
         (401, "", 1),
         (403, "", 1),
@@ -359,7 +414,11 @@ async fn retry_uses_identical_pixels_and_never_retries_auth_or_limit_errors() {
                 let n = counter.fetch_add(1, Ordering::SeqCst);
                 async move {
                     let img = &request["messages"][1]["content"][1]["image_url"];
-                    assert_eq!(img["detail"], if status == 0 { "auto" } else { "high" });
+                    assert_eq!(img["detail"], if status == 0 || body == "{" { "auto" } else { "high" });
+                    if body == "{" {
+                        let system = request["messages"][0]["content"].as_str().unwrap();
+                        assert!(system.contains("逐字核对") && system.contains("uncertainty"));
+                    }
                     if status == 0 && n == 0 {
                         // Advance only after the client has reached the mock.
                         tokio::time::pause();
@@ -401,10 +460,10 @@ async fn retry_uses_identical_pixels_and_never_retries_auth_or_limit_errors() {
             request_quote: "右下角".into(),
         };
         let mut attempts = 0;
-        let result = if status == 0 {
+        let result = if status == 0 || body == "{" {
             inference::recognize(&gw, "{}", &png, inference::View::Whole, None, &mut attempts).await
         } else {
-            recognize(&gw, &q, &png, None, &mut attempts).await
+            recognize(&gw, &q, &png, false, None, &mut attempts).await
         };
         assert_eq!(calls.load(Ordering::SeqCst), expected, "status {status}");
         assert_eq!(usize::from(attempts), expected);

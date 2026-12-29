@@ -178,6 +178,11 @@ async fn one_call_only_for_verified_simple_greetings_and_no_bypass_of_selected_m
 }
 
 fn compact_response(input: &Value, system: &str) -> String {
+    if input["对方本句"].is_string() {
+        assert!(system.contains("同一个人"));
+        assert_eq!(input, &json!({"对方上句":"今天去晒太阳","云团原话":"我给你让个位置","对方本句":"那就一起晒吧"}));
+        return "聊|行，分你半朵云。".into();
+    }
     if let Some(line) = input.as_str() {
         assert!(system.contains("一朵小云"));
         return match line {
@@ -199,6 +204,52 @@ fn compact_response(input: &Value, system: &str) -> String {
         };
     }
     respond(input, system)
+}
+
+#[tokio::test]
+async fn only_a_recent_quote_of_our_reply_to_this_author_can_take_the_short_path() {
+    let model = Model {
+        conversation: Some(compact_response),
+        compact: true,
+        ..Default::default()
+    };
+    let deps = fixture(model.clone()).await;
+    let mut c = crate::db::connect(&deps.db_path).await.unwrap();
+    c.execute_batch(
+        "INSERT INTO persons(person_id,first_seen,last_seen) VALUES('self',1,1);
+         INSERT INTO personality_versions(version_no,content,created_by,created_at,active)
+         VALUES(9,'我是一朵小云','admin',1,1);",
+    ).await.unwrap();
+    let original = message(&deps, true, "p_1", "今天去晒太阳").await;
+    let answer = message(&deps, false, "self", "我给你让个位置").await;
+    sqlx::query("UPDATE messages SET external_msg_id=707,reply_anchor_id=? WHERE msg_id=?")
+        .bind(original.msg_id).bind(answer.msg_id).execute(&mut *c).await.unwrap();
+    let mut m = message(&deps, true, "p_1", "那就一起晒吧").await;
+    m.reply_to = Some(707);
+    sqlx::query("UPDATE messages SET reply_to=707 WHERE msg_id=?").bind(m.msg_id)
+        .execute(&mut *c).await.unwrap();
+    drop(c);
+    let s = crate::context_builder::capture_reply_snapshot(
+        &deps.db_path, &m, m.msg_id, &Default::default(),
+    ).await.unwrap();
+    let gw = deps.llm.read().unwrap().clone().unwrap();
+    let out = decision::decide(&deps.db_path, &gw, &deps.bus, &deps.mood, &m, None, &s).await;
+    assert_eq!(out.policy.compact, Some("exchange"));
+    assert_eq!(out.output.quick_reply.as_deref(), Some("行，分你半朵云。"));
+    assert_eq!(out.policy.evidence_valid, Some(true));
+    for case in ["other", "unverified", "conflict", "interrupted", "stale", "selected"] {
+        let mut s = s.clone();
+        match case {
+            "other" => s.recent_messages.iter_mut().find(|v| v.msg_id==original.msg_id).unwrap().person_id = "p_2".into(),
+            "unverified" => s.dialogue["unverified_quote"] = json!({"preview":"我给你让个位置"}),
+            "conflict" => s.dialogue["recent_tone"] = json!({"tension":30}),
+            "interrupted" => s.dialogue["pending_requests"] = json!([{"state":"executing"}]),
+            "stale" => s.recent_messages.iter_mut().find(|v| v.msg_id==original.msg_id).unwrap().ts -= 400,
+            _ => s.quick_voice = None,
+        }
+        assert!(!decision::compact::eligible(&gw, &m, &s), "{case}");
+    }
+    assert_eq!(model.inputs.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
