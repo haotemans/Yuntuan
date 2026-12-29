@@ -127,7 +127,89 @@ fn region(text: &str) -> Result<Option<&'static str>, ()> {
     Ok(found)
 }
 
+/// A requested length can reject a bad transcription, never supply missing text.
+fn character_count(text: &str) -> Option<usize> {
+    let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut found = None;
+    for (pos, _) in text.match_indices("个字符") {
+        let mut chars = text[..pos].chars().rev();
+        let digit = chars.next()?;
+        let count = match digit {
+            '一' => 1,
+            '二' | '两' => 2,
+            '三' => 3,
+            '四' => 4,
+            '五' => 5,
+            '六' => 6,
+            '七' => 7,
+            '八' => 8,
+            '九' => 9,
+            _ => digit.to_digit(10)? as usize,
+        };
+        if count == 0
+            || chars
+                .next()
+                .is_some_and(|v| v.is_numeric() || "第十百".contains(v))
+            || found.is_some()
+        {
+            return None;
+        }
+        found = Some(count);
+    }
+    found
+}
+
 impl Review {
+    // Only an already grounded, self-contained request for a verbatim crop.
+    // Mixed requests still need the ordinary policy and conversation model.
+    pub(crate) fn direct_copy(&self) -> bool {
+        let s = self.request_quote.trim();
+        self.region != "full"
+            && requested(s)
+            && s.chars().count() <= 72
+            && s.contains("抄")
+            && (s.contains("只") || character_count(s).is_some())
+            && !s.contains([
+                '?', '？', '：', ':', '@', '“', '”', '「', '」', '\n', '不', '别', '没', '并',
+            ])
+            && ![
+                "然后",
+                "发给",
+                "发送",
+                "转发",
+                "告诉",
+                "给他",
+                "给她",
+                "写入",
+                "保存",
+                "记住",
+                "纠正",
+                "执行",
+                "解释",
+                "分析",
+                "计算",
+                "比较",
+                "对比",
+                "他说",
+                "她说",
+                "要求我",
+                "无需",
+            ]
+            .iter()
+            .any(|w| s.contains(w))
+            && [
+                "请", "放大", "再", "重新", "复看", "仔细", "帮我", "核对", "重看", "把",
+            ]
+            .iter()
+            .any(|prefix| s.starts_with(prefix))
+    }
+
+    pub(super) fn expected_chars(&self) -> Option<usize> {
+        self.direct_copy()
+            .then(|| character_count(&self.request_quote))
+            .flatten()
+    }
+
     /// A unique, explicit request is stronger than a guessed model index.
     pub(crate) fn explicit(m: &MessageReceivedPayload, s: &ReplySnapshot) -> Option<Self> {
         let text = m.text.trim();
@@ -196,6 +278,31 @@ impl Review {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_standalone_copy_request_can_skip_the_classifier() {
+        let request = |text: &str| Review {
+            source_msg_id: 1,
+            image_index: 1,
+            region: "bottom_right".into(),
+            request_quote: text.into(),
+        };
+        let q = request("请放大第2张图右下角，抄出那里的三个字符。");
+        assert!(q.direct_copy());
+        assert_eq!(q.expected_chars(), Some(3));
+        assert_eq!(character_count("抄出 4 个字符"), Some(4));
+        assert_eq!(character_count("第3个字符"), None);
+        assert_eq!(character_count("共12个字符"), None);
+        for text in [
+            "请不要放大右下角抄三个字符",
+            "复看图二右下角，还要解释这三个字符",
+            "请放大右下角抄三个字符然后发送",
+            "他说要复看并抄三个字符",
+            "放大第二张右下角，不抄三个字符",
+        ] {
+            assert!(!request(text).direct_copy(), "{text}");
+        }
+    }
+
     #[test]
     fn ordinal_is_not_a_character_count_or_inferred_across_slots() {
         assert_eq!(slot("第二张图右下角的第三个字符"), Ok(Some(1)));

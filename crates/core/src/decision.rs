@@ -320,22 +320,55 @@ pub(crate) async fn immediate(
     photo: Option<compact::Photo>,
 ) -> DecisionOutcome {
     let started = Instant::now();
-    if let Some((response, duration)) = compact::propose(llm, msg, snapshot, photo).await {
-        let start = Instant::now().checked_sub(duration).unwrap_or(started);
-        return finish_decision(
-            db_path,
-            bus,
-            mood,
-            msg,
-            skills,
-            snapshot,
-            response,
-            std::collections::BTreeSet::from([msg.msg_id]),
-            start,
-            &[],
+    // A slow one-line proposal can still win after ordinary routing starts.
+    // Both paths return data only. Policy, writes and sending run just once.
+    let short = async {
+        compact::propose(llm, msg, snapshot, photo)
+            .await
+            .map(|(response, duration)| {
+                (
+                    response,
+                    std::collections::BTreeSet::from([msg.msg_id]),
+                    Instant::now().checked_sub(duration).unwrap_or(started),
+                )
+            })
+    };
+    let regular = async {
+        let (response, ids) = request_immediate(db_path, llm, mood, msg, skills, snapshot).await;
+        Some((response, ids, started))
+    };
+    let (response, visible_ids, start) = llm
+        .read_with_fallback(
+            std::time::Duration::from_millis(4200),
+            short,
+            regular,
+            |result| result.as_ref().is_none_or(|(r, _, _)| r.parsed.is_none()),
         )
-        .await;
-    }
+        .await
+        .expect("ordinary routing always returns a decision or a recorded failure");
+    finish_decision(
+        db_path,
+        bus,
+        mood,
+        msg,
+        skills,
+        snapshot,
+        response,
+        visible_ids,
+        start,
+        &[],
+    )
+    .await
+}
+
+async fn request_immediate(
+    db_path: &Path,
+    llm: &LlmGateway,
+    mood: &MoodState,
+    msg: &MessageReceivedPayload,
+    skills: Option<&crate::skills::SkillRegistry>,
+    snapshot: &crate::context_builder::ReplySnapshot,
+) -> (DecisionResponse, std::collections::BTreeSet<i64>) {
     let mut ctx = build_context(mood, msg, snapshot);
     ctx["anchor"] = compact_message(&snapshot.anchor, 500);
     ctx["window_messages"] = json!(snapshot
@@ -412,19 +445,7 @@ pub(crate) async fn immediate(
     )
     .await;
     quick::screen(&mut response, offered);
-    finish_decision(
-        db_path,
-        bus,
-        mood,
-        msg,
-        skills,
-        snapshot,
-        response,
-        visible_ids,
-        started,
-        &[],
-    )
-    .await
+    (response, visible_ids)
 }
 
 fn parse_model_output(

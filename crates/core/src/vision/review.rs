@@ -119,7 +119,14 @@ async fn recognize(
 ) -> Result<Observation, &'static str> {
     let user = json!({"region":q.region,"image_index":q.image_index,"question":q.request_quote})
         .to_string();
-    inference::recognize(llm, &user, pixels, inference::View::Detail, attempts).await
+    inference::recognize(
+        llm,
+        &user,
+        pixels,
+        inference::View::Detail(q.expected_chars()),
+        attempts,
+    )
+    .await
 }
 
 async fn read(
