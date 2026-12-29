@@ -470,7 +470,7 @@ async fn handle_inner(
                                 .iter()
                                 .filter(|v| v["reference_kind"] == "attached")
                                 .count();
-                            if attached > 0 && attached == stats.fresh {
+                            if stats.fresh > 0 && attached == stats.fresh + stats.failed {
                                 photo = intent;
                             }
                         } else {

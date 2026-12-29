@@ -13,6 +13,7 @@ use std::{path::Path, time::Duration};
 
 pub(crate) mod attachments;
 mod cache;
+mod inference;
 mod registered;
 mod review;
 pub use cache::{refresh, store_corrections, ImageCorrection};
@@ -126,10 +127,19 @@ pub async fn context(
             cache::failure(conn, id, index).await?
         };
         let detail = review::latest(conn, chat, kind, cutoff, id, index, hash.as_deref()).await?;
+        // A timed-out overview can still have a verifiable original file.
+        let can_review = hash.is_some()
+            && meme_id.is_none()
+            && (ready
+                || (status == "failed"
+                    && matches!(
+                        failure.as_deref(),
+                        Some("timeout" | "invalid_observation" | "image_provider")
+                    )));
         result.push(json!({"source_msg_id":id,"image_index":index,"shared_by":sender,
             "status":if ready {"ready"} else {&status},
             "representation":if ready {"text"} else if status=="pending" {"unseen"} else {"unavailable"},
-            "observation":observation,"correction":correction,"detail":detail,"registered_asset":registered_asset,"failure":failure,
+            "can_review":can_review,"observation":observation,"correction":correction,"detail":detail,"registered_asset":registered_asset,"failure":failure,
             "evidence_kind":"visual_observation","identity_confirmed":false}));
     }
     Ok(result)
@@ -166,6 +176,7 @@ pub async fn observe_with_memes(
 pub(crate) struct Observed {
     pub changed: bool,
     pub fresh: usize,
+    pub failed: usize,
 }
 
 pub(crate) async fn observe_slots(
@@ -176,6 +187,11 @@ pub(crate) async fn observe_slots(
     memes: &Path,
 ) -> Result<Observed> {
     if !crate::decision::is_directed(msg, snapshot) {
+        return Ok(Observed::default());
+    }
+    // A targeted second look uses its own crop. Do not re-run a failed
+    // overview first, or retry other expired slots from the same message.
+    if !msg.has_image && Review::explicit(msg, snapshot).is_some() {
         return Ok(Observed::default());
     }
     let Some(target) = snapshot
@@ -211,6 +227,7 @@ pub(crate) async fn observe_slots(
         let slot = result?;
         total.changed |= slot.changed;
         total.fresh += slot.fresh;
+        total.failed += slot.failed;
     }
     Ok(total)
 }
@@ -265,6 +282,7 @@ async fn observe_one(
     let user = observation_request(snapshot, msg, target, index);
     let mut stage = "image_download";
     let mut read_pixels = false;
+    let mut attempts = 0;
     let result = tokio::time::timeout(Duration::from_secs(40), async {
         let bytes = if let Some(id) = meme_id {
             let mut conn = crate::db::connect(db).await?;
@@ -316,10 +334,12 @@ async fn observe_one(
             return Ok::<_, anyhow::Error>(Some(o));
         }
         drop(conn);
-        stage = "image_provider";
-        let raw = llm.observe_image_data(PROMPT, &user, &png).await?;
-        stage = "invalid_observation";
-        let parsed = parse_response(&raw)?;
+        let parsed = inference::recognize(llm, &user, &png, inference::View::Whole, &mut attempts)
+            .await
+            .map_err(|code| {
+                stage = code;
+                anyhow::anyhow!(code)
+            })?;
         read_pixels = true;
         Ok(Some(parsed))
     })
@@ -344,6 +364,7 @@ async fn observe_one(
         image_index = index,
         status,
         read_pixels,
+        attempts,
         elapsed_ms = started.elapsed().as_millis() as u64,
         "图片观察计时"
     );
@@ -360,6 +381,7 @@ async fn observe_one(
     Ok(Observed {
         changed: true,
         fresh: usize::from(read_pixels),
+        failed: usize::from(failure.is_some()),
     })
 }
 

@@ -284,13 +284,38 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
         .await
         .unwrap();
     assert!(context(&mut c, chat, "private", 2, &[1]).await.unwrap()[1]["detail"].is_null());
+
+    // A whole-image timeout after decoding leaves a hash. An explicit follow-up
+    // may verify this one crop immediately, without inventing a full description.
+    c.execute_batch("UPDATE messages SET text='核对第二张的右下角' WHERE msg_id=2;
+        UPDATE message_images SET status='failed',observation=NULL,observed_at=unixepoch()
+            WHERE msg_id=1 AND image_index=1;
+        INSERT INTO state_kv(key,value,updated_at) VALUES('vision:failure:1:1','timeout',unixepoch());").await.unwrap();
+    let mut retry = capture_reply_snapshot(&db, &msg, 2, &Default::default())
+        .await
+        .unwrap();
+    assert_eq!(retry.visual_context[1]["status"], "failed");
+    let selected = Review::explicit(&msg, &retry).unwrap();
+    assert_eq!(selected.image_index, 1);
+    assert!(!observe(&db, &gw, &msg, &retry).await.unwrap());
+    inspect(&db, &gw, &msg, &mut retry, &selected).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 5);
+    assert_eq!(retry.visual_context[1]["detail"]["status"], "ready");
+    assert_eq!(retry.visual_context[1]["detail"]["this_turn"], true);
+    let saved = context(&mut c, chat, "private", 2, &[1]).await.unwrap();
+    assert_eq!(saved[1]["status"], "failed");
+    assert!(saved[1]["observation"].is_null());
+    assert_eq!(saved[1]["detail"]["observation"]["summary"], "detail-1");
+    retry.visual_context[1]["can_review"] = json!(false);
+    assert!(Review::explicit(&msg, &retry).is_none());
     server.abort();
 }
 
 #[tokio::test]
-async fn retry_uses_identical_high_detail_pixels_and_never_retries_auth_or_limit_errors() {
+async fn retry_uses_identical_pixels_and_never_retries_auth_or_limit_errors() {
     let png = pixels(90, 60, 14);
     for (status, body, expected) in [
+        (0, "", 2), // stall the first whole-image call
         (503, "", 2),
         (408, "", 2),
         (200, "不是结构化观察", 2),
@@ -307,7 +332,14 @@ async fn retry_uses_identical_high_detail_pixels_and_never_retries_auth_or_limit
                 let n = counter.fetch_add(1, Ordering::SeqCst);
                 async move {
                     let img = &request["messages"][1]["content"][1]["image_url"];
-                    assert_eq!(img["detail"], "high");
+                    assert_eq!(img["detail"], if status == 0 { "auto" } else { "high" });
+                    if status == 0 && n == 0 {
+                        // Advance only after the client has reached the mock.
+                        tokio::time::pause();
+                        tokio::time::advance(Duration::from_secs(18)).await;
+                        tokio::time::resume();
+                        std::future::pending::<()>().await;
+                    }
                     assert_eq!(
                         img["url"],
                         format!(
@@ -342,7 +374,11 @@ async fn retry_uses_identical_high_detail_pixels_and_never_retries_auth_or_limit
             request_quote: "右下角".into(),
         };
         let mut attempts = 0;
-        let result = recognize(&gw, &q, &png, &mut attempts).await;
+        let result = if status == 0 {
+            inference::recognize(&gw, "{}", &png, inference::View::Whole, &mut attempts).await
+        } else {
+            recognize(&gw, &q, &png, &mut attempts).await
+        };
         assert_eq!(calls.load(Ordering::SeqCst), expected, "status {status}");
         assert_eq!(usize::from(attempts), expected);
         if expected == 2 {

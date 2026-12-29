@@ -108,13 +108,26 @@ fn picture_lines(images: &[serde_json::Value], anchor: i64, mode: Mode) -> Optio
     for (slot, item) in rows.iter().enumerate() {
         if item["source_msg_id"] != anchor
             || item["image_index"].as_u64() != Some(slot as u64)
-            || item["status"] != "ready"
+            || (item["status"] != "ready" && item["status"] != "failed")
             || !item["correction"].is_null()
             || !item["registered_asset"].is_null()
         {
             return None;
         }
         let obs = &item["observation"];
+        if item["status"] == "failed" {
+            if rows.len() < 2 || !obs.is_null() {
+                return None;
+            }
+            let reason = match item["failure"].as_str()? {
+                "timeout" => "识别超时，没能确认内容",
+                "image_provider" | "invalid_observation" => "没有拿到可靠的识别结果",
+                "image_download" | "image_decode" => "没能读取原图，请重新发一下这张图",
+                _ => return None,
+            };
+            lines.push(format!("第{}张：{reason}", slot + 1));
+            continue;
+        }
         if !obs["uncertainty"].as_str()?.trim().is_empty() {
             return None;
         }
@@ -201,7 +214,15 @@ pub(super) async fn propose(
     let (mode, intent, elapsed) = if m.has_image {
         let Photo { mode, elapsed } = photo?;
         picture_text(s, mode)?;
-        out.reason = "明确要求逐张读图，全部图片都有相应的清晰观察".into();
+        if s.visual_context
+            .iter()
+            .any(|v| v["reference_kind"] == "attached" && v["status"] == "failed")
+        {
+            out.reply_mode = ReplyMode::StateUncertainty;
+            out.reason = "按序回答本轮已读图片，逐张标明失败项".into();
+        } else {
+            out.reason = "明确要求逐张读图，全部图片都有相应的清晰观察".into();
+        }
         (mode, Intent::Question, elapsed)
     } else if let Some(q) = Review::explicit(m, s) {
         let mode = match classify(gw, REVIEW, &m.text).await?.as_str() {
@@ -261,6 +282,8 @@ pub(super) async fn propose(
         novelty: Novelty::Unclear,
         evidence: if mode == Mode::Chat {
             Evidence::NotNeeded
+        } else if out.reply_mode == ReplyMode::StateUncertainty {
+            Evidence::Missing
         } else {
             Evidence::Sufficient
         },
@@ -295,7 +318,12 @@ pub(super) fn commit(
     }
     policy.compact = match mode {
         Mode::Chat if policy.quick_reply => Some("social"),
-        Mode::Caption | Mode::Text if out.reply_mode == ReplyMode::Answer => {
+        Mode::Caption | Mode::Text
+            if matches!(
+                out.reply_mode,
+                ReplyMode::Answer | ReplyMode::StateUncertainty
+            ) =>
+        {
             out.quick_reply = picture_text(s, mode);
             out.quick_reply.as_ref().map(|_| {
                 if mode == Mode::Caption {
@@ -337,6 +365,14 @@ mod tests {
             Some("图")
         );
         assert!(picture_lines(&slots, 10, Mode::Text).is_none());
+        let mut failed = slots.clone();
+        failed[1]["status"] = json!("failed");
+        failed[1]["failure"] = json!("timeout");
+        failed[1]["observation"] = serde_json::Value::Null;
+        assert_eq!(
+            picture_lines(&failed, 9, Mode::Caption).as_deref(),
+            Some("第1张：红圆\n第2张：识别超时，没能确认内容\n第3张：绿三角")
+        );
         for (path, v) in [
             ("/image_index", json!(0)),
             ("/correction", json!("补充")),
