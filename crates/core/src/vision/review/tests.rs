@@ -399,6 +399,7 @@ async fn retry_uses_identical_pixels_and_never_retries_auth_or_limit_errors() {
         (0, "", 2), // stall the first whole-image call
         (503, "", 2),
         (408, "", 2),
+        (200, "{", 2), // an incomplete whole-image object, without a length stop
         (200, "不是结构化观察", 2),
         (401, "", 1),
         (403, "", 1),
@@ -413,7 +414,11 @@ async fn retry_uses_identical_pixels_and_never_retries_auth_or_limit_errors() {
                 let n = counter.fetch_add(1, Ordering::SeqCst);
                 async move {
                     let img = &request["messages"][1]["content"][1]["image_url"];
-                    assert_eq!(img["detail"], if status == 0 { "auto" } else { "high" });
+                    assert_eq!(img["detail"], if status == 0 || body == "{" { "auto" } else { "high" });
+                    if body == "{" {
+                        let system = request["messages"][0]["content"].as_str().unwrap();
+                        assert!(system.contains("逐字核对") && system.contains("uncertainty"));
+                    }
                     if status == 0 && n == 0 {
                         // Advance only after the client has reached the mock.
                         tokio::time::pause();
@@ -455,7 +460,7 @@ async fn retry_uses_identical_pixels_and_never_retries_auth_or_limit_errors() {
             request_quote: "右下角".into(),
         };
         let mut attempts = 0;
-        let result = if status == 0 {
+        let result = if status == 0 || body == "{" {
             inference::recognize(&gw, "{}", &png, inference::View::Whole, None, &mut attempts).await
         } else {
             recognize(&gw, &q, &png, false, None, &mut attempts).await
