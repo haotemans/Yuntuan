@@ -34,9 +34,9 @@ const HourBars = nativeComponent<{ hours: Hour[] }>('yuntuan.HourBars', { props:
 const UsageGrid = nativeComponent<{ grid: { revision: number, hourly: boolean } }, { inspect: { hourly: boolean, cell: Cell } }>(
   'yuntuan.UsageGrid', { props: ['grid'], events: ['inspect'] })
 
-function panel(colors: PaletteTokens) {
-  return { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 18, minWidth: 0, padding: 16, gap: 12 }
+function panel(colors: PaletteTokens, compact: boolean) {
+  return { backgroundColor: colors.surface, borderRadius: compact ? 20 : 24,
+    minWidth: 0, padding: compact ? 16 : 24, gap: 16 }
 }
 function format(n?: number, precision = 1) {
   if (n == null || !Number.isFinite(n)) return '—'
@@ -49,16 +49,17 @@ function usd(n: number) {
 }
 
 function Heading(props: Theme & { label: string }) {
-  return <Text role="header" accessibilityLevel={2} style={{ fontSize: 15, fontWeight: '600', color: props.colors.text }}>{props.label}</Text>
+  return <Text role="header" accessibilityLevel={2} style={{ fontSize: 18, fontWeight: '600', color: props.colors.text }}>{props.label}</Text>
 }
 
-function Option(props: Theme & { label: string, active: boolean, pick: () => void }) {
+function Option(props: Theme & { label: string, active: boolean, segment?: boolean, pick: () => void }) {
   return (
     <Button onPress={props.pick} accessibilityLabel={props.label} accessibilityState={{ pressed: props.active }}
-      style={{ maxWidth: '100%', paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderRadius: 14,
-        borderColor: props.active ? props.colors.primary : props.colors.border,
-        backgroundColor: props.active ? props.colors.primarySoft : props.colors.surface }}>
-      <Text style={{ fontSize: 12, color: props.active ? props.colors.primary : props.colors.secondary }}>{props.label}</Text>
+      style={{ width: props.segment ? 84 : 'auto', maxWidth: '100%', paddingHorizontal: props.segment ? 6 : 12,
+        paddingVertical: 7, alignItems: 'center', borderRadius: 18,
+        backgroundColor: props.active ? (props.segment ? props.colors.surface : props.colors.primarySoft) : props.colors.surfaceSoft }}>
+      <Text style={{ fontSize: 13, fontWeight: props.active ? '600' : '400',
+        color: props.active ? (props.segment ? props.colors.text : props.colors.primary) : props.colors.secondary }}>{props.label}</Text>
     </Button>
   )
 }
@@ -71,19 +72,21 @@ function Inspector(props: Theme & { item: Cell, hourly: boolean }) {
   })
   return (
     <View role="group" accessibilityLabel="用量详情" accessibilityLiveRegion="polite"
-      style={{ flexDirection: 'row', maxWidth: '100%', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingTop: 8 }}>
-      <Text style={{ fontSize: 12, color: props.colors.text, fontWeight: '600' }}>{label()}</Text>
-      <Text style={{ fontSize: 12, color: props.colors.secondary }}>{'总计 ' + format(props.item.tokens, 2)}</Text>
-      <Text style={{ fontSize: 12, color: props.colors.secondary }}>
-        {'输入 / 输出 ' + format(props.item.input_tokens, 2) + ' / ' + format(props.item.output_tokens, 2)}
-      </Text>
-      <Text style={{ fontSize: 12, color: props.colors.secondary }}>{'缓存命中 ' + (props.item.cache_hit_rate ?? '—') + '%'}</Text>
-      <Text style={{ fontSize: 12, color: props.colors.secondary }}>{'调用 ' + props.item.calls + ' 次'}</Text>
-      <Text style={{ fontSize: 12, color: props.colors.secondary }}>{'估算 ' + usd(props.item.est_cost_usd)}</Text>
-      <If when={props.item.is_peak}>
-        <Text style={{ fontSize: 12, color: props.colors.peak }}>{props.hourly ? '高峰时段' : '峰值日'}</Text>
-      </If>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+      <View style={{ flexDirection: 'row', maxWidth: '100%', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+        <Text style={{ fontSize: 13, color: props.colors.text, fontWeight: '600' }}>{label()}</Text>
+        <Text style={{ fontSize: 13, color: props.colors.secondary }}>{'总计 ' + format(props.item.tokens, 2)}</Text>
+        <Text style={{ fontSize: 13, color: props.colors.secondary }}>
+          {'输入 / 输出 ' + format(props.item.input_tokens, 2) + ' / ' + format(props.item.output_tokens, 2)}
+        </Text>
+        <Text style={{ fontSize: 13, color: props.colors.secondary }}>{'缓存命中 ' + (props.item.cache_hit_rate ?? '—') + '%'}</Text>
+        <Text style={{ fontSize: 13, color: props.colors.secondary }}>{'调用 ' + props.item.calls + ' 次'}</Text>
+        <Text style={{ fontSize: 13, color: props.colors.secondary }}>{'估算 ' + usd(props.item.est_cost_usd)}</Text>
+        <If when={props.item.is_peak}>
+          <Text style={{ fontSize: 13, color: props.colors.peak }}>{props.hourly ? '高峰时段' : '峰值日'}</Text>
+        </If>
+      </View>
+      <View role="group" accessibilityLabel="热度图例" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
         <Text style={{ fontSize: 12, color: props.colors.muted }}>低</Text>
         <Each of={[0, .22, .46, .72, 1]} key={level => level}>
           {level => <View style={{ width: 10, height: 10, borderRadius: 2, opacity: level() || 1,
@@ -122,7 +125,7 @@ function Consumption(props: Theme & { label: string, tokens?: number, calls?: nu
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Each of={['输入', '输出']} key={label => label}>
           {label => (
-            <View role="group" accessibilityLabel={label()} style={{ flex: 1, padding: 9, gap: 3, borderRadius: 8, backgroundColor: props.colors.surfaceSoft }}>
+            <View role="group" accessibilityLabel={label()} style={{ flex: 1, gap: 3 }}>
               <Text style={{ fontSize: 12, color: props.colors.muted }}>{label()}</Text>
               <Text style={{ fontSize: 14, color: props.colors.text, fontWeight: '600' }}>{format(label() === '输入' ? props.input : props.output)}</Text>
             </View>
@@ -133,12 +136,12 @@ function Consumption(props: Theme & { label: string, tokens?: number, calls?: nu
   )
 }
 
-function Resources(props: Theme & { data?: Metrics, stacked: boolean }) {
+function Resources(props: Theme & { data?: Metrics, stacked: boolean, compact: boolean }) {
   const cpu = computed(() => props.data?.cpu_percent)
   const load = computed(() => (cpu() ?? 0) >= 80 ? props.colors.danger : (cpu() ?? 0) >= 50 ? '#d97706' : props.colors.primary)
   const mb = (n: number) => Math.round(n / 1048576)
   return (
-    <View role="region" accessibilityLabel="资源与模型消耗" style={{ ...panel(props.colors), width: props.stacked ? '100%' : 300, gap: 16 }}>
+    <View role="region" accessibilityLabel="资源与模型消耗" style={{ ...panel(props.colors, props.compact), width: props.stacked ? '100%' : 310 }}>
       <Heading colors={props.colors} label="资源与模型消耗" />
       <View style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -152,7 +155,7 @@ function Resources(props: Theme & { data?: Metrics, stacked: boolean }) {
           <View style={{ height: 6, borderRadius: 3, backgroundColor: load(), width: `${Math.min(100, Math.max(0, cpu() ?? 0))}%` }} />
         </View>
       </View>
-      <View style={{ height: 1, backgroundColor: props.colors.border }} />
+      <View style={{ height: 1, backgroundColor: props.colors.border, opacity: .7 }} />
       <View style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Text style={{ color: props.colors.secondary, fontSize: 13 }}>进程内存</Text>
@@ -164,10 +167,10 @@ function Resources(props: Theme & { data?: Metrics, stacked: boolean }) {
           {(props.data?.mem_rss_bytes == null ? '—' : mb(props.data.mem_rss_bytes)) + ' MB'}
         </Text>
       </View>
-      <View style={{ height: 1, backgroundColor: props.colors.border }} />
+      <View style={{ height: 1, backgroundColor: props.colors.border, opacity: .7 }} />
       <Consumption colors={props.colors} label="今日 Token 总量" tokens={props.data?.tokens_today}
         calls={props.data?.llm_calls_today} input={props.data?.tokens_in_today} output={props.data?.tokens_out_today} />
-      <View style={{ height: 1, backgroundColor: props.colors.border }} />
+      <View style={{ height: 1, backgroundColor: props.colors.border, opacity: .7 }} />
       <Consumption colors={props.colors} label="累计 Token 总量" tokens={props.data?.tokens_total}
         calls={props.data?.llm_calls_total} input={props.data?.tokens_in_total} output={props.data?.tokens_out_total} />
     </View>
@@ -183,7 +186,8 @@ export default function Dashboard(props: { dark: boolean, collapsed: boolean }) 
   const padding = computed(() => viewport() < 900 ? 16 : Math.min(40, viewport() * .025))
   const width = computed(() => viewport() - (viewport() < 900 ? 0 : props.collapsed ? 64 : 276) - 2 * padding())
   const stacked = computed(() => viewport() <= 1080 || width() <= 820)
-  const columns = computed(() => viewport() <= 360 || width() <= 320 ? 1 : viewport() <= 1080 || width() <= 900 ? 2 : 4)
+  const compact = computed(() => width() < 620)
+  const columns = computed(() => width() < 288 ? 1 : viewport() <= 1080 || width() <= 900 ? 2 : 4)
   const data = signal<Metrics | undefined>(undefined)
   const platforms = computed(() => connections(data()))
   const samples = signal<number[][]>([[], [], [], []])
@@ -325,48 +329,70 @@ export default function Dashboard(props: { dark: boolean, collapsed: boolean }) 
 
   const waiting = computed(() => firstMetrics() || (!data()?.hour_series && !authoritative && firstEvents() && !metricsError()))
   const hasHours = computed(() => hours().some(h => h.in > 0 || h.out > 0))
-  const gridHeight = computed(() => hourly() ? 194 : Math.max(140, Math.min(200, width() * .109 + 44)))
+  // Reserve the month/hour line, row gaps and room for a non-overlay scrollbar.
+  const gridHeight = computed(() => hourly() ? 196 : 64 + 7 * Math.max(14, Math.min(22, (width() - 248) / 52)))
 
   return (
     <Scroll style={{ flex: 1 }}>
-      <View web={{ element: 'main' }} style={{ padding: padding(), gap: 16 }}>
-        <View role="region" accessibilityLabel="运行概况" style={{ flexDirection: 'row', alignItems: 'center',
-          backgroundColor: colors().surface, paddingHorizontal: width() > 560 ? 26 : 16, paddingVertical: 17,
-          borderRadius: 24, borderColor: colors().border, borderWidth: 1, gap: 14 }}>
-          <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
-              <Text role="header" accessibilityLevel={1} style={{ fontSize: width() > 560 ? 34 : 28, fontWeight: '600', color: colors().text }}>总览</Text>
-              <If when={data()?.uptime}>
-                {uptime => <Text style={{ color: colors().secondary, fontSize: 13 }}>{'运行 ' + uptime()}</Text>}
-              </If>
+      <View web={{ element: 'main' }} accessibilityLabel="云团总览" style={{ padding: padding(), gap: compact() ? 16 : 20 }}>
+        <View role="group" accessibilityLabel="总览摘要" style={{ ...panel(colors(), compact()),
+          paddingHorizontal: compact() ? 18 : 28, gap: compact() ? 20 : 24 }}>
+          <View role="region" accessibilityLabel="运行概况" style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: compact() ? 12 : 16 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View style={{ flexDirection: 'row', flex: 1, flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
+                  <Text role="header" accessibilityLevel={1} style={{ fontSize: compact() ? 32 : 40, fontWeight: '600', color: colors().text }}>总览</Text>
+                  <If when={data()?.uptime}>
+                    {uptime => <Text style={{ color: colors().muted, fontSize: 14 }}>{'运行 ' + uptime()}</Text>}
+                  </If>
+                </View>
+                <If when={compact() && width() >= 310}>
+                  <Cloud width={Math.min(112, width() * .26)} />
+                </If>
+              </View>
+              <View style={{ flexDirection: 'row', maxWidth: '100%', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+                <Each of={platforms()} key={platform => platform.id}>
+                  {platform => (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, paddingRight: 8 }}>
+                      <View style={{ width: 8, height: 8, borderRadius: 4,
+                        backgroundColor: platform().state === 'online' ? colors().ok : platform().state === 'error' ? colors().danger : colors().muted }} />
+                      <Text style={{ fontSize: 14, color: platform().state === 'error' ? colors().danger : colors().secondary }}>
+                        {platform().label}
+                      </Text>
+                    </View>
+                  )}
+                </Each>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingTop: 4 }}>
+                <Link href="/capabilities" openWith="app" accessibilityLabel="能力账本" onOpen={() => host.post('app.navigate', { url: '/capabilities' })}
+                  style={{ backgroundColor: colors().accent, borderRadius: 24, paddingHorizontal: 24, height: 42, justifyContent: 'center' }}>
+                  <Text style={{ fontSize: 15, fontWeight: '600', color: colors().onAccent }}>能力账本</Text>
+                </Link>
+                <Button accessibilityLabel="刷新" disabled={refreshing()} onPress={() => { refresh(); loadUsage() }}
+                  style={{ backgroundColor: colors().surface, borderRadius: 24, width: 92, height: 42, justifyContent: 'center', alignItems: 'center' }}>
+                  <Text style={{ fontSize: 15, color: colors().text }}>{refreshing() ? '刷新中…' : '刷新'}</Text>
+                </Button>
+              </View>
             </View>
-            <View style={{ flexDirection: 'row', maxWidth: '100%', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-              <Each of={platforms()} key={platform => platform.id}>
-                {platform => (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 7, paddingVertical: 4 }}>
-                    <View style={{ width: 8, height: 8, borderRadius: 4,
-                      backgroundColor: platform().state === 'online' ? colors().ok : platform().state === 'error' ? colors().danger : colors().muted }} />
-                    <Text style={{ fontSize: 13, color: platform().state === 'error' ? colors().danger : colors().secondary }}>
-                      {platform().label}
-                    </Text>
-                  </View>
-                )}
-              </Each>
-            </View>
+            <If when={!compact()}>
+              <Cloud width={Math.min(274, width() * .26)} />
+            </If>
           </View>
-          <If when={width() > 870}>
-            <Cloud width={Math.min(204, width() * .16)} />
-          </If>
-          <View style={{ flexDirection: width() > 645 ? 'row' : 'column', alignItems: 'center', gap: 9 }}>
-            <Link href="/capabilities" openWith="app" accessibilityLabel="能力账本" onOpen={() => host.post('app.navigate', { url: '/capabilities' })}
-              style={{ backgroundColor: colors().accent, borderRadius: 24, paddingHorizontal: 18, height: 40, justifyContent: 'center' }}>
-              <Text style={{ fontSize: 14, fontWeight: '600', color: colors().onAccent }}>能力账本</Text>
-            </Link>
-            <Button accessibilityLabel="刷新" disabled={refreshing()} onPress={() => { refresh(); loadUsage() }}
-              style={{ backgroundColor: colors().surface, borderColor: colors().border, borderWidth: 1, borderRadius: 22,
-                paddingHorizontal: 16, height: 40, justifyContent: 'center' }}>
-              <Text style={{ fontSize: 14, color: colors().text }}>{refreshing() ? '刷新中…' : '刷新'}</Text>
-            </Button>
+          <View role="region" accessibilityLabel="运行指标" style={{ flexDirection: 'row', flexWrap: 'wrap', paddingTop: 4 }}>
+            <Each of={cards()} key={card => card.label}>
+              {card => (
+                <View role="group" accessibilityLabel={card().label} style={{ minWidth: 0, gap: 4, paddingTop: 16,
+                  flexBasis: columns() === 4 ? '25%' : columns() === 2 ? '50%' : '100%' }}>
+                  <Text style={{ fontSize: 14, color: colors().secondary }}>{card().label}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: compact() ? 6 : 18 }}>
+                    <CountUp value={String(card().value ?? '—')} style={{ flex: 1, height: 38 }} />
+                    <If when={card().points.length > 1 && (!compact() || String(card().value).length <= 5)}>
+                      <Sparkline points={card().points} color={colors().primary} style={{ width: '36%', maxWidth: 108, height: 34 }} />
+                    </If>
+                  </View>
+                </View>
+              )}
+            </Each>
           </View>
         </View>
         <If when={metricsError() || eventsError()}>
@@ -374,48 +400,37 @@ export default function Dashboard(props: { dark: boolean, collapsed: boolean }) 
             <Text role="alert" style={{ color: colors().danger, fontSize: 14 }}>{metricsError() || eventsError()}</Text>
           </View>
         </If>
-        <View role="region" accessibilityLabel="运行指标" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
-          <Each of={cards()} key={card => card.label}>
-            {card => (
-              <View role="group" accessibilityLabel={card().label} style={{ ...panel(colors()),
-                flexGrow: 1, flexBasis: columns() === 4 ? '21%' : columns() === 2 ? '44%' : '100%' }}>
-                <Text style={{ fontSize: 13, color: colors().secondary }}>{card().label}</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <CountUp value={String(card().value ?? '—')} style={{ flex: 1, height: 34 }} />
-                  <If when={card().points.length > 1}>
-                    <Sparkline points={card().points} color={colors().primary} style={{ width: '40%', maxWidth: 116, height: 34 }} />
-                  </If>
-                </View>
-              </View>
-            )}
-          </Each>
-        </View>
-        <View role="region" accessibilityLabel="Token 消耗热力图" accessibilityState={{ busy: loading() }} style={panel(colors())}>
+        <View role="region" accessibilityLabel="Token 消耗热力图" accessibilityState={{ busy: loading() }} style={panel(colors(), compact())}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <Heading colors={colors()} label="Token 消耗热力图" />
-            <If when={summary()}>
-              {sum => (
-                <View style={{ flexDirection: 'row', maxWidth: '100%', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-                  <Text style={{ color: colors().secondary, fontSize: 12 }}>{'近 52 周 ' + format(sum().total_tokens, 2)}</Text>
-                  <Text style={{ color: colors().secondary, fontSize: 12 }}>{'缓存命中 ' + sum().cache_hit_rate + '%'}</Text>
-                  <Text accessibilityHint="每百万 Token 估算美元费用，未命中输入 $0.50、命中输入 $0.10、输出 $2.00，实际费用以服务商账单为准"
-                    style={{ color: colors().secondary, fontSize: 12 }}>{'估算 ' + usd(sum().est_cost_usd)}</Text>
-                  <If when={p95() > 0}>
-                    <Text style={{ color: colors().secondary, fontSize: 12 }}>{'P95 峰值 ≥ ' + format(p95(), 2)}</Text>
-                  </If>
-                </View>
-              )}
-            </If>
-            <View role="group" accessibilityLabel="热力图维度" style={{ flexDirection: 'row', gap: 4 }}>
-              <Option colors={colors()} label="52 周日度" active={!hourly()} pick={() => hourly.set(false)} />
-              <Option colors={colors()} label="7×24 时段" active={hourly()} pick={() => hourly.set(true)} />
+            <View role="group" accessibilityLabel="热力图维度" style={{ flexDirection: 'row', gap: 4, padding: 3,
+              backgroundColor: colors().surfaceSoft, borderRadius: 22 }}>
+              <Option segment colors={colors()} label="52 周日度" active={!hourly()} pick={() => hourly.set(false)} />
+              <Option segment colors={colors()} label="7×24 时段" active={hourly()} pick={() => hourly.set(true)} />
             </View>
           </View>
-          <If when={models().length > 1 || !!model()}>
-            <View role="group" accessibilityLabel="按模型筛选" style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-              <Each of={models()} key={name => 'model:' + name}>
-                {name => <Option colors={colors()} label={name() || '全部模型'} active={model() === name()} pick={() => pick(name())} />}
-              </Each>
+          <If when={!!summary() || models().length > 1 || !!model()}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+              <If when={summary()}>
+                {sum => (
+                  <View style={{ flexDirection: 'row', maxWidth: '100%', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
+                    <Text style={{ color: colors().secondary, fontSize: 13 }}>{'近 52 周 ' + format(sum().total_tokens, 2)}</Text>
+                    <Text style={{ color: colors().secondary, fontSize: 13 }}>{'缓存命中 ' + sum().cache_hit_rate + '%'}</Text>
+                    <Text accessibilityHint="每百万 Token 估算美元费用，未命中输入 $0.50、命中输入 $0.10、输出 $2.00，实际费用以服务商账单为准"
+                      style={{ color: colors().secondary, fontSize: 13 }}>{'估算 ' + usd(sum().est_cost_usd)}</Text>
+                    <If when={p95() > 0}>
+                      <Text style={{ color: colors().secondary, fontSize: 13 }}>{'P95 峰值 ≥ ' + format(p95(), 2)}</Text>
+                    </If>
+                  </View>
+                )}
+              </If>
+              <If when={models().length > 1 || !!model()}>
+                <View role="group" accessibilityLabel="按模型筛选" style={{ flexDirection: 'row', maxWidth: '100%', gap: 6, flexWrap: 'wrap' }}>
+                  <Each of={models()} key={name => 'model:' + name}>
+                    {name => <Option colors={colors()} label={name() || '全部模型'} active={model() === name()} pick={() => pick(name())} />}
+                  </Each>
+                </View>
+              </If>
             </View>
           </If>
           <If when={failed()}>
@@ -438,7 +453,7 @@ export default function Dashboard(props: { dark: boolean, collapsed: boolean }) 
                 <UsageGrid grid={{ revision: result().revision, hourly: hourly() }}
                   onInspect={event => (event.hourly ? hour : day).set(event.cell)}
                   style={{ height: gridHeight() }} />
-                <View style={{ height: 1, backgroundColor: colors().border }} />
+                <View style={{ height: 1, backgroundColor: colors().border, opacity: .7 }} />
                 <If when={hourly() ? hour() : day()}>
                   {item => <Inspector item={item()} hourly={hourly()} colors={colors()} />}
                 </If>
@@ -447,10 +462,10 @@ export default function Dashboard(props: { dark: boolean, collapsed: boolean }) 
           </If>
         </View>
         <View role="group" accessibilityLabel="消息与资源"
-          style={{ flexDirection: stacked() ? 'column' : 'row', alignItems: 'flex-start', gap: 16 }}>
+          style={{ flexDirection: stacked() ? 'column' : 'row', alignItems: 'flex-start', gap: compact() ? 16 : 20 }}>
           <View role="group" accessibilityLabel="消息与事件"
-            style={{ flexGrow: 1, flexBasis: stacked() ? 'auto' : 0, minWidth: 0, width: stacked() ? '100%' : 'auto', gap: 16 }}>
-            <View style={panel(colors())}>
+            style={{ flexGrow: 1, flexBasis: stacked() ? 'auto' : 0, minWidth: 0, width: stacked() ? '100%' : 'auto', gap: compact() ? 16 : 20 }}>
+            <View role="region" accessibilityLabel="24 小时消息分布" style={panel(colors(), compact())}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 <Heading colors={colors()} label="24 小时消息分布" />
                 <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
@@ -468,10 +483,10 @@ export default function Dashboard(props: { dark: boolean, collapsed: boolean }) 
                   </Text>
                 </View>
               }>
-                <HourBars hours={hours()} style={{ height: Math.max(160, (width() - (stacked() ? 34 : 350)) / 3.8) }} />
+                <HourBars hours={hours()} style={{ height: Math.min(300, Math.max(186, (width() - (stacked() ? 48 : 378)) / 3.8)) }} />
               </If>
             </View>
-            <View role="region" accessibilityLabel="实时事件流" style={panel(colors())}>
+            <View role="region" accessibilityLabel="实时事件流" style={panel(colors(), compact())}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Heading colors={colors()} label="实时事件流" />
                 <View role="link" accessibilityLabel="全部记录" onPress={() => host.post('app.navigate', { url: '/trace' })} style={{ padding: 6 }}>
@@ -498,7 +513,7 @@ export default function Dashboard(props: { dark: boolean, collapsed: boolean }) 
               </Each>
             </View>
           </View>
-          <Resources colors={colors()} data={data()} stacked={stacked()} />
+          <Resources colors={colors()} data={data()} stacked={stacked()} compact={compact()} />
         </View>
       </View>
     </Scroll>

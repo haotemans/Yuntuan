@@ -1,6 +1,13 @@
-.hourbars { min-width: 0; }
-.hourbars-svg { width: 100%; max-width: 100%; height: auto; min-height: 160px; display: block; }
-.hb-grid { stroke: var(--yt-tl-line); stroke-width: 1; stroke-dasharray: 3 3; }
+.hourbars-svg { width: 100%; height: 100%; display: block; }
+.hb-grid { stroke: var(--yt-tl-line); stroke-width: 1; stroke-dasharray: 3 4; }
 .hb-in { fill: var(--yt-chart-in); }
 .hb-out { fill: var(--yt-chart-out); }
-.hb-tick { font-size: 11px; fill: var(--yt-ink-3); font-family: var(--yt-mono); }
+.hb-tick { font-size: 12px; fill: var(--yt-ink-3); font-family: var(--yt-font); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes hb-rise { from { scale: 1 .78; opacity: .4; } }
+  .hb-bars {
+    transform-box: fill-box;
+    transform-origin: bottom;
+    animation: hb-rise .42s var(--yt-ease) backwards;
+  }
+}

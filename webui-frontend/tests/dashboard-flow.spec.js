@@ -6,8 +6,19 @@ import fs from 'node:fs'
 async function openAdminNavigation(page,preference,heatmap){
   await page.addInitScript(value=>{localStorage.setItem('yt_token','test-only');if(value)localStorage.setItem('yt_sider',value)},preference)
   await page.routeWebSocket('**/ws**',()=>{})
-  await page.route('**/api/**',route=>route.fulfill({json:new URL(route.request().url()).pathname==='/api/events'?{events:[]}:{messages_in_today:0,messages_out_today:0,decision_calls_today:0,active_tasks:0,mood:'calm',platforms:[],hour_series:Array.from({length:24},()=>({in:0,out:0}))}}))
-  if (heatmap) await page.route('**/api/dashboard/token-heatmap**',heatmap)
+  await page.route('**/api/**', route => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname === '/api/events') return route.fulfill({ json: { events: [] } })
+    if (pathname === '/api/dashboard/token-heatmap') {
+      return heatmap ? heatmap(route) : route.fulfill({ json: usageSnapshot(28150, 363) })
+    }
+    return route.fulfill({ json: {
+      messages_in_today: 1245, messages_out_today: 348, decision_calls_today: 415, active_tasks: 2,
+      uptime_secs: 338641, mood: 'calm', cpu_percent: 12.8,
+      platforms: [{ id: 'onebot', state: 'offline' }, { id: 'qq_official', state: 'online' }, { id: 'web_chat', state: 'online' }],
+      hour_series: Array.from({ length: 24 }, (_, i) => ({ in: i * 17 % 84, out: i * 11 % 32 })),
+    } })
+  })
   await page.goto('/dashboard')
 }
 
@@ -25,7 +36,23 @@ for (const width of [1440, 960, 390]) {
     await expect(page.getByRole('heading',{level:1,name:'总览',exact:true})).toBeFocused()
     const stats=page.getByRole('region',{name:'运行指标'}).getByRole('group')
     await expect(stats).toHaveCount(4)
+    const summary = page.getByRole('group', { name: '总览摘要' })
+    await expect(summary).toHaveCSS('animation-name', 'none')
+    await expect(summary.locator('.stat-num').first()).toHaveText('1245')
+    await expect(summary.locator('.stat-num').first()).toHaveCSS('font-family', /Figtree Variable/)
+    await expect.poll(() => page.evaluate(() => [...document.fonts].some(face =>
+      face.family.includes('Figtree') && face.status === 'loaded'
+    ))).toBe(true)
+    // NSH gives each action and its child text the same label. Only the action gets a ring.
+    for (const label of ['能力账本', '刷新']) {
+      const action = summary.getByRole(label === '刷新' ? 'button' : 'link', { name: label, exact: true })
+      await expect(action).not.toHaveCSS('box-shadow', 'none')
+      const text = action.getByText(label, { exact: true })
+      await expect(text).toHaveCSS('box-shadow', 'none')
+      await expect(text).toHaveCSS('border-top-width', '0px')
+    }
     expect(await stats.evaluateAll(cards => cards.every(card =>
+      getComputedStyle(card).boxShadow === 'none' &&
       getComputedStyle(card, '::after').content === 'none' &&
       !Array.from(card.querySelectorAll('*')).some(node => {
         const { width, height } = node.getBoundingClientRect()
@@ -50,6 +77,17 @@ for (const width of [1440, 960, 390]) {
       expect(rows[2]).toBe(rows[3])
       expect(rows[2]).toBeGreaterThan(rows[0])
     }
+    await expect(page.locator('.yt-hm-months span')).toHaveCount(12)
+    await expect.poll(() => page.locator('.yt-hm-scroll').evaluate(grid => {
+      const selected = grid.querySelector('.is-selected').getBoundingClientRect()
+      const box = grid.getBoundingClientRect()
+      return selected.left >= grid.querySelector('.yt-hm-wh-day').getBoundingClientRect().right &&
+        selected.right <= box.right && selected.bottom <= box.bottom && grid.scrollHeight <= grid.clientHeight + 1
+    })).toBe(true)
+    await expect(page.locator('.hourbars-svg title')).toHaveCount(24)
+    await expect.poll(() => page.locator('.hb-tick:visible').evaluateAll(ticks =>
+      ticks.length >= 10 && ticks.every(tick => tick.getBoundingClientRect().height >= 11)
+    )).toBe(true)
     await page.getByRole('heading',{level:1,name:'总览',exact:true}).evaluate(el=>el.blur())
     fs.mkdirSync('../data/artifacts',{recursive:true})
     await page.screenshot({path:`../data/artifacts/modern-workspace-${width}.png`,animations:'disabled'})
@@ -348,7 +386,7 @@ test('today and cumulative model consumption remain distinct on desktop and mobi
       tokens_today: 300, tokens_in_today: 200, tokens_out_today: 100, llm_calls_today: 3,
       tokens_total: 900, tokens_in_total: 600, tokens_out_total: 300, llm_calls_total: 9,
       mem_rss_bytes: 33554432, mem_total_bytes: 1073741824, cpu_percent: 1.5,
-    } : pathname === '/api/events' ? { events: [] } : {} })
+    } : pathname === '/api/events' ? { events: [] } : pathname === '/api/dashboard/token-heatmap' ? usageSnapshot() : {} })
   })
   await page.setViewportSize({ width: 1440, height: 1100 })
   await page.goto('/dashboard')
@@ -405,19 +443,19 @@ test('retires saved colours, preserves dark mode and keeps quick jump accessible
   await expect(page.getByRole('dialog',{name:'快速跳转命令面板'})).toHaveCount(0)
 })
 
-function usageSnapshot(total=123) {
+function usageSnapshot(total=123, peak=2) {
   const bucket = active => ({
     tokens: active ? total : 0, calls: active ? 2 : 0, input_tokens: active ? total - 3 : 0,
     output_tokens: active ? 3 : 0, cache_hit_tokens: 0, cache_hit_rate: 0,
     is_peak:active, level:active ? 4 : 0, est_cost_usd: active ? 0.02 : 0,
   })
   const daily = Array.from({length:364},(_,i) => ({
-    date:new Date(Date.UTC(2024,0,1+i)).toISOString().slice(0,10), weekday:i%7, ...bucket(i===2 && total>0),
+    date:new Date(Date.UTC(2024,0,1+i)).toISOString().slice(0,10), weekday:i%7, ...bucket(i===peak && total>0),
   }))
   return {
     daily, models:['model/a','model+b'],
     summary:{total_tokens:total,total_calls:total ? 2 : 0,cache_hit_rate:0,est_cost_usd:total ? 0.02 : 0,
-      p95_daily_tokens:total,p95_hourly_tokens:total,peak_day:total ? daily[2].date : ''},
+      p95_daily_tokens:total,p95_hourly_tokens:total,peak_day:total ? daily[peak].date : ''},
     weekday_hours:Array.from({length:7},(_,weekday)=>Array.from({length:24},(_,hour)=>({
       weekday,hour,...bucket(weekday===2 && hour===8 && total>0),
     }))),
@@ -449,6 +487,7 @@ test('heatmap inspects 52 weeks and 7×24 slots, cancels superseded filters and 
   await expect(info).toContainText('2024-01-10')
   await card.getByRole('button',{name:'7×24 时段'}).click()
   await expect(card.locator('.yt-hm-wh-cell')).toHaveCount(168)
+  await expect(card.getByRole('button', { name: '7×24 时段' })).toHaveAttribute('aria-pressed', 'true')
   await expect(info).toContainText('周三 08:00')
   await card.locator('.yt-hm-wh-cell').first().click()
   await expect(info).toContainText('周一 00:00')

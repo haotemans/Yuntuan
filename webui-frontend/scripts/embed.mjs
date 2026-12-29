@@ -17,6 +17,7 @@ cpSync(source, output, {
   filter: file => !file.endsWith('.br') && !file.endsWith('index.html.gz'),
 })
 cpSync('dist/panel', join(output, 'panel'), { recursive: true })
+cpSync('node_modules/@fontsource-variable/figtree/LICENSE', join(output, 'panel', 'figtree-OFL.txt'))
 const host = readdirSync(source).find(file => /^host\.[a-f\d]+\.js$/.test(file))
 if (!host) throw new Error('Missing NSH Web host')
 const preload = `<link rel="modulepreload" href="/${host}">`
