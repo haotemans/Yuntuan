@@ -109,6 +109,8 @@ pub struct PolicyTrace {
     pub quick_reply: bool,
     pub recent_tension: Option<i64>,
     pub memory_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_lookup_count: Option<usize>,
 }
 
 pub struct PolicyInput<'a> {

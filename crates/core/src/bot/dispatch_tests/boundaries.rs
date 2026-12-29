@@ -9,7 +9,18 @@ fn conversation(input: &Value, system: &str) -> String {
     let anchor = &input["anchor"];
     if input["current_mood"].is_string() {
         if input["current_mood"] == "angry" {
-            assert!(system.contains("机灵地怼回去"));
+            assert!(system.contains("机灵地怼回去") && system.contains("只反击当前作者这句话"));
+            assert_eq!(input["person_profile"]["facts"], json!([]));
+            for field in [
+                "person_memory",
+                "group_profile",
+                "participants",
+                "relationships",
+                "topic_memories",
+                "historical_messages",
+            ] {
+                assert_eq!(input[field], json!([]), "{field}");
+            }
             return "::at\n嫌我话多，你倒挺会给我续话题。‖还想再吵？\n::meme 生气".into();
         }
         return "四。".into();

@@ -552,23 +552,8 @@ async fn execute_outcome(
                 }
             }
         }
-        if route_turn == 0 {
-            if let Some(query) = outcome.output.self_query.as_ref() {
-                if let Ok(mut conn) = crate::db::connect(&deps.db_path).await {
-                    if let Ok(items) = crate::memory::library::retrieve(
-                        &mut conn,
-                        &m.text,
-                        snapshot.cutoff,
-                        Some(query),
-                    )
-                    .await
-                    {
-                        if !items.is_empty() {
-                            snapshot.self_memories = items;
-                        }
-                    }
-                }
-            }
+        if let Some(items) = outcome.recalled.take() {
+            snapshot.self_memories = items;
         }
         if !outcome.output.image_corrections.is_empty() {
             if let Err(e) = crate::vision::refresh(&deps.db_path, &mut snapshot).await {

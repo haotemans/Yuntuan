@@ -1730,9 +1730,16 @@ pub async fn prepare_and_enqueue(
                 "本次回复长度：long（建议）。先给结论，再按步骤解释；数学问题保留必要推导，调试给出可执行检查与最小修复。按问题需要展开，避免重复和无依据扩写。"
             }
         };
-        let mode_hint = out.reply_mode.instruction();
+        let mode_hint = if out.self_query.is_some()
+            && out.reply_mode == crate::engagement::ReplyMode::StateUncertainty
+            && !snapshot.self_memories.is_empty()
+        {
+            "回复方式：self_memories 已补查到候选，先回答其中与提问相符、没有冲突的部分。仍缺失或互相矛盾的细节如实说不确定。"
+        } else {
+            out.reply_mode.instruction()
+        };
         let routing_hint = if retort {
-            "以当前作者刚才的话为靶子，若只补发了@，原话在dialogue.attention_request.source。专挑这句话的槽点下嘴，能回敬就别只说不高兴。直接输出一条短促、有梗的回击，80字内。不用称呼、表情指令、解释、工具请求或舞台动作。"
+            "只反击当前作者这句话，若只补发了@，原话在dialogue.attention_request.source。抓住原话里的漏洞或措辞借力反讽。哪怕是反问或玩笑，也别编对方的日常习惯、过往行为、动机或性格，别把对方的指控原样扣回去。用一句带刺的短话收尾，建议35字以内，最多80字。不加自我介绍、表情指令、解释、工具请求或舞台动作。"
         } else if attention_only {
             "当前是用户补发单独@，结合dialogue.attention_request.source接上原问题，只输出文字回复，不输出execution_request、不重新执行旧工具/任务。原问题确实需要执行动作时只澄清本次要执行的具体要求。"
         } else if inventory {
@@ -1759,8 +1766,25 @@ pub async fn prepare_and_enqueue(
                 .as_deref()
                 .is_some_and(|id| v["task_id"] == id)
         });
+        if retort {
+            // The decision has already considered rapport. Keep the exchange and
+            // voice, without turning someone's profile into material for a jab.
+            focused_snapshot.profile.clear();
+            focused_snapshot.person_memory.clear();
+            focused_snapshot.group_profile.clear();
+            focused_snapshot.memories.clear();
+            focused_snapshot.historical_messages.clear();
+            focused_snapshot.participants.clear();
+            focused_snapshot.relationships.clear();
+            focused_snapshot.self_memories.clear();
+            for lesson in &mut focused_snapshot.self_experience {
+                if let Some(record) = lesson.as_object_mut() {
+                    record.remove("reflection");
+                }
+            }
+        }
         // No tool or skill invocation is possible on a social reply. Keep the
-        // original anchor, quotes, voice, relevant people and current visual evidence.
+        // original anchor, quotes, voice and current visual evidence.
         let skill_catalog = if social {
             focused_snapshot.tool_capabilities = serde_json::json!({});
             focused_snapshot.active_tasks.clear();

@@ -115,6 +115,22 @@ impl Lookup {
     }
 }
 
+/// Index for the participation model only. A lexical miss must not make the
+/// model assume the whole library is empty. Do not include counts or excerpts.
+pub(crate) async fn available_kinds(
+    conn: &mut SqliteConnection,
+    cutoff: i64,
+) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar::<_, String>(&format!(
+        "SELECT DISTINCT s.kind FROM self_memories s
+         WHERE s.status='active' AND COALESCE(s.feedback_id,s.source_id,0)<=?1
+           AND {VISIBLE} ORDER BY s.kind"
+    ))
+    .bind(cutoff)
+    .fetch_all(conn)
+    .await?)
+}
+
 pub(crate) async fn recall(
     conn: &mut SqliteConnection,
     text: &str,
