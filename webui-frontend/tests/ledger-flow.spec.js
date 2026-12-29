@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { expectAutofillSurface } from './autofill.js'
 
 const zeros = { succeeded: 0, failed: 0, pending: 0, unknown: 0 }
 
@@ -61,12 +62,21 @@ test('ownership survives channel switching and each task revision keeps its own 
   await expect(page.getByText(/另有 2 次调用缺少归属证据/)).toBeVisible()
   await expect(channel.getByText('已连接', { exact: true })).toBeVisible()
   await expect(channel.getByRole('group', { name: '任务交付' })).toContainText('未知 2')
+  const own = region(page, '云团自己的账')
+  await expect(own).not.toHaveCSS('background-image', 'none')
+  for (const book of [own, channel]) {
+    const heading = book.getByRole('heading', { level: 2 })
+    await expect(heading).toHaveCSS('background-image', 'none')
+    await expect(heading).toHaveCSS('box-shadow', 'none')
+    await expect(heading).toHaveCSS('animation-name', 'none')
+  }
   await expect(inventory.getByText('协议支持 发送图片')).toBeVisible()
   await expect(inventory.getByText('限制会话')).toBeVisible()
   await button(page, '下一页').click()
   await expect(inventory.getByText('2 / 2')).toBeVisible()
   await page.getByLabel('查找能力').fill('file')
   await expect(inventory.getByText('file.export')).toBeVisible()
+  await expectAutofillSurface(page, 'input[placeholder="按名称或协议查找"]')
   await page.getByLabel('查找能力').fill('')
   await button(page, '渠道专属').click()
   await expect(inventory.getByText('协议缺少 群管理')).toBeVisible()

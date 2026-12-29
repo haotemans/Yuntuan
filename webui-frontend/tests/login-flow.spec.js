@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { expectAutofillSurface } from './autofill.js'
 
 test('NSH guards deep links, initializes the account and handles an expired session', async ({ page }) => {
   let authorized = false
@@ -28,6 +29,7 @@ test('NSH guards deep links, initializes the account and handles an expired sess
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByText('初始化管理员密码', { exact: true })).toBeVisible()
   const password = page.getByPlaceholder('设置初始管理员密码')
+  await expect(password).toHaveAttribute('autocomplete', 'new-password')
   await password.fill('wrong')
   await page.getByText('完成设置并登录').click()
   await expect(page.getByText('密码错误')).toBeVisible()
@@ -74,6 +76,22 @@ test('navigating between native NSH pages preserves history', async ({ page }) =
   await expect(page).toHaveURL(/\/models$/)
   await page.goBack()
   await expect(page.getByRole('group', { name: 'sample.zip' }).getByText('sample.zip')).toBeVisible()
+})
+
+test('saved-password autofill blends into the login field in both themes', async ({ page }) => {
+  await page.route('**/api/auth/status', route => route.fulfill({ json: { need_setup: false } }))
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
+  await page.goto('/login')
+  const password = page.getByPlaceholder('输入管理员密码')
+  await expect(password).toHaveAttribute('autocomplete', 'current-password')
+  await password.fill('fixture')
+  await expectAutofillSurface(page, '[aria-label="输入密码"] input')
+  await page.getByRole('button', { name: '切换主题' }).click()
+  await expect(page.locator('html')).toContainClass('dark')
+  await expectAutofillSurface(page, '[aria-label="输入密码"] input')
+  await page.getByRole('button', { name: '显示密码' }).click()
+  await expect(password).toHaveValue('fixture')
+  await expect(password).toHaveAttribute('autocomplete', 'current-password')
 })
 
 test('the local cloud illustration, sign in and light toggle adapt to a narrow screen', async ({ page }) => {

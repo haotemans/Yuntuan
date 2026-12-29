@@ -68,6 +68,16 @@ button, input, textarea, select {
   font-family: inherit;
 }
 
+/* Autofill paints its own background over the NSH field. Repaint only the
+   interior, leaving the native input, focus ring and password manager intact. */
+@media (forced-colors: none) {
+  :is(input, textarea):is(:autofill, :-webkit-autofill) {
+    box-shadow: inset 0 0 0 1000px var(--yt-surface);
+    -webkit-text-fill-color: var(--yt-ink-1);
+    caret-color: var(--yt-primary);
+  }
+}
+
 .mono,
 .num,
 .stat-num {
@@ -248,7 +258,7 @@ aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border)
 }
 
 /* Shared NSH surfaces. Keep the strongest light behind the illustration. */
-[aria-label="云团登录"], [aria-label="总览摘要"], [aria-label="云团自己的账"] {
+main[aria-label="云团登录"], [role="group"][aria-label="总览摘要"], [role="region"][aria-label="云团自己的账"] {
   --yt-light:
     radial-gradient(ellipse at 32% 10%, rgb(var(--yt-beam) / .18), transparent 58%),
     linear-gradient(54deg, transparent 34%, rgb(var(--yt-beam) / .09) 43%,
@@ -258,7 +268,7 @@ aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border)
 main[aria-label="云团登录"] {
   background-image: linear-gradient(to top, var(--yt-surface) 4%, transparent 82%), var(--yt-light);
 }
-[aria-label="云团自己的账"] {
+[role="region"][aria-label="云团自己的账"] {
   background-image: linear-gradient(100deg, var(--yt-surface) 14%, transparent 62%),
     linear-gradient(0deg, var(--yt-surface), transparent 84%), var(--yt-light);
   box-shadow: var(--yt-card-shadow);
@@ -274,14 +284,13 @@ main[aria-label="云团登录"] {
   box-shadow: 0 0 0 3px var(--yt-hover-bg);
 }
 [aria-label="输入密码"] input:focus-visible { outline: none; }
-[aria-label="工作区顶栏"] [aria-label="命令面板"],
-[aria-label="工作区顶栏"] [aria-label="切换主题"],
-[aria-label="云团登录"] [aria-label="切换主题"],
+[aria-label="工作区顶栏"] [role="button"][aria-label="命令面板"],
+:is([aria-label="工作区顶栏"], [aria-label="云团登录"]) [role="button"][aria-label="切换主题"],
 main header button {
   border: 1px solid var(--yt-edge) !important;
   box-shadow: inset 0 1.5px 0 var(--yt-sheen), 0 1px 3px rgb(36 53 39 / 5%);
 }
-[aria-label="工作区顶栏"] [aria-label="切换主题"] { background-color: var(--yt-glass); }
+[aria-label="工作区顶栏"] [role="button"][aria-label="切换主题"] { background-color: var(--yt-glass); }
 [aria-label="功能域"] a:is([aria-current="page"], [aria-current="true"]),
 [aria-label="页面导航"] a:is([aria-current="page"], [aria-current="true"]),
 main [role="tab"][aria-selected="true"] {
@@ -311,7 +320,7 @@ main[aria-label="聊天工作台"]:has([aria-label="对话起点"]) {
 }
 [aria-label="登录表单"] > :is(button,[role="button"]),
 [aria-label="对话起点"] :is(button,[role="button"]),
-[aria-label="聊天发送操作"] [aria-label="发送"]:not(:disabled,[aria-disabled="true"]),
+[aria-label="聊天发送操作"] [role="button"][aria-label="发送"]:not(:disabled,[aria-disabled="true"]),
 [aria-label="运行概况"] [role="link"][aria-label="能力账本"] {
   background-image: var(--yt-action) !important;
   box-shadow: inset 0 0 0 1px #499e28, inset 0 0 0 2.5px rgb(255 255 255 / 50%),
@@ -323,7 +332,7 @@ main[aria-label="聊天工作台"]:has([aria-label="对话起点"]) {
     to { translate: none; opacity: 1; }
   }
   .yt-glass-cloud { animation: cloud-arrive .65s var(--yt-ease) backwards; transition: transform .55s var(--yt-ease); }
-  [aria-label="登录表单"], [aria-label="云团自己的账"], [aria-label="渠道账"], .yt-cmdk-panel {
+  [role="group"][aria-label="登录表单"], [role="region"]:is([aria-label="云团自己的账"], [aria-label="渠道账"]), .yt-cmdk-panel {
     animation: yt-reveal .34s var(--yt-ease) backwards;
   }
   [aria-label="运行概况"]:hover .yt-glass-cloud,

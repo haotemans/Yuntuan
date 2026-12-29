@@ -435,6 +435,7 @@
         "crates/webui/tests/pages_api.rs",
         "webui-frontend/tests/ledger-flow.spec.js",
         "webui-frontend/tests/login-flow.spec.js",
+        "webui-frontend/tests/autofill.js",
         "webui-frontend/tests/dashboard-flow.spec.js",
         "webui-frontend/tests/modal-geometry.js",
         "webui-frontend/tests/trace-flow.spec.js",
