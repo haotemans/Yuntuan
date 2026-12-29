@@ -32,6 +32,9 @@ def managed_sources() -> set[str]:
         *ROOT.glob("webui-frontend/src/native/*.[jt]sx"),
         *ROOT.glob("webui-frontend/App.tsx"),
         *ROOT.glob("webui-frontend/src/host.js"),
+        ROOT / "deploy/deploy.sh",
+        ROOT / "deploy/release.py",
+        ROOT / "deploy/retention.py",
     ]
     return {
         p.relative_to(ROOT).as_posix()

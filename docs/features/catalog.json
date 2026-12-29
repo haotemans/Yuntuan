@@ -501,10 +501,14 @@
         "crates/yuantuan/src/config.rs",
         "crates/yuantuan/src/db.rs",
         "crates/yuantuan/src/main.rs",
-        "crates/yuantuan/src/shutdown.rs"
+        "crates/yuantuan/src/shutdown.rs",
+        "deploy/deploy.sh",
+        "deploy/release.py",
+        "deploy/retention.py"
       ],
       "tests": [
-        "crates/core/tests/sqlx_storage.rs"
+        "crates/core/tests/sqlx_storage.rs",
+        "deploy/tests/test_retention.py"
       ],
       "module": "runtime"
     },
