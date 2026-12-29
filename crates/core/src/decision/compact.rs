@@ -28,9 +28,16 @@ pub(crate) enum Mode {
     ReviewText,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Photo {
     mode: Mode,
     elapsed: Duration,
+}
+
+impl Photo {
+    pub(crate) fn caption(self) -> bool {
+        self.mode == Mode::Caption
+    }
 }
 
 fn eligible(gw: &LlmGateway, m: &MessageReceivedPayload, s: &ReplySnapshot) -> bool {
