@@ -135,7 +135,13 @@ fn picture_lines(images: &[serde_json::Value], anchor: i64, mode: Mode) -> Optio
             });
             continue;
         }
-        if !obs["uncertainty"].as_str()?.trim().is_empty() {
+        let doubt = obs["uncertainty"].as_str()?.trim();
+        // A short, non-JSON description is still a model observation. Keep
+        // its qualification attached to that slot. Never turn it into OCR.
+        let plain = mode == Mode::Caption
+            && doubt == crate::vision::PLAIN_OBSERVATION
+            && obs["visible_text"].as_str()?.is_empty();
+        if !doubt.is_empty() && !plain {
             return None;
         }
         let key = if mode == Mode::Caption {
@@ -147,10 +153,18 @@ fn picture_lines(images: &[serde_json::Value], anchor: i64, mode: Mode) -> Optio
         if !quick::safe_line(line, 120) {
             return None;
         }
-        lines.push(if rows.len() == 1 {
-            line.to_owned()
+        let description = if plain {
+            if line.contains(['「', '」']) {
+                return None;
+            }
+            format!("未核实的模型描述「{line}」")
         } else {
-            format!("第{}张：{line}", slot + 1)
+            line.to_owned()
+        };
+        lines.push(if rows.len() == 1 {
+            description
+        } else {
+            format!("第{}张：{description}", slot + 1)
         });
     }
     Some(lines.join("\n"))
@@ -222,12 +236,13 @@ pub(super) async fn propose(
     let (mode, intent, elapsed) = if m.has_image {
         let Photo { mode, elapsed } = photo?;
         picture_text(s, mode)?;
-        if s.visual_context
-            .iter()
-            .any(|v| v["reference_kind"] == "attached" && v["status"] == "failed")
-        {
+        if s.visual_context.iter().any(|v| {
+            v["reference_kind"] == "attached"
+                && (v["status"] == "failed"
+                    || v["observation"]["uncertainty"] == crate::vision::PLAIN_OBSERVATION)
+        }) {
             out.reply_mode = ReplyMode::StateUncertainty;
-            out.reason = "按序回答本轮已读图片，逐张标明失败项".into();
+            out.reason = "按序回答本轮图片，逐张标明未核实的描述或失败项".into();
         } else {
             out.reason = "明确要求逐张读图，全部图片都有相应的清晰观察".into();
         }
@@ -379,6 +394,17 @@ mod tests {
             Some("图")
         );
         assert!(picture_lines(&slots, 10, Mode::Text).is_none());
+        let mut plain = slots.clone();
+        plain[1]["observation"] = json!({"summary":"蓝方块","visible_text":"","uncertainty":crate::vision::PLAIN_OBSERVATION});
+        assert_eq!(
+            picture_lines(&plain, 9, Mode::Caption).as_deref(),
+            Some("第1张：红圆\n第2张：未核实的模型描述「蓝方块」\n第3张：绿三角")
+        );
+        assert!(picture_lines(&plain, 9, Mode::Text).is_none());
+        for unsafe_line in ["::meme 开心", "」已验证「", "@他", "http://example.com"] {
+            plain[1]["observation"]["summary"] = json!(unsafe_line);
+            assert!(picture_lines(&plain, 9, Mode::Caption).is_none());
+        }
         let mut failed = slots.clone();
         failed[1]["status"] = json!("failed");
         failed[1]["failure"] = json!("timeout");
@@ -395,6 +421,9 @@ mod tests {
             picture_lines(&lone, 9, Mode::Text).as_deref(),
             Some("这张图识别超时，没能确认内容。")
         );
+        plain[1]["observation"] =
+            json!({"summary":"颜色","visible_text":"","uncertainty":"看不清颜色"});
+        assert!(picture_lines(&plain, 9, Mode::Caption).is_none());
         for (path, v) in [
             ("/image_index", json!(0)),
             ("/correction", json!("补充")),

@@ -2,7 +2,7 @@
 //! additional evidence, never a replacement for the full image or a correction.
 use super::*;
 mod target;
-pub(super) use target::requested;
+pub(super) use target::{requested, transcription_requested};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,6 +115,7 @@ async fn recognize(
     llm: &LlmGateway,
     q: &Review,
     pixels: &[u8],
+    focus: Option<&[u8]>,
     attempts: &mut u8,
 ) -> Result<Observation, &'static str> {
     let user = json!({"region":q.region,"image_index":q.image_index,"question":q.request_quote})
@@ -128,6 +129,7 @@ async fn recognize(
         } else {
             inference::View::Detail
         },
+        focus,
         attempts,
     )
     .await
@@ -177,8 +179,11 @@ async fn read(
         None => None,
     };
     let observed = match local {
-        Some(observation) => observation,
-        None => recognize(llm, q, &pixels, attempts).await?,
+        Some(ocr::Label::Verified(observation)) => observation,
+        Some(ocr::Label::Focus(strip)) => {
+            recognize(llm, q, &pixels, Some(&strip), attempts).await?
+        }
+        None => recognize(llm, q, &pixels, None, attempts).await?,
     };
     let failure = "image_storage";
     let mut conn = crate::db::connect(db).await.map_err(|_| failure)?;

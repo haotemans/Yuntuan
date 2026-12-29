@@ -453,27 +453,44 @@ async fn handle_inner(
             gw.set_cost_per_min(pf.decision_cost_per_min.max(1) as usize);
             let mut photo = None;
             if decision::is_directed(m, &snapshot) {
-                let observe = tokio::time::timeout(
-                    // All three slots run concurrently under the gateway limit.
-                    std::time::Duration::from_secs(45),
-                    crate::vision::observe_slots(&deps.db_path, &gw, m, &snapshot, &deps.memes_dir),
-                );
-                let (observed, intent) =
-                    tokio::join!(observe, decision::compact::photo(&gw, m, &snapshot));
+                let observed = {
+                    let attached = snapshot
+                        .visual_context
+                        .iter()
+                        .filter(|v| v["reference_kind"] == "attached")
+                        .count();
+                    let observe = tokio::time::timeout(
+                        // All three slots run concurrently under the gateway limit.
+                        std::time::Duration::from_secs(45),
+                        crate::vision::observe_slots(
+                            &deps.db_path,
+                            &gw,
+                            m,
+                            &snapshot,
+                            &deps.memes_dir,
+                        ),
+                    );
+                    let intent = decision::compact::photo(&gw, m, &snapshot);
+                    tokio::pin!(observe, intent);
+                    // A cache hit can refer to an earlier question. Once the
+                    // reads finish, never wait for a classifier we cannot use.
+                    let (result, classified) = tokio::select! {
+                        result = &mut observe => (result, None),
+                        value = &mut intent => (observe.await, Some(value)),
+                    };
+                    if matches!(&result, Ok(Ok(stats)) if attached > 0 && attached == stats.fresh + stats.failed)
+                    {
+                        photo = match classified {
+                            Some(value) => value,
+                            None => intent.await,
+                        };
+                    }
+                    result
+                };
                 match observed {
                     Ok(Ok(stats)) if !stats.changed => {}
                     result => {
-                        if let Ok(Ok(stats)) = result {
-                            // A cached description may answer a different question.
-                            let attached = snapshot
-                                .visual_context
-                                .iter()
-                                .filter(|v| v["reference_kind"] == "attached")
-                                .count();
-                            if attached > 0 && attached == stats.fresh + stats.failed {
-                                photo = intent;
-                            }
-                        } else {
+                        if !matches!(result, Ok(Ok(_))) {
                             warn!(chat_id=%m.chat_id,"识图未完成，使用明确标记的缺失/失败语境");
                         }
                         if let Ok(updated) = crate::context_builder::capture_reply_snapshot(

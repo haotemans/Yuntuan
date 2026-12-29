@@ -1,6 +1,6 @@
 //! Optional reading of isolated, high-contrast printed labels. Only a fresh,
-//! hash-checked crop is eligible. A miss always leaves the visual model its
-//! original, unmodified pixels. No image, question or output goes on disk.
+//! hash-checked crop is eligible. Uncertain local output never leaves this
+//! module. The caller can use the original pixels of an isolated line instead.
 use super::Observation;
 use image::{imageops, GrayImage, Luma, RgbaImage};
 use std::{process::Stdio, time::Duration};
@@ -13,10 +13,41 @@ use tokio::{
 const ENGINE: &str = "/usr/bin/tesseract";
 static SLOTS: Semaphore = Semaphore::const_new(2);
 
+pub(super) enum Label {
+    Verified(Observation),
+    Focus(Vec<u8>),
+}
+
+struct Line {
+    ink: GrayImage,
+    x: u32,
+    y: u32,
+}
+
+impl Line {
+    // Keep a margin around the whole line. Never give the model a binary
+    // mask, resampled letters or a guessed reading as a hint.
+    fn focus(&self, src: &RgbaImage) -> Option<Vec<u8>> {
+        let padding = (self.ink.height() / 4).max(6);
+        let left = self.x.saturating_sub(padding);
+        let top = self.y.saturating_sub(padding);
+        let right = src.width().min(self.x + self.ink.width() + padding);
+        let bottom = src.height().min(self.y + self.ink.height() + padding);
+        let (w, h) = (right - left, bottom - top);
+        if u64::from(w) * u64::from(h) * 2 >= u64::from(src.width()) * u64::from(src.height()) {
+            return None;
+        }
+        let crop = imageops::crop_imm(src, left, top, w, h).to_image();
+        let mut out = std::io::Cursor::new(Vec::new());
+        crop.write_to(&mut out, image::ImageFormat::Png).ok()?;
+        (out.get_ref().len() <= 2 * 1024 * 1024).then(|| out.into_inner())
+    }
+}
+
 /// Require one row with exactly the independently specified number of
 /// separated glyphs. Single strokes, wide gaps, clipped or scattered marks
 /// and photos fall through. Never fill a missing character from the question.
-fn isolate(img: &RgbaImage, count: usize, inverse: bool) -> Option<GrayImage> {
+fn isolate(img: &RgbaImage, count: usize, inverse: bool) -> Option<Line> {
     let (w, h) = img.dimensions();
     let mut ink = GrayImage::from_pixel(w, h, Luma([255]));
     let mut columns = vec![None::<(u32, u32)>; w as usize];
@@ -79,7 +110,11 @@ fn isolate(img: &RgbaImage, count: usize, inverse: bool) -> Option<GrayImage> {
             return None;
         }
     }
-    Some(imageops::crop_imm(&ink, first, top, end - first, height).to_image())
+    Some(Line {
+        ink: imageops::crop_imm(&ink, first, top, end - first, height).to_image(),
+        x: first,
+        y: top,
+    })
 }
 
 fn sample(ink: &GrayImage, height: u32) -> Vec<u8> {
@@ -145,28 +180,36 @@ fn agree(a: &str, b: &str, count: usize) -> Option<Observation> {
     })
 }
 
-pub(super) async fn label(png: &[u8], count: usize) -> Option<Observation> {
-    if !(2..=8).contains(&count) || !std::path::Path::new(ENGINE).is_file() {
+async fn local(line: &GrayImage, count: usize) -> Option<Observation> {
+    if !std::path::Path::new(ENGINE).is_file() {
+        return None;
+    }
+    let a = run(&sample(line, 48), "7").await?;
+    word(&a, count)?;
+    let b = run(&sample(line, 32), "8").await?;
+    agree(&a, &b, count)
+}
+
+pub(super) async fn label(png: &[u8], count: usize) -> Option<Label> {
+    if !(2..=8).contains(&count) {
         return None;
     }
     let _slot = SLOTS.try_acquire().ok()?;
     let input = png.to_vec();
-    tokio::time::timeout(Duration::from_millis(1200), async move {
-        let (line, block) = tokio::task::spawn_blocking(move || {
-            let img = super::LlmGateway::decode_pixels(input).ok()?.into_rgba8();
-            let ink = isolate(&img, count, false).or_else(|| isolate(&img, count, true))?;
-            Some((sample(&ink, 48), sample(&ink, 32)))
-        })
-        .await
-        .ok()??;
-        let a = run(&line, "7").await?;
-        word(&a, count)?;
-        let b = run(&block, "8").await?;
-        agree(&a, &b, count)
+    let (ink, focus) = tokio::task::spawn_blocking(move || {
+        let img = super::LlmGateway::decode_pixels(input).ok()?.into_rgba8();
+        let line = isolate(&img, count, false).or_else(|| isolate(&img, count, true))?;
+        let focus = line.focus(&img);
+        Some((line.ink, focus))
     })
     .await
-    .ok()
-    .flatten()
+    .ok()??;
+    tokio::time::timeout(Duration::from_millis(1200), local(&ink, count))
+        .await
+        .ok()
+        .flatten()
+        .map(Label::Verified)
+        .or_else(|| focus.map(Label::Focus))
 }
 
 #[cfg(test)]
@@ -185,13 +228,13 @@ mod tests {
                 };
             Rgba([color, color, color, 255])
         });
-        let line = isolate(&img, 4, false).unwrap();
+        let line = isolate(&img, 4, false).unwrap().ink;
         assert_eq!(line.dimensions(), (96, 28));
         assert!(sample(&line, 32).starts_with(b"P5\n"));
         assert!(isolate(&img, 3, false).is_none());
         assert!(isolate(&img, 4, true).is_none());
         imageops::invert(&mut img);
-        assert_eq!(isolate(&img, 4, true).unwrap(), line);
+        assert_eq!(isolate(&img, 4, true).unwrap().ink, line);
         img.put_pixel(124, 23, Rgba([0, 190, 0, 255]));
         assert!(isolate(&img, 4, true).is_none());
         img.put_pixel(124, 23, Rgba([0, 0, 0, 0]));
@@ -202,6 +245,30 @@ mod tests {
             false
         )
         .is_none());
+    }
+
+    #[test]
+    fn focused_strip_keeps_the_original_pixels_and_margin() {
+        let img = RgbaImage::from_fn(520, 310, |x, y| {
+            if (130..=169).contains(&y) && matches!(x, 270..=291 | 304..=325 | 335..=356) {
+                Rgba([19, 22, 26, 255])
+            } else {
+                Rgba([244, 246, 244, 255])
+            }
+        });
+        let line = isolate(&img, 3, false).unwrap();
+        let cropped = image::load_from_memory(&line.focus(&img).unwrap())
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(
+            cropped,
+            imageops::crop_imm(&img, 260, 120, 107, 60).to_image()
+        );
+        assert!(isolate(&cropped, 3, false)
+            .unwrap()
+            .focus(&cropped)
+            .is_none());
+        assert!(isolate(&img, 4, false).is_none());
     }
 
     fn row(confidence: &str, text: &str) -> String {

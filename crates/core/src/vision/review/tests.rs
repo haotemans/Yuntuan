@@ -402,9 +402,9 @@ async fn retry_uses_identical_pixels_and_never_retries_auth_or_limit_errors() {
         };
         let mut attempts = 0;
         let result = if status == 0 {
-            inference::recognize(&gw, "{}", &png, inference::View::Whole, &mut attempts).await
+            inference::recognize(&gw, "{}", &png, inference::View::Whole, None, &mut attempts).await
         } else {
-            recognize(&gw, &q, &png, &mut attempts).await
+            recognize(&gw, &q, &png, None, &mut attempts).await
         };
         assert_eq!(calls.load(Ordering::SeqCst), expected, "status {status}");
         assert_eq!(usize::from(attempts), expected);
@@ -415,4 +415,74 @@ async fn retry_uses_identical_pixels_and_never_retries_auth_or_limit_errors() {
         }
         server.abort();
     }
+}
+
+#[tokio::test]
+async fn focused_read_sees_only_the_strip_then_can_restore_the_exact_region() {
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counter = requests.clone();
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(body): Json<Value>| {
+            let n = counter.fetch_add(1, Ordering::SeqCst);
+            async move {
+                let parts = &body["messages"][1]["content"];
+                let image = &parts[1]["image_url"];
+                let original = n == 2;
+                assert_eq!(body["tool_choice"], "none");
+                assert_eq!(image["detail"], "high");
+                let expected = if original {
+                    pixels(420, 200, 14)
+                } else {
+                    pixels(84, 33, 19)
+                };
+                assert_eq!(
+                    image["url"],
+                    format!("data:image/png;base64,{}", STANDARD.encode(expected))
+                );
+                assert_eq!(
+                    parts[0]["text"].as_str().unwrap().contains("原问题"),
+                    original
+                );
+                assert_eq!(body.get("response_format").is_some(), original);
+                let content = match n {
+                    0 => "Y76".to_owned(),
+                    1 => "Y7?".to_owned(),
+                    2 => json!({"summary":"小标记","visible_text":"A9C","uncertainty":""})
+                        .to_string(),
+                    3 => "secret1".to_owned(),
+                    _ => panic!("unexpected extra call"),
+                };
+                Json(json!({"choices":[{"message":{"content":content},"finish_reason":"stop"}]}))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let path = std::env::temp_dir().join(format!("yt-line-{}.toml", rand::random::<u64>()));
+    std::fs::write(&path,format!("[provider.test]\nbase_url=\"http://127.0.0.1:{port}/v1\"\napi_key_env=\"\"\n[roles]\nbot_chat={{provider=\"test\",model=\"mock\"}}\n")).unwrap();
+    let gw = LlmGateway::load(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let crop = pixels(420, 200, 14);
+    let strip = pixels(84, 33, 19);
+    for (calls, expected) in [(1, Some("Y76")), (2, Some("A9C")), (1, None)] {
+        let mut attempts = 0;
+        let result = inference::recognize(
+            &gw,
+            "原问题",
+            &crop,
+            inference::View::Copy(Some(3)),
+            Some(&strip),
+            &mut attempts,
+        )
+        .await;
+        assert_eq!(attempts, calls);
+        assert_eq!(
+            result.as_ref().ok().map(|o| o.visible_text.as_str()),
+            expected
+        );
+    }
+    assert_eq!(requests.load(Ordering::SeqCst), 4);
+    server.abort();
 }
