@@ -14,7 +14,10 @@ use std::{path::Path, time::Duration};
 pub(crate) mod attachments;
 mod cache;
 mod registered;
+mod review;
 pub use cache::{refresh, store_corrections, ImageCorrection};
+pub(crate) use review::inspect;
+pub use review::Review;
 
 const PROMPT: &str = r#"你是云团的图片观察器。结合当前消息、本人已确认资料和会话关系理解用途，观察附图，输出严格 JSON：{"summary":"可见内容，最多400字","visible_text":"与当前问题相关的图中文字，最多600字","uncertainty":"看不清、来源或关联不确定处，最多200字"}。
 先读图再回答。按图片的阅读顺序逐字核对文字，短标记要逐个分清字形，再对照原图复核字符数量、顺序、大小写和标点。只在 visible_text 抄写相关原文，summary 描述位置与画面，不重复转写。模糊的单个字符用 ? 占位并在 uncertainty 说明位置，不从问题、上下文或常见拼法补字。
@@ -122,10 +125,11 @@ pub async fn context(
         } else {
             cache::failure(conn, id, index).await?
         };
+        let detail = review::latest(conn, chat, kind, cutoff, id, index, hash.as_deref()).await?;
         result.push(json!({"source_msg_id":id,"image_index":index,"shared_by":sender,
             "status":if ready {"ready"} else {&status},
             "representation":if ready {"text"} else if status=="pending" {"unseen"} else {"unavailable"},
-            "observation":observation,"correction":correction,"registered_asset":registered_asset,"failure":failure,
+            "observation":observation,"correction":correction,"detail":detail,"registered_asset":registered_asset,"failure":failure,
             "evidence_kind":"visual_observation","identity_confirmed":false}));
     }
     Ok(result)
@@ -170,112 +174,158 @@ pub async fn observe_with_memes(
         AND (i.status='pending' OR (i.status='ready' AND i.observation IS NULL) OR (i.status IN ('failed','processing') AND i.observed_at<unixepoch()-60)) ORDER BY i.image_index LIMIT 3").await?
         .query_map(params![target,msg.chat_id,msg.chat_type,snapshot.cutoff], |r| Ok((r.try_get::<i64,_>(0)?,r.try_get::<String,_>(1)?,r.try_get::<Option<i64>,_>(2)?))).await?
         .collect::<sqlx::Result<Vec<_>>>()?;
+    drop(conn);
+    // At most two concurrent observations per turn. Never hold a database
+    // connection while waiting for the provider. Preserve position on read.
+    let observe = |image| observe_one(db, llm, msg, snapshot, memes, target, image);
     let mut changed = false;
-    for (index, url, meme_id) in images {
-        if snapshot.visual_context.iter().any(|v| {
-            v["source_msg_id"] == target
-                && v["image_index"] == index
-                && v["representation"] == "text"
-        }) {
-            continue;
+    let mut images = images.into_iter();
+    while let Some(first) = images.next() {
+        if let Some(second) = images.next() {
+            let (a, b) = tokio::join!(observe(first), observe(second));
+            changed |= a?;
+            changed |= b?;
+        } else {
+            changed |= observe(first).await?;
         }
-        let claimed = conn.execute("UPDATE message_images SET status='processing',observed_at=unixepoch() WHERE msg_id=?1 AND image_index=?2
-            AND (status='pending' OR (status='ready' AND observation IS NULL) OR (status IN ('failed','processing') AND observed_at<unixepoch()-60))",params![target,index]).await?;
-        if claimed == 0 {
-            continue;
-        }
-        let user = observation_request(snapshot, msg, target, index);
-        let mut stage = "image_download";
-        let mut read_pixels = false;
-        let result = tokio::time::timeout(Duration::from_secs(40), async {
-            let bytes = if let Some(id) = meme_id {
-                let file: String = sqlx::query_scalar(
-                    "SELECT file FROM meme_library WHERE id=?1 AND status='active'",
-                )
-                .bind(id)
-                .fetch_one(&mut *conn)
-                .await?;
-                registered::read_file(memes, &file).await?
-            } else if url.is_empty() {
-                attachments::uploaded(&mut conn, db, &msg.chat_id, &msg.chat_type, target, index).await?
-            } else if let Some(bytes) = llm.attachments.get(&msg.chat_id, &msg.chat_type, target, index, &url) {
-                bytes
-            } else {
-                llm.image_bytes(&url).await?
-            };
-            stage = "image_decode";
-            let asset = registered::find(&mut conn, memes, &bytes).await?;
-            let png = tokio::task::spawn_blocking(move || LlmGateway::encode_image_pixels(bytes))
-                .await??;
-            stage = "image_storage";
-            let hash = crate::meme::compute_md5(&png);
-            conn.execute(
-                "UPDATE message_images SET content_hash=?1 WHERE msg_id=?2 AND image_index=?3",
-                params![hash, target, index],
-            )
-            .await?;
-            if cache::corrected(
-                &mut conn,
-                &msg.chat_id,
-                &msg.chat_type,
-                snapshot.cutoff,
-                target,
-                index,
-                Some(&hash),
-            )
-            .await?
-            .is_some()
-            {
-                return Ok::<_, anyhow::Error>(None);
-            }
-            if let Some(asset) = asset {
-                conn.execute(
-                    "UPDATE message_images SET meme_id=?1 WHERE msg_id=?2 AND image_index=?3",
-                    params![asset.id, target, index],
-                )
-                .await?;
-                return Ok::<_, anyhow::Error>(Some(asset.observation()));
-            }
-            if let Some(o) =
-                cache::reuse(&mut conn, msg, snapshot.cutoff, target, index, &hash).await?
-            {
-                return Ok::<_, anyhow::Error>(Some(o));
-            }
-            stage = "image_provider";
-            let raw = llm.observe_image_data(PROMPT, &user, &png).await?;
-            stage = "invalid_observation";
-            let parsed = parse_response(&raw)?;
-            read_pixels = true;
-            Ok(Some(parsed))
-        })
-        .await;
-        let (observation, failure) = match result {
-            Ok(Ok(observation)) => (observation, None),
-            Ok(Err(_)) => (None, Some(stage)),
-            Err(_) => (None, Some("timeout")),
-        };
-        if let Some(failure) = failure {
-            // Provider errors can echo signed URLs or private image content.
-            tracing::warn!(
-                msg_id = target,
-                image_index = index,
-                failure,
-                "图片观察失败"
-            );
-        }
-        let status = if failure.is_none() { "ready" } else { "failed" };
-        let mut tx = conn.begin_immediate().await?;
-        tx.execute("UPDATE message_images SET status=?1,observation=?2,observed_at=unixepoch() WHERE msg_id=?3 AND image_index=?4",
-            params![status,observation.map(|o| serde_json::to_string(&o)).transpose()?,target,index]).await?;
-        cache::record_failure(&mut tx, target, index, failure).await?;
-        if read_pixels {
-            use crate::memory::library::{mark, Milestone};
-            mark(&mut tx, Milestone::Vision, target, crate::window::now()).await?;
-        }
-        tx.commit().await?;
-        changed = true;
     }
     Ok(changed)
+}
+
+async fn original_bytes(
+    db: &Path,
+    llm: &LlmGateway,
+    msg: &MessageReceivedPayload,
+    target: i64,
+    index: i64,
+    url: &str,
+) -> Result<Vec<u8>> {
+    if url.is_empty() {
+        let mut conn = crate::db::connect(db).await?;
+        return attachments::uploaded(&mut conn, db, &msg.chat_id, &msg.chat_type, target, index)
+            .await;
+    }
+    if let Some(bytes) = llm
+        .attachments
+        .get(&msg.chat_id, &msg.chat_type, target, index, url)
+    {
+        return Ok(bytes);
+    }
+    let bytes = llm.image_bytes(url).await?;
+    llm.attachments
+        .remember(&msg.chat_id, &msg.chat_type, target, index, url, &bytes);
+    Ok(bytes)
+}
+
+async fn observe_one(
+    db: &Path,
+    llm: &LlmGateway,
+    msg: &MessageReceivedPayload,
+    snapshot: &ReplySnapshot,
+    memes: &Path,
+    target: i64,
+    (index, url, meme_id): (i64, String, Option<i64>),
+) -> Result<bool> {
+    if snapshot.visual_context.iter().any(|v| {
+        v["source_msg_id"] == target && v["image_index"] == index && v["representation"] == "text"
+    }) {
+        return Ok(false);
+    }
+    let mut conn = crate::db::connect(db).await?;
+    let claimed = conn.execute("UPDATE message_images SET status='processing',observed_at=unixepoch() WHERE msg_id=?1 AND image_index=?2
+            AND (status='pending' OR (status='ready' AND observation IS NULL) OR (status IN ('failed','processing') AND observed_at<unixepoch()-60))",params![target,index]).await?;
+    if claimed == 0 {
+        return Ok(false);
+    }
+    drop(conn);
+    let user = observation_request(snapshot, msg, target, index);
+    let mut stage = "image_download";
+    let mut read_pixels = false;
+    let result = tokio::time::timeout(Duration::from_secs(40), async {
+        let bytes = if let Some(id) = meme_id {
+            let mut conn = crate::db::connect(db).await?;
+            let file: String =
+                sqlx::query_scalar("SELECT file FROM meme_library WHERE id=?1 AND status='active'")
+                    .bind(id)
+                    .fetch_one(&mut *conn)
+                    .await?;
+            registered::read_file(memes, &file).await?
+        } else {
+            original_bytes(db, llm, msg, target, index, &url).await?
+        };
+        stage = "image_decode";
+        let mut conn = crate::db::connect(db).await?;
+        let asset = registered::find(&mut conn, memes, &bytes).await?;
+        let png =
+            tokio::task::spawn_blocking(move || LlmGateway::encode_image_pixels(bytes)).await??;
+        stage = "image_storage";
+        let hash = crate::meme::compute_md5(&png);
+        conn.execute(
+            "UPDATE message_images SET content_hash=?1 WHERE msg_id=?2 AND image_index=?3",
+            params![hash, target, index],
+        )
+        .await?;
+        if cache::corrected(
+            &mut conn,
+            &msg.chat_id,
+            &msg.chat_type,
+            snapshot.cutoff,
+            target,
+            index,
+            Some(&hash),
+        )
+        .await?
+        .is_some()
+        {
+            return Ok::<_, anyhow::Error>(None);
+        }
+        if let Some(asset) = asset {
+            conn.execute(
+                "UPDATE message_images SET meme_id=?1 WHERE msg_id=?2 AND image_index=?3",
+                params![asset.id, target, index],
+            )
+            .await?;
+            return Ok::<_, anyhow::Error>(Some(asset.observation()));
+        }
+        if let Some(o) = cache::reuse(&mut conn, msg, snapshot.cutoff, target, index, &hash).await?
+        {
+            return Ok::<_, anyhow::Error>(Some(o));
+        }
+        drop(conn);
+        stage = "image_provider";
+        let raw = llm.observe_image_data(PROMPT, &user, &png).await?;
+        stage = "invalid_observation";
+        let parsed = parse_response(&raw)?;
+        read_pixels = true;
+        Ok(Some(parsed))
+    })
+    .await;
+    let (observation, failure) = match result {
+        Ok(Ok(observation)) => (observation, None),
+        Ok(Err(_)) => (None, Some(stage)),
+        Err(_) => (None, Some("timeout")),
+    };
+    if let Some(failure) = failure {
+        // Provider errors can echo signed URLs or private image content.
+        tracing::warn!(
+            msg_id = target,
+            image_index = index,
+            failure,
+            "图片观察失败"
+        );
+    }
+    let status = if failure.is_none() { "ready" } else { "failed" };
+    let mut conn = crate::db::connect(db).await?;
+    let mut tx = conn.begin_immediate().await?;
+    tx.execute("UPDATE message_images SET status=?1,observation=?2,observed_at=unixepoch() WHERE msg_id=?3 AND image_index=?4",
+            params![status,observation.map(|o| serde_json::to_string(&o)).transpose()?,target,index]).await?;
+    cache::record_failure(&mut tx, target, index, failure).await?;
+    if read_pixels {
+        use crate::memory::library::{mark, Milestone};
+        mark(&mut tx, Milestone::Vision, target, crate::window::now()).await?;
+    }
+    tx.commit().await?;
+    Ok(true)
 }
 
 fn observation_request(

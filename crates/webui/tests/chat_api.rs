@@ -26,27 +26,92 @@ async fn bot_memories_are_authenticated_versioned_and_separate_from_channels() {
     let r = Rig::start().await;
     let path = "/api/memories/self";
     let url = format!("{}{path}", r.base);
-    let add = json!({"action":"add","kind":"preference","content":"我喜欢用水彩画天空"});
-    for req in [r.http.get(&url),r.http.post(&url).json(&add)] {
-        assert_eq!(req.send().await.unwrap().status(),reqwest::StatusCode::UNAUTHORIZED);
+    let add = json!({"action":"add","kind":"preference","content":"我喜欢用水彩画天空","cues":["调色盘","绘画"]});
+    for req in [r.http.get(&url), r.http.post(&url).json(&add)] {
+        assert_eq!(
+            req.send().await.unwrap().status(),
+            reqwest::StatusCode::UNAUTHORIZED
+        );
     }
-    assert_eq!(r.post(path,json!({"action":"add","kind":"note","content":"我的密钥有风险"})).await.0,reqwest::StatusCode::BAD_REQUEST);
-    assert_eq!(r.post(path,add).await.0,reqwest::StatusCode::OK);
+    assert_eq!(
+        r.post(
+            path,
+            json!({"action":"add","kind":"note","content":"我的密钥有风险"})
+        )
+        .await
+        .0,
+        reqwest::StatusCode::BAD_REQUEST
+    );
+    for cues in [
+        json!(["雨"]),
+        json!(["密钥"]),
+        json!(["链接", "新手", "画纸", "颜料", "水彩", "画架"]),
+    ] {
+        let mut invalid = add.clone();
+        invalid["cues"] = cues;
+        assert_eq!(
+            r.post(path, invalid).await.0,
+            reqwest::StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(r.post(path, add).await.0, reqwest::StatusCode::OK);
+    let preview = r.get("/api/memories/self?view=recall&search=调色盘").await;
+    assert_eq!(preview["items"][0]["content"], "我喜欢用水彩画天空");
+    assert!(preview["items"][0].get("cues").is_none());
+    assert_eq!(
+        r.get("/api/memories/self?view=recall&search=枫叶").await["items"],
+        json!([])
+    );
+    let diary = r.get("/api/memories/self?view=growth").await;
+    assert_eq!(
+        diary["days"][0]["metrics"]["notes"],
+        json!(["我喜欢用水彩画天空"])
+    );
+    assert_eq!(diary["page"], 1);
     let page = r.get("/api/memories/self?status=active&search=水彩").await;
     assert_eq!(page["counts"]["active"],1);
     let item=&page["items"][0];
     assert_eq!(item["origin"],"manual");
     assert_eq!(item["revision"],1);
     assert!(item.get("source_id").is_none());
-    let id=&item["id"];
-    let edit=json!({"action":"edit","id":id,"revision":1,"kind":"note","content":"我喜欢画彩色的云"});
-    assert_eq!(r.post(path,edit.clone()).await.0,reqwest::StatusCode::OK);
-    assert_eq!(r.post(path,edit).await.0,reqwest::StatusCode::CONFLICT);
-    assert_eq!(r.post(path,json!({"action":"set_active","id":id,"revision":2,"active":false})).await.0,reqwest::StatusCode::OK);
-    assert_eq!(r.get("/api/memories/self?status=active").await["total"],0);
-    assert_eq!(r.get(path).await["counts"]["paused"],1);
-    assert_eq!(r.post(path,json!({"action":"delete","id":id,"revision":3})).await.0,reqwest::StatusCode::OK);
-    assert_eq!(r.get(path).await["total"],0);
+    let id = &item["id"];
+    let edit =
+        json!({"action":"edit","id":id,"revision":1,"kind":"note","content":"我喜欢画彩色的云"});
+    assert_eq!(r.post(path, edit.clone()).await.0, reqwest::StatusCode::OK);
+    assert_eq!(r.post(path, edit).await.0, reqwest::StatusCode::CONFLICT);
+    let pin = json!({"action":"set_important","id":id,"revision":2,"important":true});
+    assert_eq!(r.post(path, pin.clone()).await.0, reqwest::StatusCode::OK);
+    assert_eq!(r.post(path, pin).await.0, reqwest::StatusCode::CONFLICT);
+    let pinned = r.get("/api/memories/self?search=调色盘").await;
+    assert_eq!(pinned["items"][0]["important"], true);
+    assert_eq!(pinned["items"][0]["cues"], json!(["调色盘", "绘画"]));
+    assert_eq!(
+        r.post(
+            path,
+            json!({"action":"set_active","id":id,"revision":3,"active":false})
+        )
+        .await
+        .0,
+        reqwest::StatusCode::OK
+    );
+    assert_eq!(
+        r.get("/api/memories/self?view=recall&search=调色盘").await["items"],
+        json!([])
+    );
+    assert!(!r
+        .get("/api/memories/self?view=growth")
+        .await
+        .to_string()
+        .contains("彩色的云"));
+    assert_eq!(r.get("/api/memories/self?status=active").await["total"], 0);
+    assert_eq!(r.get(path).await["counts"]["paused"], 1);
+    assert_eq!(
+        r.post(path, json!({"action":"delete","id":id,"revision":4}))
+            .await
+            .0,
+        reqwest::StatusCode::OK
+    );
+    assert_eq!(r.get(path).await["total"], 0);
 }
 
 impl Rig {
@@ -293,4 +358,123 @@ async fn chat_session_round_trip_exposes_native_messages_and_status() {
     assert_eq!(status["platform"], "web_chat");
     assert_eq!(status["state"], "online");
     assert_eq!(status["model_ready"], false);
+}
+
+#[tokio::test]
+async fn chat_picture_order_is_atomic_and_legacy_single_uploads_can_coexist() {
+    let r = Rig::start().await;
+    let (_, session) = r.post("/api/chat/sessions", json!({})).await;
+    let id = session["chat_id"].as_str().unwrap();
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let mut c = db::connect(&r.dir.join("db.sqlite")).await.unwrap();
+    for bad in [
+        json!({"chat_id":id,"text":"无效","image_base64":png,"images_base64":[png]}),
+        json!({"chat_id":id,"images_base64":[png,png,png,png]}),
+        json!({"chat_id":id,"images_base64":[png,"bad",png]}),
+    ] {
+        assert_eq!(
+            r.post("/api/chat/send", bad).await.0,
+            reqwest::StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM web_chat_media")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM messages")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap(),
+        0
+    );
+    let send = json!({"chat_id":id,"text":"第三张是什么？","images_base64":[png,png,png]});
+    sqlx::query(
+        "CREATE TRIGGER fail_last BEFORE INSERT ON message_images WHEN NEW.image_index=2
+        BEGIN SELECT RAISE(ABORT,'simulate interrupted write'); END",
+    )
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(
+        r.post("/api/chat/send", send.clone()).await.0,
+        reqwest::StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(
+        std::fs::read_dir(r.dir.join("chat-media")).unwrap().count(),
+        0
+    );
+    sqlx::query("DROP TRIGGER fail_last")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    let (status, sent) = r.post("/api/chat/send", send).await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let (status, _) = r
+        .post("/api/chat/send", json!({"chat_id":id,"image_base64":png}))
+        .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let page = r.get(&format!("/api/chat/messages?chat_id={id}")).await;
+    let messages = page["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    let slots:Vec<(i64,i64)>=sqlx::query_as(
+        "SELECT i.image_index,f.id FROM message_images i JOIN messages m USING(msg_id)
+        JOIN web_chat_media f ON f.platform_message_id=m.external_msg_id AND f.chat_id=m.chat_id AND f.image_index=i.image_index
+        WHERE i.msg_id=? ORDER BY i.image_index"
+    ).bind(sent["msg_id"].as_i64().unwrap()).fetch_all(&mut *c).await.unwrap();
+    assert_eq!(slots.len(), 3);
+    for (index, (slot, media)) in slots.into_iter().enumerate() {
+        assert_eq!(index as i64, slot);
+        assert_eq!(
+            messages[0]["images"][index],
+            format!("/api/chat/media/{media}")
+        );
+    }
+    assert_eq!(messages[0]["media"].as_array().unwrap().len(), 3);
+    assert_eq!(messages[1]["images"].as_array().unwrap().len(), 1);
+    assert!(!page.to_string().contains(png));
+}
+
+#[tokio::test]
+async fn trace_latency_uses_the_first_real_delivery_in_the_same_chat() {
+    let r = Rig::start().await;
+    let mut c = db::connect(&r.dir.join("db.sqlite")).await.unwrap();
+    sqlx::query("INSERT OR IGNORE INTO persons(person_id,first_seen,last_seen) VALUES('self',1,1),('human',1,1)").execute(&mut *c).await.unwrap();
+    sqlx::query(
+        "INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,ts,reply_anchor_id) VALUES
+        (10,'a','private','human',100,NULL),(11,'a','private','human',101,NULL),
+        (12,'b','private','self',105,10),(13,'a','private','human',106,10),
+        (14,'a','private','self',108,10),(15,'a','private','self',110,10)",
+    )
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    for id in [10, 11] {
+        sqlx::query("INSERT INTO events(kind,payload,ts) VALUES('DecisionMade',?,104)")
+            .bind(json!({"chat_id":"a","chat_type":"private","anchor_msg_id":id,"action":"reply","elapsed_ms":314}).to_string())
+            .execute(&mut *c).await.unwrap();
+    }
+    sqlx::query("INSERT INTO llm_call_metrics(chat_id,anchor_msg_id,role,provider,model,elapsed_ms,queue_ms,created_at)
+        VALUES('a',10,'chat','mock','test',850,60,107),('b',10,'chat','mock','test',500,80,108),
+              ('a',10,'router','mock','test',301,1,104)").execute(&mut *c).await.unwrap();
+    let items = r.get("/api/events?kind=DecisionMade").await;
+    assert_eq!(
+        items["events"][0]["payload"]["timing"]["first_reply_secs"],
+        Value::Null
+    );
+    assert_eq!(
+        items["events"][1]["payload"]["timing"],
+        json!({"to_decision_secs":4,"first_reply_secs":8,"chat_ms":850})
+    );
+    assert_eq!(items["events"][1]["payload"]["elapsed_ms"], 314);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM events WHERE payload LIKE '%timing%'")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap(),
+        0
+    );
 }

@@ -84,7 +84,7 @@ async function setup(page, { modelReady = true, sessions = [session()] } = {}) {
       state.messages = [...state.messages, userMessage({ msg_id: msgId, text: body.text, state: 'pending', ts: NOW + msgId })]
       return route.fulfill({ json: { msg_id: msgId, chat_id: body.chat_id } })
     }
-    if (path === '/api/events') return route.fulfill({ json: { events: [] } })
+    if (path === '/api/events') return route.fulfill({ json: { events: state.events || [] } })
     return route.fulfill({ json: {} })
   })
   return state
@@ -136,6 +136,57 @@ test('chat attaches, previews, removes and sends a local image without a URL', a
   await expect.poll(() => state.sends).toEqual([{ chat_id: CHAT_ID, text: '图里是什么？', image_base64: bytes }])
   await expect(page.getByAltText('待发送图片')).toBeHidden()
   await expect(page.getByLabel('消息输入框')).toHaveValue('')
+})
+
+test('numbered chat pictures retain upload order through removal, limits and retry', async ({ page }) => {
+  const state = await setup(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/chat')
+  const pixels = await page.evaluate(() => ['#0e779a', '#dc8328', '#7b47cf', '#068964'].map((color, i) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 144
+    const c = canvas.getContext('2d')
+    c.fillStyle = color
+    c.fillRect(0, 0, 144, 144)
+    c.fillStyle = 'white'
+    c.textAlign = 'center'
+    c.font = 'bold 52px sans-serif'
+    c.fillText(['A', 'B', 'C', 'D'][i], 72, 90)
+    return canvas.toDataURL().split(',')[1]
+  }))
+  const files = pixels.map((encoded, i) => ({
+    name: (i + 1) + '.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64'),
+  }))
+  const pick = async (label, images) => {
+    const opened = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: label, exact: true }).click()
+    const picker = await opened
+    expect(picker.isMultiple()).toBe(true)
+    await picker.setFiles(images)
+  }
+  await pick('添加图片', files.slice(0, 2))
+  await expect(page.getByAltText('第 2 张待发送图片')).toBeVisible()
+  await pick('继续添加图片', files.slice(2))
+  await expect(page.getByText(/一次最多 3 张图片/)).toBeVisible()
+  await expect(page.getByRole('group', { name: '图片草稿' }).getByRole('img')).toHaveCount(2)
+  await pick('继续添加图片', files[2])
+  await expect(page.getByRole('button', { name: '继续添加图片' })).toBeDisabled()
+  await page.getByRole('button', { name: '移除第 2 张图片' }).click()
+  await expect(page.getByAltText('第 3 张待发送图片')).toHaveCount(0)
+  await expect(page.getByAltText('第 2 张待发送图片').locator('..')).toHaveAttribute('title', /^3\.png/)
+  await page.getByLabel('消息输入框').fill('请对照两张图')
+  await page.screenshot({ path: '../data/artifacts/chat-pictures-mobile.png' })
+  await page.route('**/api/chat/send', route => route.fulfill({ status: 503, json: { error: '图片提交失败' } }), { times: 1 })
+  const send = page.getByRole('button', { name: '发送', exact: true })
+  await send.click()
+  await expect(page.getByText('图片提交失败', { exact: true })).toBeVisible()
+  await expect(page.getByAltText('第 2 张待发送图片')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+  await send.click()
+  await expect.poll(() => state.sends).toEqual([{
+    chat_id: CHAT_ID, text: '请对照两张图', images_base64: [files[0], files[2]].map(f => f.buffer.toString('base64')),
+  }])
+  await expect(page.getByRole('group', { name: '图片草稿' })).toBeHidden()
 })
 
 test('a pasted chat picture belongs to its original draft across session switches', async ({ page }) => {
@@ -228,6 +279,8 @@ test('the chat view fits a narrow screen with a collapsible session list', async
 
 test('chat workbench selects a session model and displays measured speed and context', async ({ page }) => {
   const state=await setup(page)
+  state.events=[{ kind:'DecisionMade', payload:{ chat_id:CHAT_ID, anchor_msg_id:1, action:'reply',
+    policy:{quick_reply:true}, elapsed_ms:875, timing:{first_reply_secs:2} } }]
   state.calls=[{id:1,role:'chat',anchor_msg_id:1,model:'base',prompt_tokens:8192,completion_tokens:25,elapsed_ms:2500,queue_ms:100,tokens_per_second:10,context_window:32768}]
   await page.goto('/chat')
   await expect(page.getByRole('dialog', { name: '会话信息' })).toHaveCount(0)
@@ -239,6 +292,7 @@ test('chat workbench selects a session model and displays measured speed and con
   await expect(page.getByLabel('查看生成统计')).toContainText('10.0 t/s')
   await page.getByRole('button',{name:'思考强度 · 高，查看会话信息'}).click()
   await expect(page.getByText(/Chat 思考强度 · 高/)).toBeVisible()
+  await expect(page.getByText('直接短答 · 决策 875 ms · 首条约 2 秒')).toBeVisible()
   await expect(page.getByLabel('最近一次生成速度')).toHaveText('10.0 t/s')
   await expect(page.getByRole('progressbar',{name:'上下文窗口占用'})).toHaveAttribute('aria-valuenow','25')
   await expect(page.getByRole('group', { name: /^(Router|Chat|Agent) 模型$/ })).toContainText(['Router','Chat','Agent'])

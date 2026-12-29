@@ -104,10 +104,15 @@ export async function memoriesCall(name, args) {
   if (name === 'memories.self' || name === 'memories.changeSelf') {
     try {
       if (name === 'memories.changeSelf') return (await api.post('/memories/self', args)).data
-      const { data } = await api.get('/memories/self', { params: { search: args.search, status: args.status, page: args.page } })
+      const { data } = await api.get('/memories/self', { params: { search: args.search, status: args.status, page: args.page, view: args.view } })
+      if (args.view === 'growth') {
+        const day = seconds => new Date((seconds + 8 * 3600) * 1000).toISOString().slice(0, 10)
+        return { ...data, range: day(data.start) + ' 至 ' + day(data.end) }
+      }
+      if (args.view === 'recall') return data
       const review = data.last_review
       return { ...data, last_review: review && { ...review, time: fmtTs(review.finished_at || review.started_at) },
-        items: data.items.map(item => ({ ...item, time: fmtTs(item.created_at) })) }
+        items: data.items.map(item => ({ important: false, cues: [], ...item, time: fmtTs(item.created_at) })) }
     } catch (error) {
       return { error: error.response?.data?.error || '云团记忆库暂时不可用，请重试' }
     }

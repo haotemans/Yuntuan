@@ -77,9 +77,16 @@ fn now_secs() -> i64 {
 
 /// Only decoded and bounded pixels reach disk. Never accept a client URL,
 /// filename, or local path as an incoming attachment.
-pub struct UploadedImage(Vec<u8>);
+pub struct UploadedImage {
+    png: Vec<u8>,
+    source_len: usize,
+}
 
 impl UploadedImage {
+    pub fn source_len(&self) -> usize {
+        self.source_len
+    }
+
     pub async fn parse(encoded: String) -> Result<Self> {
         const LIMIT: usize = 8 * 1024 * 1024;
         static DECODERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -89,8 +96,9 @@ impl UploadedImage {
             let _permit = permit;
             let bytes = BASE64.decode(encoded).context("图片编码无效")?;
             sniff_mime("image", &bytes)?;
-            yuantuan_core::llm::LlmGateway::encode_image_pixels(bytes)
-                .map(Self)
+            let source_len = bytes.len();
+            yuantuan_core::llm::LlmGateway::encode_upload_pixels(bytes)
+                .map(|png| Self { png, source_len })
                 .map_err(|_| anyhow::anyhow!("无法读取图片，请检查格式、尺寸和大小"))
         }).await?
     }
@@ -282,8 +290,10 @@ impl WebChat {
             "SELECT m.msg_id,m.sender_pid,COALESCE(NULLIF(m.nickname,''),'云团') AS nickname,
                 COALESCE(m.text,'') AS text,m.ts,m.has_image,m.decision_state,m.reply_anchor_id,
                 (SELECT COALESCE(json_group_array(mi.url),'[]') FROM message_images mi WHERE mi.msg_id=m.msg_id AND mi.url<>'') AS images,
-                (SELECT COALESCE(json_group_array(json_object('url','/api/chat/media/'||wm.id,'mime',wm.mime)),'[]') FROM web_chat_media wm
-                 WHERE wm.chat_id=m.chat_id AND wm.platform_message_id=m.external_msg_id) AS media
+                (SELECT json_group_array(json_object('url','/api/chat/media/'||ordered.id,'mime',ordered.mime))
+                 FROM (SELECT wm.id,wm.mime FROM web_chat_media wm
+                       WHERE wm.chat_id=m.chat_id AND wm.platform_message_id=m.external_msg_id
+                       ORDER BY wm.image_index,wm.id) AS ordered) AS media
              FROM messages m WHERE m.chat_id=?1 AND m.msg_id>?2 ORDER BY m.msg_id LIMIT ?3",
         )
         .bind(chat_id)
@@ -324,13 +334,33 @@ impl WebChat {
         self.send_user_input(chat_id, text, None).await
     }
 
-    pub async fn send_user_input(&self, chat_id: &str, text: &str, image: Option<UploadedImage>) -> Result<i64> {
+    pub async fn send_user_input(
+        &self,
+        chat_id: &str,
+        text: &str,
+        image: Option<UploadedImage>,
+    ) -> Result<i64> {
+        self.send_user_images(chat_id, text, image.into_iter().collect())
+            .await
+    }
+
+    pub async fn send_user_images(
+        &self,
+        chat_id: &str,
+        text: &str,
+        images: Vec<UploadedImage>,
+    ) -> Result<i64> {
+        ensure!(web_chat_session(chat_id).is_some(), "会话标识无效");
         ensure!(
             web_chat_session(chat_id).is_some(),
             "会话标识无效"
         );
-        let has_image = image.is_some();
-        let text = if has_image && text.trim().is_empty() { String::new() } else { normalize_text(text)? };
+        let has_image = !images.is_empty();
+        let text = if has_image && text.trim().is_empty() {
+            String::new()
+        } else {
+            normalize_text(text)?
+        };
         let ts = now_secs();
         let mut conn = db::connect(&self.0.db_path).await?;
         let mut tx = conn.begin_immediate().await.context("开启聊天事务失败")?;
@@ -353,9 +383,13 @@ impl WebChat {
             params![OPERATOR_PID, WEB_CHAT_ID],
         )
         .await?;
-        let platform_id = if let Some(UploadedImage(png)) = image {
-            let file = self.write_media("image", &png).await?;
-            Some(Self::record_media(&mut tx, chat_id, &[file], ts).await?)
+        let mut stored = Vec::new();
+        let result: Result<i64> = async {
+        let platform_id = if has_image {
+            for image in images {
+                stored.push(self.write_media("image", &image.png).await?);
+            }
+            Some(Self::record_media(&mut tx, chat_id, &stored, ts, true).await?)
         } else {
             None
         };
@@ -373,8 +407,8 @@ impl WebChat {
         .bind(platform_id)
         .fetch_one(&mut *tx)
         .await?;
-        if has_image {
-            tx.execute("INSERT INTO message_images(msg_id,image_index,url) VALUES(?1,0,'')",params![msg_id]).await?;
+        for index in 0..stored.len() {
+            tx.execute("INSERT INTO message_images(msg_id,image_index,url) VALUES(?1,?2,'')",params![msg_id,index as i64]).await?;
         }
         let title = if text.is_empty() { "图片" } else { text.as_str() };
         tx.execute(
@@ -383,19 +417,32 @@ impl WebChat {
         )
         .await?;
         tx.commit().await.context("提交聊天事务失败")?;
-        self.0.bus.publish(Event::MessageReceived(MessageReceivedPayload {
-            msg_id,
-            chat_id: chat_id.to_owned(),
-            chat_type: CHAT_TYPE.into(),
-            sender_pid: OPERATOR_PID.into(),
-            text,
-            at_me: false,
-            has_image,
-            reply_to: None,
-            sender_bot: false,
-            image_urls: Vec::new(),
-            ts,
-        }));
+        Ok(msg_id)
+        }.await;
+        let msg_id = match result {
+            Ok(id) => id,
+            Err(e) => {
+                for (path, _, _) in stored {
+                    let _ = tokio::fs::remove_file(path).await;
+                }
+                return Err(e);
+            }
+        };
+        self.0
+            .bus
+            .publish(Event::MessageReceived(MessageReceivedPayload {
+                msg_id,
+                chat_id: chat_id.to_owned(),
+                chat_type: CHAT_TYPE.into(),
+                sender_pid: OPERATOR_PID.into(),
+                text,
+                at_me: false,
+                has_image,
+                reply_to: None,
+                sender_bot: false,
+                image_urls: Vec::new(),
+                ts,
+            }));
         Ok(msg_id)
     }
 
@@ -455,7 +502,22 @@ impl WebChat {
         let dir = media_dir(&self.0.db_path);
         tokio::fs::create_dir_all(&dir).await?;
         let path = dir.join(format!("{:016x}.bin", rand::random::<u64>()));
-        tokio::fs::write(&path, bytes).await?;
+        use tokio::io::AsyncWriteExt;
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .await?;
+        if let Err(err) = async {
+            file.write_all(bytes).await?;
+            file.flush().await
+        }
+        .await
+        {
+            drop(file);
+            let _ = tokio::fs::remove_file(&path).await;
+            return Err(err.into());
+        }
         Ok((path, mime, bytes.len() as i64))
     }
 
@@ -467,13 +529,18 @@ impl WebChat {
         }
         let mut conn = db::connect(&self.0.db_path).await?;
         let mut tx = conn.begin_immediate().await?;
-        let id = Self::record_media(&mut tx, chat_id, &stored, now_secs()).await?;
+        let id = Self::record_media(&mut tx, chat_id, &stored, now_secs(), false).await?;
         tx.commit().await?;
         Ok(id)
     }
 
-    async fn record_media(tx: &mut sqlx::SqliteConnection, chat_id: &str,
-        stored: &[(PathBuf, &'static str, i64)], ts:i64) -> Result<i64> {
+    async fn record_media(
+        tx: &mut sqlx::SqliteConnection,
+        chat_id: &str,
+        stored: &[(PathBuf, &'static str, i64)],
+        ts: i64,
+        upload: bool,
+    ) -> Result<i64> {
         ensure!(!stored.is_empty(), "缺少媒体");
         let mut ids = Vec::new();
         for (path, mime, bytes) in stored {
@@ -485,10 +552,10 @@ impl WebChat {
             ids.push(tx.last_insert_rowid().await?);
         }
         let platform_message_id = -(PLATFORM_MESSAGE_ID_BASE + ids[0]);
-        for id in &ids {
+        for (index, id) in ids.iter().enumerate() {
             tx.execute(
-                "UPDATE web_chat_media SET platform_message_id=?2 WHERE id=?1",
-                params![id, platform_message_id],
+                "UPDATE web_chat_media SET platform_message_id=?2,image_index=?3 WHERE id=?1",
+                params![id, platform_message_id, upload.then_some(index as i64)],
             )
             .await?;
         }

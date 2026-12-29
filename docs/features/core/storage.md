@@ -10,7 +10,9 @@
 
 早期无 `task_runtime` 的终态任务只加入归档队列，保留任务表和事件原样。索引以 0 和 unknown 标识缺失的版本和会话类型，JSON 保留 null。工具检索明确排除这些归档。
 
-当前数据库版本为 [V34](../../../crates/core/src/db/self_memory_v34.sql)。新增 `self_memories`、复盘批次统计 `self_review_runs` 与来源变更触发器。回滚测试重建旧表结构前会移除依赖回复锚点的两个触发器，升级后核对两者已恢复，旧版本升级重用已核实的记录。迁移在事务内完成，详见[云团自己的记忆库](memory.md#云团自己的记忆库)及[来源失效回归](../../../crates/core/tests/self_experience.rs)。[成果扩展](../../../crates/core/src/db/task_outputs_v33.sql) 保留 [V32](../../../crates/core/src/db/task_artifacts_v32.sql) 的 ID、版本链与附件序号，改由任务外键约束无投递的沙箱与浏览器成果。每条记录只使用附件序号或受控来源键之一。内容仍位于 `artifacts/tasks/<task_id>/<artifact_id>/content`。详见[任务成果](tasks.md#任务成果)。
+当前数据库版本为 [V35](../../../crates/core/src/db/self_growth_v35.sql)。迁移先向 `self_memories` 增加重要标志和联想词，向 `web_chat_media` 增加可空图片序号，再建立上传序号唯一索引、响应统计索引和 `image_reviews`。复看结果按请求去重，原图、请求或归属变化后失效。旧版单图按序号 0 读取。
+
+[V34](../../../crates/core/src/db/self_memory_v34.sql) 新增 `self_memories`、复盘批次统计 `self_review_runs` 与来源变更触发器。回滚测试重建旧表结构前会移除依赖回复锚点的两个触发器，升级后核对两者已恢复，旧版本升级重用已核实的记录。迁移在事务内完成，详见[云团自己的记忆库](memory.md#云团自己的记忆库)及[来源失效回归](../../../crates/core/tests/self_experience.rs)。[成果扩展](../../../crates/core/src/db/task_outputs_v33.sql) 保留 [V32](../../../crates/core/src/db/task_artifacts_v32.sql) 的 ID、版本链与附件序号，改由任务外键约束无投递的沙箱与浏览器成果。每条记录只使用附件序号或受控来源键之一。内容仍位于 `artifacts/tasks/<task_id>/<artifact_id>/content`。详见[任务成果](tasks.md#任务成果)。
 
 [归档迁移](../../../crates/core/src/db/task_workbench_v33.sql) 新增终态快照、回填队列、浏览器等待原因及发送尝试时间。快照正文和索引字段不可原地修订，文件写入状态可更新。历史终态入队，未记录的旧发送时间不补猜。迁移不移动成果、重跑任务或重发消息。升级回归使用 `db::SCHEMA_VERSION` 检查完整迁移序列。
 
@@ -76,7 +78,7 @@ V14给messages追加可空 `decision_error`，保留原始数据、已有失败�
 
 V15给message_images追加可空content_hash与meme_id，以及摘要索引；image_corrections按图片原消息、图片序号、纠正原消息唯一保存描述和逐字依据，外键随对应原消息删除。保留全部原始观察、旧消息、群记忆和配置；原始表不清空、不回填未知图片。迁移重放使用现有加列检查及IF NOT EXISTS。SQL为[`vision_v15.sql`](../../../crates/core/src/db/vision_v15.sql)，当时数据库版本为15，最新版本见下文。详细行为见[记忆功能](memory.md)。
 
-V14→V15迁移夹具使用独立消息编号，保留已有V3种子原文；重放加列后仍保留原始观察及纠正行。
+模拟 V14 库前先移除依赖图片列的两条 V35 触发器和复看表。测试用独立消息编号保留已有 V3 种子原文，升级及重放后核对原始观察、纠正行和两条触发器。V34 升级用例还会核对旧记忆的暂停状态、修订号和联想词默认值，以及旧单图的媒体编号和空序号。
 
 V16新增版本化working_context_versions及作用域索引，SQL见[`working_v16.sql`](../../../crates/core/src/db/working_v16.sql)。只新增表，不清空原消息、人物画像、群记忆、任务与配置；迁移重放幂等。该阶段数据库版本为16，来源、所有者及版本写入由Runtime事务校验；详见[工作记忆](memory.md)。
 

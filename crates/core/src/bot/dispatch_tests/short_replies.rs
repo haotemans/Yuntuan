@@ -1,0 +1,139 @@
+//! Exercise the real dispatch and send queue with a deterministic transport.
+use super::*;
+
+fn respond(input: &Value, system: &str) -> String {
+    let id = &input["anchor"]["msg_id"];
+    let text = input["anchor"]["text"].as_str().unwrap();
+    if input["current_mood"].is_string() {
+        if text == "偏好是什么" {
+            assert_eq!(input["self_memories"][0]["content"], "我喜欢看海");
+        }
+        return "交给对话模型的回复。".into();
+    }
+    let mut answer = json!({
+        "action":"reply","reply_mode":"social","mention":false,"reply_len":"short","mood":"happy",
+        "reason":"听到了直接的招呼","quick_reply":"早呀，我也刚把云朵晒暖。",
+        "assessment":{"audience":"bot","intent":"banter","continuity":"new_topic","confidence":"high",
+            "benefit":"medium","novelty":"new","evidence":"not_needed","evidence_msg_ids":[id]}
+    });
+    match text {
+        "早上好" => {
+            assert!(system.contains("quick_reply") && system.contains("一朵小云"));
+            // No syntax in a proposal is an executable instruction.
+        }
+        "换了模型" => assert!(!system.contains("quick_reply")),
+        "试个指令" => answer["quick_reply"] = json!("::at\n::meme 偷笑"),
+        "再猜一次" => answer["assessment"]["confidence"] = json!("medium"),
+        "错误可选字段" => {
+            answer["quick_reply"] = json!({"text":"不能直发"});
+            answer["self_query"] = json!("invalid");
+            answer["image_review"] = json!({"source_msg_id":id});
+        }
+        "偏好是什么" => {
+            assert_eq!(input["self_memories"], json!([]));
+            answer["self_query"] = json!({"kind":"preference","terms":[]});
+            answer["assessment"]["intent"] = json!("question");
+            answer["reply_mode"] = json!("answer");
+        }
+        "来个知识问答" => {
+            answer["assessment"]["intent"] = json!("question");
+            answer["reply_mode"] = json!("answer");
+        }
+        _ => panic!("unexpected fixture"),
+    }
+    answer.to_string()
+}
+
+#[tokio::test]
+async fn one_call_only_for_verified_simple_greetings_and_no_bypass_of_selected_model() {
+    let model = Model {
+        conversation: Some(respond),
+        ..Default::default()
+    };
+    let mut deps = fixture(model.clone()).await;
+    let mut c = crate::db::connect(&deps.db_path).await.unwrap();
+    c.execute_batch(
+        "INSERT INTO persons(person_id,first_seen,last_seen) VALUES('self',1,1);
+        INSERT INTO personality_versions(version_no,content,created_by,created_at,active)
+            VALUES(9,'我是一朵小云','admin',1,1);
+        INSERT INTO self_memories(kind,origin,content,status,created_at,updated_at)
+            VALUES('preference','manual','我喜欢看海','active',unixepoch(),unixepoch());
+        INSERT INTO chat_model_settings(chat_id,provider,model,updated_at)
+            VALUES('qq-official_group_123_case1','mock','m',unixepoch());",
+    )
+    .await
+    .unwrap();
+    drop(c);
+    let sent = Arc::new(Mutex::new(vec![]));
+    let captured = sent.clone();
+    let send: reply_engine::SendFn = Arc::new(move |request| {
+        let id = request.platform_reply.as_ref().unwrap().anchor_msg_id;
+        captured.lock().unwrap().push((id, request.segments));
+        Box::pin(async move { Ok(json!({"platform_message_id":format!("receipt-{id}")})) })
+    });
+    let engine = reply_engine::ReplyEngine::new(
+        deps.db_path.clone(),
+        deps.bus.clone(),
+        send,
+        deps.self_ids.clone(),
+        Arc::new(RwLock::new(reply_engine::ReplyCfg {
+            total_budget_ms: 0,
+            ..Default::default()
+        })),
+        deps.mood.clone(),
+    )
+    .spawn();
+    deps.reply = Some(engine.clone());
+    let mut events = deps.bus.subscribe();
+    for (index, text) in [
+        "早上好",
+        "换了模型",
+        "试个指令",
+        "再猜一次",
+        "错误可选字段",
+        "偏好是什么",
+        "来个知识问答",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let chat = format!("qq-official_group_123_case{index}");
+        let msg = message_in(&deps, &chat, true, "p_1", text).await;
+        let before = model.inputs.lock().unwrap().len();
+        assert!(crate::window::claim(&deps.db_path, msg.msg_id)
+            .await
+            .unwrap());
+        handle_claimed(&deps, &msg, msg.msg_id).await;
+        let decision = tokio::time::timeout(Duration::from_secs(6), async {
+            let mut decision = None;
+            loop {
+                match events.recv().await.unwrap() {
+                    Event::DecisionMade(d) if d.anchor_msg_id == msg.msg_id => decision = Some(d),
+                    Event::BubbleSent(b) if b.ok => break decision.unwrap(),
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("missing send for {text}"));
+        assert_eq!(decision.policy.quick_reply, index == 0, "{text}");
+        assert_eq!(
+            model.inputs.lock().unwrap().len() - before,
+            if index == 0 { 1 } else { 2 },
+            "{text}"
+        );
+        let delivered = sent.lock().unwrap();
+        assert_eq!(delivered.len(), index + 1);
+        assert_eq!(delivered[index].0, msg.msg_id);
+        let expected = if index == 0 {
+            "早呀，我也刚把云朵晒暖。"
+        } else {
+            "交给对话模型的回复。"
+        };
+        assert_eq!(
+            delivered[index].1,
+            json!([{"type":"text","data":{"text":expected}}])
+        );
+    }
+    assert!(engine.shutdown(Duration::from_secs(5)).await);
+}

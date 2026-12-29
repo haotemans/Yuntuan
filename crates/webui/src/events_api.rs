@@ -71,9 +71,74 @@ pub async fn list(
         .await
         .map_err(|e| err(&format!("查询失败: {e}")))?;
     let mut items: Vec<Value> = rows.filter_map(|r| r.ok()).collect();
+    drop(stmt);
     let has_more = items.len() > limit as usize;
     items.truncate(limit as usize);
+    attach_timing(&mut conn, &mut items)
+        .await
+        .map_err(|_| err("读取响应耗时失败"))?;
     Ok(Json(json!({ "events": items, "has_more": has_more })))
+}
+
+/// Join once for the visible page. Report observed timestamps, not estimates
+/// from the model latency: group polling and delivery can add their own delay.
+async fn attach_timing(
+    conn: &mut sqlx::SqliteConnection,
+    events: &mut [Value],
+) -> sqlx::Result<()> {
+    let ids: Vec<_> = events
+        .iter()
+        .filter(|e| e["kind"] == "DecisionMade")
+        .filter_map(|e| e["payload"]["anchor_msg_id"].as_i64())
+        .filter(|id| *id > 0)
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let rows = sqlx::query(
+        "SELECT a.msg_id,a.ts,a.chat_id,a.chat_type,
+            (SELECT MIN(b.ts) FROM messages b WHERE b.reply_anchor_id=a.msg_id AND b.msg_id>a.msg_id
+               AND b.chat_id=a.chat_id AND b.chat_type=a.chat_type AND b.sender_pid='self') AS delivered,
+            (SELECT SUM(elapsed_ms) FROM llm_call_metrics c WHERE c.anchor_msg_id=a.msg_id
+               AND c.chat_id=a.chat_id AND c.role='chat') AS chat_ms
+         FROM messages a WHERE a.msg_id IN (SELECT value FROM json_each(?)) AND a.sender_pid<>'self'"
+    ).bind(json!(ids).to_string()).fetch_all(conn).await?;
+    let mut by_id = std::collections::HashMap::new();
+    for row in rows {
+        by_id.insert(row.try_get::<i64, _>("msg_id")?, row);
+    }
+    for event in events {
+        if event["kind"] != "DecisionMade" {
+            continue;
+        }
+        let Some(row) = event["payload"]["anchor_msg_id"]
+            .as_i64()
+            .and_then(|id| by_id.get(&id))
+        else {
+            continue;
+        };
+        let decided = event["ts"].as_i64().unwrap_or(0);
+        let p = &mut event["payload"];
+        if p["chat_id"] != row.try_get::<&str, _>("chat_id")?
+            || p["chat_type"] != row.try_get::<&str, _>("chat_type")?
+        {
+            continue;
+        }
+        let start: i64 = row.try_get("ts")?;
+        if decided < start || start <= 0 {
+            continue;
+        }
+        let reply: Option<i64> = row.try_get("delivered")?;
+        let first = reply
+            .filter(|ts| *ts >= decided && p["action"] == "reply")
+            .map(|ts| ts - start);
+        p["timing"] = json!({
+            "to_decision_secs":decided-start,
+            "first_reply_secs":first,
+            "chat_ms":if first.is_some(){row.try_get::<Option<i64>,_>("chat_ms")?}else{None}
+        });
+    }
+    Ok(())
 }
 
 fn row_json(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Value> {

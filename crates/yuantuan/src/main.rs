@@ -119,7 +119,7 @@ async fn main() -> Result<()> {
     }
 
     // e. LLM Provider（providers.toml 缺失则生成模板；角色未配置则管线降级 ignore，不崩）
-    let llm = load_llm_gateway();
+    let llm = load_llm_gateway(&db_path);
 
     // f. adapter-qq（[napcat].enabled=false 则跳过；token 走共享槽让 webui 热应用立刻生效）
     let self_ids = yuantuan_core::prefilter::SelfMsgIds::with_cap(cfg.pipeline.self_msg_ids_cap);
@@ -640,7 +640,9 @@ async fn finish_shutdown(
 }
 
 /// providers.toml：缺失则生成模板；存在则解析（失败仅告警，角色全部不可用、管线降级）
-fn load_llm_gateway() -> Option<std::sync::Arc<yuantuan_core::llm::LlmGateway>> {
+fn load_llm_gateway(
+    db_path: &std::path::Path,
+) -> Option<std::sync::Arc<yuantuan_core::llm::LlmGateway>> {
     let path = std::path::Path::new("providers.toml");
     if !path.exists() {
         if let Err(e) = std::fs::write(path, yuantuan_core::llm::DEFAULT_PROVIDERS_TEMPLATE) {
@@ -652,9 +654,9 @@ fn load_llm_gateway() -> Option<std::sync::Arc<yuantuan_core::llm::LlmGateway>> 
     }
     match yuantuan_core::llm::LlmGateway::load(path) {
         Ok(mut g) => {
-            yuantuan_core::llm::session::attach_metrics(&mut g, std::path::PathBuf::from("data/yuantuan.db"));
+            yuantuan_core::llm::session::attach_metrics(&mut g, db_path.to_path_buf());
             // token 用量落库：llm_usage 表（仪表盘"今日 token"卡）
-            let db = std::path::PathBuf::from("data/yuantuan.db");
+            let db = db_path.to_path_buf();
             g.set_usage_sink(std::sync::Arc::new(move |rec: yuantuan_core::llm::LlmUsageRecord| {
                 let db = db.clone();
                 tokio::spawn(async move {

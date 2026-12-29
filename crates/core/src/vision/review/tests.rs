@@ -1,0 +1,221 @@
+use super::*;
+use crate::context_builder::capture_reply_snapshot;
+use axum::{extract::State, routing::post, Json, Router};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
+use tokio::sync::Barrier;
+
+fn pixels(width: u32, height: u32, red: u8) -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    let image = image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([
+            red,
+            (x >= width * 2 / 5) as u8 * 255,
+            (y >= height * 2 / 5) as u8 * 255,
+        ])
+    });
+    image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    png.into_inner()
+}
+
+#[test]
+fn retains_screenshot_detail_before_resizing_and_verifies_the_whole_source() {
+    let source = LlmGateway::encode_upload_pixels(pixels(1500, 400, 108)).unwrap();
+    assert_eq!(image::load_from_memory(&source).unwrap().width(), 1500);
+    let preview = LlmGateway::encode_image_pixels(source.clone()).unwrap();
+    assert_eq!(image::load_from_memory(&preview).unwrap().width(), 1024);
+    let hash = crate::meme::compute_md5(&preview);
+    let png = detail_png(source.clone(), &hash, "bottom_right").unwrap();
+    let crop = image::load_from_memory(&png).unwrap().to_rgb8();
+    assert_eq!(crop.dimensions(), (900, 240));
+    assert_eq!(crop.get_pixel(0, 0).0, [108, 255, 255]);
+    assert!(detail_png(source.clone(), "changed", "left").is_err());
+    assert!(detail_png(source, &hash, "invented").is_err());
+}
+
+#[derive(Clone)]
+struct VisionServer {
+    first_pair: Arc<Barrier>,
+    calls: Arc<AtomicUsize>,
+}
+
+async fn completion(State(s): State<VisionServer>, Json(body): Json<Value>) -> Json<Value> {
+    let parts = &body["messages"][1]["content"];
+    let question: Value = serde_json::from_str(parts[0]["text"].as_str().unwrap()).unwrap();
+    let slot = question["image_index"].as_i64().unwrap();
+    let url = &parts[1]["image_url"];
+    let bytes = STANDARD
+        .decode(
+            url["url"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("data:image/png;base64,")
+                .unwrap(),
+        )
+        .unwrap();
+    let image = image::load_from_memory(&bytes).unwrap().to_rgb8();
+    assert_eq!(image.get_pixel(0, 0)[0], (slot + 10) as u8);
+    let n = s.calls.fetch_add(1, Ordering::SeqCst);
+    let tag = if url["detail"] == "auto" {
+        assert_eq!(image.dimensions(), (100, 40));
+        if n < 2 {
+            tokio::time::timeout(Duration::from_secs(5), s.first_pair.wait())
+                .await
+                .unwrap();
+        }
+        format!("whole-{slot}")
+    } else {
+        assert_eq!(url["detail"], "high");
+        assert_eq!(slot, 1);
+        assert_eq!(question["region"], "bottom_right");
+        assert_eq!(image.dimensions(), (60, 24));
+        assert_eq!(image.get_pixel(0, 0).0, [11, 255, 255]);
+        "detail-1".to_owned()
+    };
+    let observation = json!({"summary":tag,"visible_text":"","uncertainty":""});
+    Json(json!({"choices":[{"message":{"content":observation.to_string()}}]}))
+}
+
+#[tokio::test]
+async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_after_failure() {
+    let dir = std::env::temp_dir().join(format!("yt-detail-{}", rand::random::<u64>()));
+    std::fs::create_dir_all(dir.join("chat-media")).unwrap();
+    let db = dir.join("db.sqlite");
+    let mut c = crate::db::connect(&db).await.unwrap();
+    crate::db::migrate(&mut c).await.unwrap();
+    let chat = "web-chat_private_s1";
+    c.execute_batch("INSERT INTO persons(person_id,first_seen,last_seen) VALUES('user',1,1);
+        INSERT INTO web_chat_sessions(chat_id,created_at,updated_at) VALUES('web-chat_private_s1',1,1);
+        INSERT INTO messages(msg_id,chat_id,chat_type,sender_pid,text,ts,has_image,external_msg_id) VALUES
+            (1,'web-chat_private_s1','private','user','对比三张图',1001,1,123),
+            (2,'web-chat_private_s1','private','user','核对第二张的右下角',1002,0,NULL);").await.unwrap();
+    for i in 0..3i64 {
+        let path = dir.join("chat-media").join(format!("{i:016x}.bin"));
+        let png = pixels(100, 40, (10 + i) as u8);
+        std::fs::write(&path, &png).unwrap();
+        sqlx::query("INSERT INTO web_chat_media(chat_id,platform_message_id,path,mime,bytes,created_at,image_index)
+                VALUES(?,123,?,'image/png',?,1001,?)")
+            .bind(chat).bind(path.to_string_lossy().to_string()).bind(png.len() as i64).bind(i)
+            .execute(&mut *c).await.unwrap();
+        sqlx::query("INSERT INTO message_images(msg_id,image_index,url) VALUES(1,?,'')")
+            .bind(i)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mock = VisionServer {
+        calls: calls.clone(),
+        first_pair: Arc::new(Barrier::new(2)),
+    };
+    let app = Router::new()
+        .route("/v1/chat/completions", post(completion))
+        .with_state(mock);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let providers = dir.join("providers.toml");
+    std::fs::write(&providers,format!("[provider.test]\nbase_url=\"http://127.0.0.1:{port}/v1\"\napi_key_env=\"\"\n[roles]\nbot_chat={{provider=\"test\",model=\"mock\"}}\n")).unwrap();
+    let gw = LlmGateway::load(&providers).unwrap();
+    let first = MessageReceivedPayload {
+        msg_id: 1,
+        chat_id: chat.into(),
+        chat_type: "private".into(),
+        sender_pid: "user".into(),
+        text: "对比三张图".into(),
+        has_image: true,
+        at_me: false,
+        image_urls: vec![],
+        reply_to: None,
+        sender_bot: false,
+        ts: 1001,
+    };
+    let snap = capture_reply_snapshot(&db, &first, 1, &Default::default())
+        .await
+        .unwrap();
+    assert!(observe(&db, &gw, &first, &snap).await.unwrap());
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    let msg = MessageReceivedPayload {
+        msg_id: 2,
+        text: "核对第二张的右下角".into(),
+        ts: 1002,
+        has_image: false,
+        ..first.clone()
+    };
+    let mut s = capture_reply_snapshot(&db, &msg, 2, &Default::default())
+        .await
+        .unwrap();
+    for i in 0..3 {
+        assert_eq!(
+            s.visual_context[i]["observation"]["summary"],
+            format!("whole-{i}")
+        );
+    }
+    let q = Review {
+        source_msg_id: 1,
+        image_index: 1,
+        request_quote: "第二张的右下角".into(),
+        region: "bottom_right".into(),
+    };
+    assert!(q.valid(&msg, &s));
+    for bad in [
+        Review {
+            source_msg_id: 3,
+            ..q.clone()
+        },
+        Review {
+            image_index: 3,
+            ..q.clone()
+        },
+        Review {
+            request_quote: "改成第一张".into(),
+            ..q.clone()
+        },
+        Review {
+            region: "invalid".into(),
+            ..q.clone()
+        },
+    ] {
+        assert!(!bad.valid(&msg, &s));
+    }
+    let mut nearby = s.clone();
+    nearby.visual_context[1]["reference_kind"] = json!("recent_context");
+    assert!(!q.valid(&msg, &nearby));
+    let wrong = MessageReceivedPayload {
+        chat_id: "another".into(),
+        ..msg.clone()
+    };
+    assert!(!q.valid(&wrong, &s));
+    // Simulate stale bytes before the retry. No provider call or stale result is allowed.
+    let file = dir.join("chat-media/0000000000000001.bin");
+    let original = std::fs::read(&file).unwrap();
+    std::fs::write(&file, pixels(100, 40, 77)).unwrap();
+    inspect(&db, &gw, &msg, &mut s, &q).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(s.visual_context[1]["detail"]["status"], "unavailable");
+    assert_eq!(s.visual_context[1]["observation"]["summary"], "whole-1");
+    std::fs::write(&file, original).unwrap();
+    inspect(&db, &gw, &msg, &mut s, &q).await;
+    assert_eq!(
+        s.visual_context[1]["detail"]["observation"]["summary"],
+        "detail-1"
+    );
+    assert_eq!(s.visual_context[1]["observation"]["summary"], "whole-1");
+    assert!(s.visual_context[0]["detail"].is_null() && s.visual_context[2]["detail"].is_null());
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    assert!(read(&db, &gw, &msg, &q).await.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    let earlier = context(&mut c, chat, "private", 1, &[1]).await.unwrap();
+    assert!(earlier[1]["detail"].is_null());
+    let current = context(&mut c, chat, "private", 2, &[1]).await.unwrap();
+    assert_eq!(current[1]["detail"]["status"], "ready");
+    sqlx::query("UPDATE messages SET text='已编辑' WHERE msg_id=2")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert!(context(&mut c, chat, "private", 2, &[1]).await.unwrap()[1]["detail"].is_null());
+    server.abort();
+}

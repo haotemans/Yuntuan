@@ -259,9 +259,14 @@ export function createChatSession() {
       const history = asArray(data?.events).filter(row => (row.payload || row).chat_id === selection.id)
       // A live event may have arrived while the history request was pending.
       function append(target, kind, limit) {
-        const seen = new Set(target.value.map(row => JSON.stringify(row)))
+        // History may have delivery timing unavailable on the live event.
+        const eventKey = row => {
+          const { timing, ...event } = row
+          return JSON.stringify(event)
+        }
+        const seen = new Set(target.value.map(eventKey))
         const older = history.filter(row => row.kind === kind).map(row => row.payload || row)
-          .filter(row => !seen.has(JSON.stringify(row)))
+          .filter(row => !seen.has(eventKey(row)))
         target.value = target.value.concat(older).slice(0, limit)
       }
       append(decisions, 'DecisionMade', 8)
@@ -388,22 +393,23 @@ export function createChatSession() {
     if (!canSend.value || lifetime.signal.aborted) return
     const chatId = activeId.value
     const draft = input.value
-    const file = attachment.value
+    const files = attachment.value
     pendingSends.add(chatId)
     sending.value = true
     sendError.value = ''
     try {
       const body = { chat_id: chatId, text: draft.trim() }
-      if (file) body.image_base64 = await imagePayload(file)
+      if (files?.length === 1) body.image_base64 = await imagePayload(files[0])
+      else if (files?.length) body.images_base64 = await Promise.all(files.map(imagePayload))
       if (lifetime.signal.aborted) return
       await api.post('/chat/send', body, { signal: lifetime.signal })
       if (lifetime.signal.aborted) return
       const saved = drafts.get(chatId)
       if (saved?.text === draft) saved.text = ''
-      if (file && saved?.image === file) saved.image = null
+      if (files && saved?.image === files) saved.image = null
       if (activeId.value === chatId) {
         if (input.value === draft) input.value = ''
-        if (attachment.value === file) attachment.value = null
+        if (attachment.value === files) attachment.value = null
         void readMessages(current)
       }
       void loadSessions()

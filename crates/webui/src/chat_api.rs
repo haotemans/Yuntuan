@@ -95,11 +95,29 @@ pub struct SendBody {
     #[serde(default)]
     text: String,
     image_base64: Option<String>,
+    #[serde(default)]
+    images_base64: Vec<String>,
 }
 
 pub async fn send(State(state): State<AppState>, Json(body): Json<SendBody>) -> ApiResult {
     valid_chat_id(&body.chat_id)?;
-    if body.text.trim().is_empty() && body.image_base64.is_none() {
+    if body.image_base64.is_some() && !body.images_base64.is_empty() {
+        return Err(error(StatusCode::BAD_REQUEST, "请使用一种图片输入格式"));
+    }
+    let mut uploads = body.images_base64;
+    if let Some(single) = body.image_base64 {
+        uploads.push(single);
+    }
+    if uploads.len() > 3
+        || uploads.iter().map(|s| s.len()).sum::<usize>()
+            > (8usize * 1024 * 1024).div_ceil(3) * 4 + 8
+    {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "一次最多 3 张图片，合计不超过 8 MiB",
+        ));
+    }
+    if body.text.trim().is_empty() && uploads.is_empty() {
         return Err(error(StatusCode::BAD_REQUEST, "消息内容不能为空"));
     }
     if body.text.trim().chars().count() > MAX_TEXT_CHARS {
@@ -116,13 +134,21 @@ pub async fn send(State(state): State<AppState>, Json(body): Json<SendBody>) -> 
     {
         return Err(error(StatusCode::NOT_FOUND, "会话不存在"));
     }
-    let image = match body.image_base64 {
-        Some(raw) => Some(yuantuan_adapter_webchat::UploadedImage::parse(raw).await
-            .map_err(|e|error(StatusCode::BAD_REQUEST,e))?),
-        None => None,
-    };
+    // Decode the entire batch before writing any media or publishing a message.
+    let mut images = Vec::new();
+    let mut total = 0;
+    for raw in uploads {
+        let image = yuantuan_adapter_webchat::UploadedImage::parse(raw)
+            .await
+            .map_err(|e| error(StatusCode::BAD_REQUEST, e))?;
+        total += image.source_len();
+        if total > 8 * 1024 * 1024 {
+            return Err(error(StatusCode::BAD_REQUEST, "图片合计不能超过 8 MiB"));
+        }
+        images.push(image);
+    }
     let msg_id = chat
-        .send_user_input(&body.chat_id, &body.text, image)
+        .send_user_images(&body.chat_id, &body.text, images)
         .await
         .map_err(server_error)?;
     Ok(Json(json!({"msg_id": msg_id, "chat_id": body.chat_id})))

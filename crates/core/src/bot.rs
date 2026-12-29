@@ -527,31 +527,57 @@ async fn execute_outcome(
     ctx_cfg: crate::context_builder::ContextCfg,
 ) {
     for route_turn in 0..3 {
-        crate::tools::discovery::refresh(
-            &deps.db_path,
-            deps.tools_registry.as_ref(),
-            &mut snapshot,
-            &m.sender_pid,
-        )
-        .await;
-        // Re-read the accepted source event, then project only the Router-selected topic.
-        snapshot.working_context.clear();
-        if let Ok(mut c) = crate::db::connect(&deps.db_path).await {
-            if let Ok(rows) = crate::working_context::view(&mut c, m, snapshot.cutoff).await {
-                snapshot.working_context = rows
-                    .into_iter()
-                    .filter(|v| {
-                        outcome
-                            .output
-                            .focus_context_id
-                            .is_some_and(|id| v["context_id"] == id)
-                    })
-                    .collect();
+        let quick = outcome.output.quick_reply.is_some();
+        if !quick {
+            crate::tools::discovery::refresh(
+                &deps.db_path,
+                deps.tools_registry.as_ref(),
+                &mut snapshot,
+                &m.sender_pid,
+            )
+            .await;
+            // Re-read the accepted source event, then project only the Router-selected topic.
+            snapshot.working_context.clear();
+            if let Ok(mut c) = crate::db::connect(&deps.db_path).await {
+                if let Ok(rows) = crate::working_context::view(&mut c, m, snapshot.cutoff).await {
+                    snapshot.working_context = rows
+                        .into_iter()
+                        .filter(|v| {
+                            outcome
+                                .output
+                                .focus_context_id
+                                .is_some_and(|id| v["context_id"] == id)
+                        })
+                        .collect();
+                }
+            }
+        }
+        if route_turn == 0 {
+            if let Some(query) = outcome.output.self_query.as_ref() {
+                if let Ok(mut conn) = crate::db::connect(&deps.db_path).await {
+                    if let Ok(items) = crate::memory::library::retrieve(
+                        &mut conn,
+                        &m.text,
+                        snapshot.cutoff,
+                        Some(query),
+                    )
+                    .await
+                    {
+                        if !items.is_empty() {
+                            snapshot.self_memories = items;
+                        }
+                    }
+                }
             }
         }
         if !outcome.output.image_corrections.is_empty() {
             if let Err(e) = crate::vision::refresh(&deps.db_path, &mut snapshot).await {
                 warn!(error=%e,"刷新图片纠正语境失败");
+            }
+        }
+        if route_turn == 0 {
+            if let Some(review) = outcome.output.image_review.as_ref() {
+                crate::vision::inspect(&deps.db_path, &gw, m, &mut snapshot, review).await;
             }
         }
         if let Some(query) = outcome.output.history_query.as_deref() {
@@ -807,7 +833,9 @@ async fn execute_outcome(
         match (&deps.reply, bot_chat_ready) {
             (Some(engine), true) => {
                 let reply_cfg = *deps.reply_cfg.read().unwrap();
-                let catalog = if let Some(registry) = deps.skill_registry.as_ref() {
+                let catalog = if quick || outcome.output.reply_mode.is_social() {
+                    vec![]
+                } else if let Some(registry) = deps.skill_registry.as_ref() {
                     let ctx = crate::tools::ToolCtx {
                         task_id: None,
                         chat_id: m.chat_id.clone(),
