@@ -213,9 +213,9 @@ pub(crate) async fn inspect(
     s: &mut ReplySnapshot,
     q: &Review,
     copy: bool,
-) -> Option<&'static str> {
+) -> Result<(u8, u64), &'static str> {
     if !q.valid(msg, s) {
-        return Some("image_source");
+        return Err("image_source");
     }
     let started = std::time::Instant::now();
     let mut attempts = 0;
@@ -248,12 +248,13 @@ pub(crate) async fn inspect(
     };
     detail["attempts"] = json!(attempts);
     detail["this_turn"] = json!(true);
+    let elapsed_ms = started.elapsed().as_millis() as u64;
     tracing::info!(
         source = q.source_msg_id,
         index = q.image_index,
         attempts,
         local_ocr = attempts == 0 && detail["status"] == "ready",
-        elapsed_ms = started.elapsed().as_millis() as u64,
+        elapsed_ms,
         "局部复看计时"
     );
     if let Some(image) = s
@@ -263,5 +264,5 @@ pub(crate) async fn inspect(
     {
         image["detail"] = detail;
     }
-    failure_code
+    failure_code.map_or(Ok((attempts, elapsed_ms)), Err)
 }

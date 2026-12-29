@@ -212,10 +212,15 @@ pub async fn snapshot(
     }
     let usage = activity::usage(&mut tx, start, now).await?;
     // A full token budget alone does not establish a provider length stop.
-    let (recovered, unresolved): (i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE outcome='recovered'), count(*) FILTER (WHERE outcome='failed')
-         FROM (SELECT CASE WHEN json_valid(payload) THEN json_extract(payload,'$.policy.length_recovery') END AS outcome
-               FROM events WHERE kind='DecisionMade' AND ts BETWEEN ?1 AND ?2 AND instr(payload,'length_recovery')>0)"
+    let (recovered, unresolved, chat_ok, chat_failed): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE decision='recovered'), count(*) FILTER (WHERE decision='failed'),
+                count(*) FILTER (WHERE chat='true'), count(*) FILTER (WHERE chat='false')
+         FROM (SELECT CASE WHEN kind='DecisionMade' AND json_valid(payload)
+                        THEN json_extract(payload,'$.policy.length_recovery') END AS decision,
+                      CASE WHEN kind='ChatLengthRecovery' AND json_valid(payload)
+                        THEN json_type(payload,'$.recovered') END AS chat
+               FROM events WHERE ts BETWEEN ?1 AND ?2 AND (kind='ChatLengthRecovery'
+                     OR (kind='DecisionMade' AND instr(payload,'length_recovery')>0)))"
     ).bind(start).bind(now).fetch_one(&mut *tx).await?;
     let metrics = sqlx::query(&format!(
         "SELECT (SELECT count(*) FROM llm_call_metrics WHERE created_at BETWEEN ?1 AND ?2) AS timed,
@@ -251,6 +256,7 @@ pub async fn snapshot(
     Ok(json!({"from":start,"to":now,"days":days,"inventory":items,
         "self":{"calls":own,"models":usage.total(),"usage":usage,"timed":metrics.try_get::<i64,_>("timed")?,
           "truncation":{"recovered":recovered,"failed":unresolved},
+          "chat_truncation":{"recovered":chat_ok,"failed":chat_failed},
           "memories":metrics.try_get::<i64,_>("memories")?,"pending_memories":metrics.try_get::<i64,_>("pending_memories")?,
           "files":metrics.try_get::<i64,_>("files")?,"images":metrics.try_get::<i64,_>("images")?,
           "failed_images":metrics.try_get::<i64,_>("failed_images")?,"failed_reviews":metrics.try_get::<i64,_>("failed_reviews")?,
@@ -292,6 +298,13 @@ mod tests {
               ('DecisionMade','{"policy":{"length_recovery":"failed"}}',13600),
               ('DecisionMade','{"policy":{"length_recovery":"other"}}',99999),
               ('DecisionMade','{"retries":1}',99999),
+              ('ChatLengthRecovery','{"recovered":true}',13601),
+              ('ChatLengthRecovery','{"recovered":true}',99995),
+              ('ChatLengthRecovery','{"recovered":false}',100000),
+              ('ChatLengthRecovery','{"recovered":false}',13600),
+              ('ChatLengthRecovery','{"recovered":"false"}',99994),
+              ('ChatLengthRecovery','{"recovered":0}',99994),
+              ('ChatLengthRecovery','{',99994),
               ('RuntimeFailure','{"stage":"chat"}',99998);
             PRAGMA query_only=ON;
         "#).await?;
@@ -301,6 +314,7 @@ mod tests {
         assert_eq!(own["usage"], json!({"decision":1,"chat":1,"agent":1,"other":1,"tokens":110}));
         assert_eq!(own["timed"], 1);
         assert_eq!(own["truncation"], json!({"recovered":1,"failed":1}));
+        assert_eq!(own["chat_truncation"], json!({"recovered":2,"failed":1}));
         assert_eq!(own["failed_reviews"], 1);
         assert!(!view.to_string().contains("private-"));
         let channel = view["channels"].as_array().unwrap().iter().find(|r| r["id"]=="onebot").unwrap();

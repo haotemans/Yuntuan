@@ -589,15 +589,23 @@ async fn execute_outcome(
         if route_turn == 0 {
             if let Some(review) = outcome.output.image_review.as_ref() {
                 let copy = outcome.policy.compact == Some("review_text");
-                if let Some(code) = crate::vision::inspect(&deps.db_path, &gw, m, &mut snapshot, review, copy).await {
-                    deps.bus.publish(Event::RuntimeFailure {
+                let result = crate::vision::inspect(&deps.db_path, &gw, m, &mut snapshot, review, copy).await;
+                deps.bus.publish(match result {
+                    Ok((attempts, elapsed_ms)) => Event::ImageReviewCompleted {
+                        chat_id: m.chat_id.clone(),
+                        chat_type: m.chat_type.clone(),
+                        source_msg_id: m.msg_id,
+                        attempts,
+                        elapsed_ms,
+                    },
+                    Err(code) => Event::RuntimeFailure {
                         chat_id: m.chat_id.clone(),
                         chat_type: m.chat_type.clone(),
                         source_msg_id: m.msg_id,
                         stage: "image_review",
                         code,
-                    });
-                }
+                    },
+                });
                 if matches!(outcome.policy.compact, Some("review" | "review_text")) {
                     outcome.output.quick_reply =
                         decision::compact::review_answer(&snapshot, review, copy);

@@ -10,6 +10,7 @@ function fixture(days) {
     self: {
       models: 1719, timed: 52, usage: { decision: 1594, chat: 125, other: 0, agent: 0, tokens: 18199354 },
       truncation: { recovered: 8, failed: 2 },
+      chat_truncation: { recovered: 3, failed: 0 },
       memories: 12, pending_memories: 1, files: days * 2, images: 9, reviews: 3, failed_images: 0, failed_reviews: 1,
       calls: { ...zeros, succeeded: 19, failed: 1 },
     },
@@ -120,6 +121,8 @@ test('usage details stay global while first-reply times and volume follow the se
   await expect(group(own, '模型调用分布')).toContainText('决策 1594 次')
   await expect(group(own, '模型调用分布')).toContainText('52 条会话耗时记录')
   await expect(group(own, '模型调用分布')).toContainText('决策截断 · 已恢复 8 次 · 未恢复 2 次')
+  await expect(group(own, '模型调用分布')).toContainText('正文截断 · 已恢复 3 次 · 未恢复 0 次')
+  await expect(group(own, '模型调用分布')).toContainText('送达情况另查渠道回执')
   await expect(group(channel, '回应轮次')).toContainText('10')
   await expect(group(channel, '回复消息')).toContainText('16')
   const timing = group(channel, '首条回复耗时')

@@ -3,7 +3,7 @@ import { receipt, taskCall, taskPreview } from './task-host'
 import { effect } from '@preact/signals-core'
 import { api, isLoggedIn } from '../api'
 import { subscribeWs, wsConnected } from '../ws'
-import { fmtTs, kindLabel } from '../fmt'
+import { eventSummary, fmtTs, kindLabel } from '../fmt'
 import { messageEventKey } from '../event-feed'
 import { queueStates, taskKinds, taskStates } from './data-options'
 
@@ -26,7 +26,8 @@ async function ledger(days) {
     || !['memories','pending_memories','models','timed','files','images','reviews','failed_images','failed_reviews']
       .every(k => nonnegative(data.self[k]))
     || ![...roles, 'tokens'].every(k => nonnegative(data.self.usage?.[k]))
-    || !['recovered', 'failed'].every(k => nonnegative(data.self.truncation?.[k]))
+    || !['truncation', 'chat_truncation'].every(name =>
+      ['recovered', 'failed'].every(k => nonnegative(data.self[name]?.[k])))
     || roles.reduce((n, k) => n + data.self.usage[k], 0) !== data.self.models
     || !['decision','chat','agent','sandbox'].every(k => typeof data.configured?.[k] === 'boolean')
     || !Array.isArray(data.channels) || !data.channels.every(row => names([row.id, row.state])
@@ -203,6 +204,8 @@ function eventRow(item) {
   return {
     id: item.id, key: messageEventKey(item) ?? (item.id != null ? 'event:' + item.id : 'live:' + ++liveId),
     kind: item.kind, title: kindLabel(item.kind), ts, date: fmtTs(ts), payload,
+    detail: ['ChatLengthRecovery', 'ImageReviewCompleted'].includes(item.kind)
+      ? eventSummary({ kind: item.kind, payload }) : undefined,
   }
 }
 

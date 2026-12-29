@@ -115,29 +115,7 @@ async fn attach_timing(
     for row in rows {
         by_id.insert(row.try_get::<i64, _>("msg_id")?, row);
     }
-    // Only query failures for a page with a review request. The diagnostic
-    // never includes the original URL, provider text or observed pixels.
-    let mut failures = std::collections::HashMap::new();
-    if events.iter().any(|e| e["payload"]["policy"]["review_requested"] == true) {
-        let rows = sqlx::query(
-            "WITH f AS (
-                SELECT id,ts,CASE WHEN json_valid(payload) THEN payload END AS p
-                FROM events WHERE kind='RuntimeFailure'
-                  AND ts >= (SELECT MIN(ts) FROM messages WHERE msg_id IN (SELECT value FROM json_each(?1)))
-             )
-             SELECT a.msg_id,f.ts,json_extract(f.p,'$.code') AS code FROM f
-             JOIN messages a ON a.msg_id=json_extract(f.p,'$.source_msg_id')
-                AND a.chat_id=json_extract(f.p,'$.chat_id') AND a.chat_type=json_extract(f.p,'$.chat_type')
-             WHERE a.msg_id IN (SELECT value FROM json_each(?1)) AND json_extract(f.p,'$.stage')='image_review'
-               AND json_extract(f.p,'$.code') IN ('timeout','image_provider','image_source','image_download',
-                   'image_decode','image_storage','invalid_observation','character_count')
-             ORDER BY f.id"
-        ).bind(json!(ids).to_string()).fetch_all(&mut *conn).await?;
-        for row in rows {
-            failures.insert(row.try_get::<i64, _>("msg_id")?, (row.try_get::<i64, _>("ts")?, row.try_get::<String, _>("code")?));
-        }
-    }
-    for event in events {
+    for event in events.iter_mut() {
         if event["kind"] != "DecisionMade" {
             continue;
         }
@@ -171,12 +149,75 @@ async fn attach_timing(
             "queue_ms":row.try_get::<Option<i64>,_>("queue_ms")?,
             "review_saved":row.try_get::<bool,_>("review_saved")?
         });
-        if p["policy"]["review_requested"] == true && p["timing"]["review_saved"] == false {
-            if let Some((_, code)) = failures.get(&row.try_get::<i64, _>("msg_id")?)
-                .filter(|(ts, _)| *ts >= decided)
-            {
-                p["timing"]["review_failure"] = json!(code);
+    }
+    attach_receipts(conn, events, &ids).await
+}
+
+/// A later decision can reuse an anchor, even within the same second. Join
+/// each receipt to its most recent preceding decision, including off-page
+/// decisions. Return only counters, booleans and known error codes.
+async fn attach_receipts(
+    conn: &mut sqlx::SqliteConnection,
+    events: &mut [Value],
+    ids: &[i64],
+) -> sqlx::Result<()> {
+    let mut visible = std::collections::HashMap::new();
+    for e in events.iter_mut() {
+        if e["kind"] == "DecisionMade" && e["payload"]["timing"].is_object() {
+            if let Some(id) = e["id"].as_i64() {
+                visible.insert(id, e);
             }
+        }
+    }
+    let Some(&first) = visible.keys().min() else { return Ok(()) };
+    let rows = sqlx::query(
+        "WITH f AS (
+            SELECT id,ts,kind,CASE WHEN json_valid(payload) THEN payload END AS p
+            FROM events WHERE id>?1 AND kind IN ('RuntimeFailure','ChatLengthRecovery','ImageReviewCompleted')
+         )
+         SELECT f.ts,f.kind,f.p,
+           (SELECT d.id FROM events d WHERE d.id BETWEEN ?1 AND f.id-1 AND d.kind='DecisionMade'
+              AND CASE WHEN json_valid(d.payload) THEN json_extract(d.payload,'$.anchor_msg_id') END=a.msg_id
+              ORDER BY d.id DESC LIMIT 1) AS decision_id
+         FROM f JOIN messages a ON a.msg_id=json_extract(f.p,'$.source_msg_id')
+           AND a.chat_id=json_extract(f.p,'$.chat_id') AND a.chat_type=json_extract(f.p,'$.chat_type')
+         WHERE a.msg_id IN (SELECT value FROM json_each(?2))
+           AND (f.kind!='RuntimeFailure' OR json_extract(f.p,'$.stage')='image_review')
+         ORDER BY f.id"
+    ).bind(first).bind(json!(ids).to_string()).fetch_all(&mut *conn).await?;
+    for row in rows {
+        let Some(id) = row.try_get::<Option<i64>, _>("decision_id")? else { continue };
+        let Some(e) = visible.get_mut(&id) else { continue };
+        if row.try_get::<i64, _>("ts")? < e["ts"].as_i64().unwrap_or(0) {
+            continue;
+        }
+        let Ok(data) = serde_json::from_str::<Value>(row.try_get("p")?) else { continue };
+        let p = &mut e["payload"];
+        let requested = p["policy"]["review_requested"] == true;
+        let saved = p["timing"]["review_saved"] == true;
+        match row.try_get::<&str, _>("kind")? {
+            "ChatLengthRecovery" if p["action"] == "reply" => {
+                if let Some(ok) = data["recovered"].as_bool() {
+                    p["timing"]["chat_recovery"] = json!(if ok { "recovered" } else { "failed" });
+                }
+            }
+            "ImageReviewCompleted" if requested && saved => {
+                if let (Some(attempts @ 0..=2), Some(ms)) =
+                    (data["attempts"].as_u64(), data["elapsed_ms"].as_u64())
+                {
+                    p["timing"]["review_attempts"] = json!(attempts);
+                    p["timing"]["review_ms"] = json!(ms);
+                }
+            }
+            "RuntimeFailure" if requested && !saved => {
+                if let Some(code @ ("timeout" | "image_provider" | "image_source" | "image_download"
+                    | "image_decode" | "image_storage" | "invalid_observation" | "character_count"))
+                    = data["code"].as_str()
+                {
+                    p["timing"]["review_failure"] = json!(code);
+                }
+            }
+            _ => {}
         }
     }
     Ok(())

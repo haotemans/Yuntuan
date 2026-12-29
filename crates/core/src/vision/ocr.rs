@@ -117,31 +117,45 @@ fn isolate(img: &RgbaImage, count: usize, inverse: bool) -> Option<Line> {
     })
 }
 
-fn sample(ink: &GrayImage, height: u32) -> Vec<u8> {
+fn sample(ink: &GrayImage, height: u32, border: u32) -> Vec<u8> {
     // Tesseract accepts PGM directly. Supply a clean border even for a very
-    // tight crop, and use two different scales to reject unstable readings.
+    // tight crop, and compare different scales to reject unstable readings.
     let width = (ink.width() * height / ink.height()).max(1);
     let line = imageops::resize(ink, width, height, imageops::FilterType::Triangle);
-    let mut page = GrayImage::from_pixel(width + 20, height + 20, Luma([255]));
-    imageops::replace(&mut page, &line, 10, 10);
+    let mut page = GrayImage::from_pixel(width + 2 * border, height + 2 * border, Luma([255]));
+    imageops::replace(&mut page, &line, border.into(), border.into());
     let mut pgm = format!("P5\n{} {}\n255\n", page.width(), page.height()).into_bytes();
     pgm.extend_from_slice(page.as_raw());
     pgm
 }
 
-fn word(tsv: &str, count: usize) -> Option<(&str, f32)> {
+fn reading(tsv: &str) -> Option<(&str, f32)> {
     let mut words = tsv.lines().filter(|line| line.starts_with("5\t"));
     let mut fields = words.next()?.splitn(12, '\t');
     let score = fields.nth(10)?.parse::<f32>().ok()?;
     let text = fields.next()?;
-    if words.next().is_some()
-        || !(65.0..=100.0).contains(&score)
-        || text.len() != count
-        || !super::inference::mixed_label(text)
-    {
-        return None;
-    }
-    Some((text, score))
+    (words.next().is_none() && (0.0..=100.0).contains(&score)).then_some((text, score))
+}
+
+fn word(tsv: &str, count: usize) -> Option<(&str, f32)> {
+    let (text, score) = reading(tsv)?;
+    (score >= 65.0 && text.len() == count && super::inference::mixed_label(text))
+        .then_some((text, score))
+}
+
+// A wide border on a small word can hide a leading or trailing glyph.
+// Allow one more scale only for a weak agreement or a low-score edge
+// omission. A substitution (including case) is a conflict, never a vote.
+fn resample(first: (&str, f32), second: &str) -> bool {
+    let (text, score) = first;
+    let Some((other, confidence)) = reading(second) else {
+        return false;
+    };
+    let missing_edge = confidence < 65.0
+        && other.len() >= 2
+        && other.len() + 1 == text.len()
+        && (text.starts_with(other) || text.ends_with(other));
+    score >= 80.0 && (text == other || missing_edge)
 }
 
 async fn run(pgm: &[u8], layout: &str) -> Option<String> {
@@ -184,10 +198,15 @@ async fn local(line: &GrayImage, count: usize) -> Option<Observation> {
     if !std::path::Path::new(ENGINE).is_file() {
         return None;
     }
-    let a = run(&sample(line, 48), "7").await?;
-    word(&a, count)?;
-    let b = run(&sample(line, 32), "8").await?;
-    agree(&a, &b, count)
+    let a = run(&sample(line, 48, 10), "7").await?;
+    let first = word(&a, count)?;
+    let b = run(&sample(line, 32, 10), "8").await?;
+    let result = agree(&a, &b, count);
+    if result.is_some() || !resample(first, &b) {
+        return result;
+    }
+    let c = run(&sample(line, 36, 8), "8").await?;
+    agree(&a, &c, count)
 }
 
 pub(super) async fn label(png: &[u8], count: usize) -> Option<Label> {
@@ -230,7 +249,8 @@ mod tests {
         });
         let line = isolate(&img, 4, false).unwrap().ink;
         assert_eq!(line.dimensions(), (96, 28));
-        assert!(sample(&line, 32).starts_with(b"P5\n"));
+        assert!(sample(&line, 32, 10).starts_with(b"P5\n129 52\n255\n"));
+        assert!(sample(&line, 36, 8).starts_with(b"P5\n139 52\n255\n"));
         assert!(isolate(&img, 3, false).is_none());
         assert!(isolate(&img, 4, true).is_none());
         imageops::invert(&mut img);
@@ -273,6 +293,27 @@ mod tests {
 
     fn row(confidence: &str, text: &str) -> String {
         format!("5\t1\t1\t1\t1\t1\t10\t10\t120\t40\t{confidence}\t{text}\n")
+    }
+
+    #[test]
+    fn another_scale_cannot_outvote_a_different_character() {
+        let a = row("81.8", "B37");
+        let first = word(&a, 3).unwrap();
+        for edge in ["37", "B3", "B37"] {
+            let weak = row("32", edge);
+            assert!(agree(&a, &weak, 3).is_none());
+            assert!(resample(first, &weak));
+        }
+        for conflict in ["B27", "b37", "B7", "B37.", "7", "837", "B 37"] {
+            assert!(!resample(first, &row("32", conflict)));
+        }
+        assert!(!resample(first, &row("65", "37")));
+        assert!(!resample(first, &row("NaN", "37")));
+        assert!(!resample(first, &(row("40", "37") + &row("90", "B"))));
+        assert!(!resample(("B37", 79.9), &row("50", "37")));
+        assert!(agree(&a, &row("87.9", "B37"), 3).is_none());
+        assert!(agree(&a, &row("95", "837"), 3).is_none());
+        assert_eq!(agree(&a, &row("88.6", "B37"), 3).unwrap().visible_text, "B37");
     }
 
     #[test]

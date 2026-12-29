@@ -8,6 +8,7 @@ type Theme = { colors: PaletteTokens }
 type BookProps = Theme & { padding: number, stacked: boolean }
 type Counts = { succeeded: number, failed: number, pending: number, unknown: number }
 type Delay = { count: number, median_secs: number, p90_secs: number } | null
+type Recovery = { recovered: number, failed: number }
 type Channel = {
   id: string, state: string, declared: string[] | null, incoming: number, replies: number,
   turns: number, response: { addressed: Delay, other: Delay },
@@ -22,7 +23,7 @@ type Ledger = {
   self: {
     calls: Counts, memories: number, pending_memories: number, models: number, timed: number,
     images: number, reviews: number, files: number, failed_images: number, failed_reviews: number,
-    truncation: { recovered: number, failed: number },
+    truncation: Recovery, chat_truncation: Recovery,
     usage: { decision: number, chat: number, agent: number, other: number }, tokensLabel: string,
   },
   configured: { decision: boolean, chat: boolean, agent: boolean, sandbox: boolean },
@@ -107,6 +108,16 @@ function Choice(props: Theme & { label: string, active: boolean, pick: () => voi
   )
 }
 
+function RecoveryLine(props: Theme & { label: string, data: Recovery }) {
+  return (
+    <If when={props.data.recovered + props.data.failed > 0}>
+      <Text style={{ fontSize: 13, lineHeight: 20, color: props.data.failed ? props.colors.danger : props.colors.ok }}>
+        {props.label + '  ·  已恢复 ' + props.data.recovered + ' 次  ·  未恢复 ' + props.data.failed + ' 次'}
+      </Text>
+    </If>
+  )
+}
+
 function ModelUsage(props: Theme & { data: Ledger['self'] }) {
   const expanded = signal(false)
   const usage = computed(() => props.data.usage)
@@ -134,10 +145,10 @@ function ModelUsage(props: Theme & { data: Ledger['self'] }) {
           <Text style={{ fontSize: 12, lineHeight: 19, color: props.colors.muted }}>
             {'按模型返回的用量记录统计，含群聊定时判断。' + props.data.timed + ' 条会话耗时记录单独统计。'}
           </Text>
-          <If when={props.data.truncation.recovered + props.data.truncation.failed > 0}>
-            <Text style={{ fontSize: 13, lineHeight: 20, color: props.data.truncation.failed ? props.colors.danger : props.colors.ok }}>
-              {'决策截断  ·  已恢复 ' + props.data.truncation.recovered + ' 次  ·  未恢复 ' + props.data.truncation.failed + ' 次'}
-            </Text>
+          <RecoveryLine label="决策截断" data={props.data.truncation} colors={props.colors} />
+          <RecoveryLine label="正文截断" data={props.data.chat_truncation} colors={props.colors} />
+          <If when={props.data.chat_truncation.recovered + props.data.chat_truncation.failed > 0}>
+            <Text style={{ fontSize: 12, lineHeight: 19, color: props.colors.muted }}>正文恢复表示重新生成了有效短答，送达情况另查渠道回执。</Text>
           </If>
         </View>
       </If>
