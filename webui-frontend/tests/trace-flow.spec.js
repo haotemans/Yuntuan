@@ -197,6 +197,38 @@ test('JSON details preserve valid data and report clipboard failure honestly', a
   await expect(page.getByText('复制失败，请重试')).toHaveCount(0)
 })
 
+test('separate review readers and recovery outcomes remain legible on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 820 })
+  const trace = { requests: [], events: [
+    ...[0, 2, undefined].map((attempts, i) => ({
+      ...events[0], id: 18 - i,
+      payload: { ...events[0].payload, anchor_msg_id: 88 - i,
+        policy: { review_requested: true, length_recovery: ['recovered', 'failed'][i] },
+        timing: { review_saved: true, review_attempts: attempts, review_ms: [410, 2019][i],
+          chat_recovery: ['failed', 'recovered'][i] } }
+    })),
+    { id: 15, ts: 1800000000, kind: 'ChatLengthRecovery', payload: { source_msg_id: 87, recovered: true } },
+    { id: 14, ts: 1800000000, kind: 'ImageReviewCompleted', payload: { source_msg_id: 88, attempts: 0, elapsed_ms: 410 } },
+  ] }
+  const writes = await setup(page, false, trace)
+  await page.goto('/trace')
+  const timing = detail(page).getByRole('group', { name: '响应耗时' })
+  await expect(timing).toContainText('本机识字 · 复看 410 ms')
+  await expect(timing).toContainText('决策截断已恢复')
+  await expect(timing).toContainText('正文截断未恢复')
+  await entries(page).nth(1).click()
+  await expect(timing).toContainText('视觉模型 2 次 · 复看 2019 ms')
+  await expect(timing).toContainText('正文截断已恢复')
+  await expect(timing).toContainText('决策截断未恢复')
+  expect(await timing.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await entries(page).nth(2).click()
+  await expect(timing).toContainText('已重新读图')
+  await expect(timing).not.toContainText(/本机识字|视觉模型|截断/)
+  await expect(entries(page).nth(3)).toContainText('消息 #87 · 已恢复短答')
+  await expect(entries(page).nth(4)).toContainText('消息 #88 · 本机识字 · 410 ms')
+  expect(writes).toEqual([])
+})
+
 test('a review request displays success only with a matching new pixel record', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 })
   const trace = { requests: [], events: [true, false, false].map((saved, i) => ({

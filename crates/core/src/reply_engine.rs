@@ -1941,11 +1941,22 @@ pub async fn prepare_and_enqueue(
             let retry = llm
                 .chat(llm::Role::BotChat, &ctx.system, &ctx.user, false)
                 .await
-                .context("bot_chat 正文重试失败")?;
-            if truncated && !crate::decision::safe_line(retry.trim(), 200) {
-                anyhow::bail!("bot_chat 截断后的重试未返回有效的简短正文");
+                .context("bot_chat 正文重试失败")
+                .and_then(|line| {
+                    if truncated && !crate::decision::safe_line(line.trim(), 200) {
+                        anyhow::bail!("bot_chat 截断后的重试未返回有效的简短正文");
+                    }
+                    Ok(line)
+                });
+            if truncated {
+                engine.bus.publish(Event::ChatLengthRecovery {
+                    chat_id: msg.chat_id.clone(),
+                    chat_type: msg.chat_type.clone(),
+                    source_msg_id: msg.msg_id,
+                    recovered: retry.is_ok(),
+                });
             }
-            retry
+            retry?
         } else {
             result.context("bot_chat 调用失败")?
         };
@@ -2478,6 +2489,7 @@ mod tests {
             tx,
             abort: idle.abort_handle(),
         };
+        let mut recovery = engine.bus.subscribe();
         for kind in [
             "normal",
             "empty",
@@ -2532,6 +2544,18 @@ mod tests {
                 before + if kind.starts_with("length-") { 2 } else { 1 },
                 "{kind}"
             );
+            let mut outcomes = vec![];
+            while let Ok(event) = recovery.try_recv() {
+                if let Event::ChatLengthRecovery { source_msg_id, recovered, .. } = event {
+                    assert_eq!(source_msg_id, msg.msg_id);
+                    outcomes.push(recovered);
+                }
+            }
+            match *kind {
+                "length-answer" => assert_eq!(outcomes, [true]),
+                "length-twice" | "length-execute" => assert_eq!(outcomes, [false]),
+                _ => assert!(outcomes.is_empty(), "{kind}"),
+            }
             if matches!(*kind, "normal" | "length-answer") {
                 result.unwrap();
                 let EngineCommand::Enqueue(job) = rx.try_recv().unwrap() else {

@@ -10,7 +10,7 @@ const Calendar = nativeComponent<{ value: string }, { change: { value: string } 
   'yuntuan.Calendar', { props: ['value'], events: ['change'] })
 const JsonCode = nativeComponent<{ source: string }>('yuntuan.JsonCode', { props: ['source'] })
 
-type Row = { id?: number, key: string, date: string, ts: number, kind: string, title: string, payload: Record<string, any> }
+type Row = { id?: number, key: string, date: string, ts: number, kind: string, title: string, detail?: string, payload: Record<string, any> }
 type Message = {
   source: string, state: string, name: string, sender: string, text: string, retry: string, attempts: number, error?: string,
 }
@@ -20,6 +20,7 @@ type Status = {
 }
 const kinds = [
   { value: 'MessageReceived', title: '收到消息' }, { value: 'DecisionMade', title: '策略决策' },
+  { value: 'ImageReviewCompleted', title: '复看完成' }, { value: 'ChatLengthRecovery', title: '正文截断重试' },
   { value: 'BubbleSent', title: '发送回复' }, { value: 'ReplyInterrupted', title: '回复中断' },
   { value: 'ConsolidationDone', title: '记忆归纳' }, { value: 'MemoryWritten', title: '写入记忆' },
   { value: 'MoodChanged', title: '情绪变更' }, { value: 'ConfigReloaded', title: '配置重载' },
@@ -46,7 +47,7 @@ function action(p: Row['payload']) {
 }
 function summary(row: Row) {
   const p = row.payload
-  return row.kind === 'DecisionMade' ? p.reason || action(p) : String(p.text || p.chat_id || row.kind)
+  return row.kind === 'DecisionMade' ? p.reason || action(p) : String(row.detail || p.text || p.chat_id || row.kind)
 }
 function color(kind: string, colors: PaletteTokens) {
   if (kind === 'BubbleSent' || kind === 'TaskFinished' || kind === 'reply') return colors.ok
@@ -58,6 +59,15 @@ function color(kind: string, colors: PaletteTokens) {
 
 function seconds(value: number) {
   return value < 1 ? '不到 1 秒' : '约 ' + value + ' 秒'
+}
+
+function RecoveryBadge(props: Theme & { label: string, state?: string }) {
+  return (
+    <If when={props.state === 'recovered' || props.state === 'failed'}>
+      <Badge colors={props.colors} color={props.state === 'recovered' ? props.colors.ok : props.colors.danger}
+        text={props.label + (props.state === 'recovered' ? '截断已恢复' : '截断未恢复')} />
+    </If>
+  )
 }
 
 function Decision(props: Theme & { row: Row }) {
@@ -85,7 +95,13 @@ function Decision(props: Theme & { row: Row }) {
             </If>
             <If when={p().timing?.review_saved}>
               <Badge colors={props.colors} color={props.colors.ok} text="已重新读图" />
+              <If when={p().timing?.review_attempts != null && p().timing?.review_ms != null}>
+                <Label colors={props.colors} text={(p().timing?.review_attempts === 0 ? '本机识字' : '视觉模型 ' +
+                  p().timing?.review_attempts + ' 次') + ' · 复看 ' + p().timing?.review_ms + ' ms'} />
+              </If>
             </If>
+            <RecoveryBadge colors={props.colors} label="决策" state={policy()?.length_recovery} />
+            <RecoveryBadge colors={props.colors} label="正文" state={p().timing?.chat_recovery} />
             <If when={policy()?.review_requested && p().timing?.review_saved === false && (p().timing?.first_reply_secs != null || !!p().timing?.review_failure)}>
               <Badge colors={props.colors} color={props.colors.danger} text={reviewFailures[p().timing?.review_failure] || '未取得复看记录'} />
             </If>

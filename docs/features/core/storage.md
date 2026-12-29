@@ -32,6 +32,8 @@ V27（[native_channels_v27.sql](../../../crates/core/src/db/native_channels_v27.
 
 `RuntimeFailure` 在现有 `events` 表保存会话类型、会话 ID、原消息编号、阶段及固定错误码，供[运行自检](diagnostics.md)关联调用者自己的请求，沿用 Tracer 观测和轮转规则。
 
+`ImageReviewCompleted` 只记录成功写入的复看。它按请求消息关联会话，保存本轮视觉模型尝试次数和总用时，零次表示本机识字。`ChatLengthRecovery` 记录正文截断重试是否生成合规短答。两类事件都不写入原文、图片或模型输出，沿用现有事件表和保留期限。
+
 - SQLite/WAL 保存消息、记忆、任务、人格、表情、关系等状态；核心层提供迁移与访问封装。
 - `EventBus` 是进程内 broadcast，Tracer 将观测事件写入 `events`；它不是任务的持久化队列或消息送达保证。
 - 戳一戳作为渠道中立的 `Poked` 事件留在事件追踪（会话 ID、会话类型与人物标识由适配器给出）。收到通知时无需创建聊天消息、人物档案或消息锚点，成功发出的文本按现有回复规则保存。

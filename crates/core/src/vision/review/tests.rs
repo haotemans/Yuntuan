@@ -247,7 +247,7 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     let file = dir.join("chat-media/0000000000000001.bin");
     let original = std::fs::read(&file).unwrap();
     std::fs::write(&file, pixels(100, 40, 77)).unwrap();
-    assert_eq!(inspect(&db, &gw, &msg, &mut s, &q, false).await, Some("image_source"));
+    assert_eq!(inspect(&db, &gw, &msg, &mut s, &q, false).await, Err("image_source"));
     assert_eq!(calls.load(Ordering::SeqCst), 3);
     assert_eq!(s.visual_context[1]["detail"]["status"], "unavailable");
     assert_eq!(s.visual_context[1]["detail"]["failure"], "image_source");
@@ -257,7 +257,8 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     assert!(transcribe(&s, &q).unwrap().contains("重新读取原图"));
     assert_eq!(s.visual_context[1]["observation"]["summary"], "whole-1");
     std::fs::write(&file, original).unwrap();
-    assert_eq!(inspect(&db, &gw, &msg, &mut s, &q, false).await, None);
+    let (attempts, _) = inspect(&db, &gw, &msg, &mut s, &q, false).await.unwrap();
+    assert_eq!(attempts, 1);
     assert_eq!(crate::decision::compact::review_answer(&s, &q, false).as_deref(), Some("detail-1"));
     assert!(transcribe(&s, &q).is_none());
     assert_eq!(
@@ -337,7 +338,8 @@ async fn parallel_uploads_revisit_only_the_requested_slot_and_keep_the_original_
     let selected = outcome.output.image_review.unwrap();
     assert_eq!(selected.image_index, 1);
     assert!(!observe(&db, &gw, &msg, &retry).await.unwrap());
-    assert_eq!(inspect(&db, &gw, &msg, &mut retry, &selected, true).await, None);
+    let (attempts, _) = inspect(&db, &gw, &msg, &mut retry, &selected, true).await.unwrap();
+    assert_eq!(attempts, 1);
     assert_eq!(calls.load(Ordering::SeqCst), 5);
     assert_eq!(retry.visual_context[1]["detail"]["status"], "ready");
     assert_eq!(retry.visual_context[1]["detail"]["this_turn"], true);

@@ -108,6 +108,20 @@ pub enum Event {
     MessageReceived(MessageReceivedPayload),
     MessageSent,
     BubbleSent(BubbleSentPayload),
+    // Record the outcome of generation separately from transport receipts.
+    ChatLengthRecovery {
+        chat_id: String,
+        chat_type: String,
+        source_msg_id: i64,
+        recovered: bool,
+    },
+    ImageReviewCompleted {
+        chat_id: String,
+        chat_type: String,
+        source_msg_id: i64,
+        attempts: u8,
+        elapsed_ms: u64,
+    },
     RuntimeFailure {
         chat_id: String,
         chat_type: String,
@@ -138,6 +152,8 @@ impl Event {
             Event::MessageReceived(_) => "MessageReceived",
             Event::MessageSent => "MessageSent",
             Event::BubbleSent(_) => "BubbleSent",
+            Event::ChatLengthRecovery { .. } => "ChatLengthRecovery",
+            Event::ImageReviewCompleted { .. } => "ImageReviewCompleted",
             Event::RuntimeFailure { .. } => "RuntimeFailure",
             Event::ReplyInterrupted => "ReplyInterrupted",
             Event::DecisionMade(_) => "DecisionMade",

@@ -153,7 +153,9 @@ pub(super) async fn single(
     bounded(
         llm,
         start,
-        if simple { 3 } else { 8 },
+        // Start counting with the original read, including time already
+        // spent confirming the request. The spare-capacity check still applies.
+        if simple { 2 } else { 8 },
         34,
         primary,
         standby,

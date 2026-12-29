@@ -16,6 +16,8 @@ export function fmtUptime(s) {
 export const KIND_COLORS = {
   MessageReceived: 'var(--yt-ink-3)',
   DecisionMade: 'var(--yt-primary)',
+  ChatLengthRecovery: 'var(--yt-ink-2)',
+  ImageReviewCompleted: 'var(--yt-ok)',
   BubbleSent: 'var(--yt-ok)',
   ReplyInterrupted: 'var(--yt-danger)',
   ConsolidationDone: 'var(--yt-primary)',
@@ -44,6 +46,8 @@ export function actionColor(action) {
 export const KIND_LABELS = {
   MessageReceived: '收到消息',
   DecisionMade: '策略决策',
+  ChatLengthRecovery: '正文截断重试',
+  ImageReviewCompleted: '复看完成',
   BubbleSent: '发送回复',
   ReplyInterrupted: '回复中断',
   ConsolidationDone: '记忆归纳',
@@ -60,6 +64,13 @@ export function kindLabel(kind) {
 
 export function eventSummary(e) {
   const p = e.payload || {}
+  if (e.kind === 'ChatLengthRecovery' && typeof p.recovered === 'boolean') {
+    return '消息 #' + p.source_msg_id + (p.recovered ? ' · 已恢复短答' : ' · 未恢复正文')
+  }
+  if (e.kind === 'ImageReviewCompleted' && [0, 1, 2].includes(p.attempts)) {
+    return '消息 #' + p.source_msg_id + ' · ' + (p.attempts === 0 ? '本机识字' : '视觉模型 ' + p.attempts + ' 次')
+      + ' · ' + p.elapsed_ms + ' ms'
+  }
   if (e.kind === 'DecisionMade') {
     const parts = [p.action, p.mood, p.reason].filter(Boolean)
     return parts.join(' · ')

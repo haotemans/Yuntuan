@@ -496,6 +496,44 @@ async fn trace_latency_uses_the_first_real_delivery_in_the_same_chat() {
     assert_eq!(failed["events"][1]["payload"]["timing"]["review_failure"], "timeout");
     assert!(failed["events"][0]["payload"]["timing"]["review_failure"].is_null());
     assert!(!failed.to_string().contains("private-detail"));
+    for (kind, data) in [
+        ("ChatLengthRecovery", json!({"source_msg_id":10,"recovered":false})),
+        ("ChatLengthRecovery", json!({"source_msg_id":11,"recovered":true})),
+        ("ChatLengthRecovery", json!({"source_msg_id":11,"recovered":"false"})),
+        ("ImageReviewCompleted", json!({"source_msg_id":11,"attempts":0,"elapsed_ms":418})),
+        ("ImageReviewCompleted", json!({"source_msg_id":11,"attempts":3,"elapsed_ms":1})),
+        ("ImageReviewCompleted", json!({"source_msg_id":10,"attempts":1,"elapsed_ms":999})),
+    ] {
+        let mut payload = data;
+        payload["chat_id"] = json!("a");
+        payload["chat_type"] = json!("private");
+        payload["text"] = json!("private-pixels");
+        sqlx::query("INSERT INTO events(kind,payload,ts) VALUES(?,?,105)")
+            .bind(kind).bind(payload.to_string()).execute(&mut *c).await.unwrap();
+    }
+    let page = r.get("/api/events?kind=DecisionMade").await;
+    let done = &page["events"][0]["payload"]["timing"];
+    let stopped = &page["events"][1]["payload"]["timing"];
+    assert_eq!(done["review_attempts"], 0);
+    assert_eq!(done["review_ms"], 418);
+    assert_eq!(done["chat_recovery"], "recovered");
+    assert_eq!(stopped["chat_recovery"], "failed");
+    assert!(stopped["review_attempts"].is_null());
+    assert!(!page.to_string().contains("private-pixels"));
+    // Same source and second, different decision. Paging must not attach a
+    // later retry to the older decision when the newer row isn't visible.
+    let later = sqlx::query("INSERT INTO events(kind,payload,ts) VALUES('DecisionMade',?,105)")
+        .bind(json!({"chat_id":"a","chat_type":"private","anchor_msg_id":10,"action":"reply"}).to_string())
+        .execute(&mut *c).await.unwrap().last_insert_rowid();
+    for (chat, ok) in [("a", true), ("b", false)] {
+        sqlx::query("INSERT INTO events(kind,payload,ts) VALUES('ChatLengthRecovery',?,105)")
+            .bind(json!({"chat_id":chat,"chat_type":"private","source_msg_id":10,"recovered":ok}).to_string())
+            .execute(&mut *c).await.unwrap();
+    }
+    let latest = r.get("/api/events?kind=DecisionMade&limit=1").await;
+    assert_eq!(latest["events"][0]["payload"]["timing"]["chat_recovery"], "recovered");
+    let earlier = r.get(&format!("/api/events?kind=DecisionMade&before_id={later}")).await;
+    assert_eq!(earlier["events"][1]["payload"]["timing"]["chat_recovery"], "failed");
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM events WHERE payload LIKE '%timing%'")
             .fetch_one(&mut *c)
