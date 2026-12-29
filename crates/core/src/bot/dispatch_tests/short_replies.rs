@@ -180,11 +180,17 @@ async fn one_call_only_for_verified_simple_greetings_and_no_bypass_of_selected_m
 fn compact_response(input: &Value, system: &str) -> String {
     if input["对方本句"].is_string() {
         assert!(system.contains("同一个人"));
+        assert!(system.contains("一朵小云") && system.contains("需要更多背景"));
+        assert!(!system.contains("涉及上文") && !system.contains("享|"));
+        if input["对方本句"] == "来个知识问答" {
+            return "转".into();
+        }
         assert_eq!(input, &json!({"对方上句":"今天去晒太阳","云团原话":"我给你让个位置","对方本句":"那就一起晒吧"}));
         return "聊|行，分你半朵云。".into();
     }
     if let Some(line) = input.as_str() {
         assert!(system.contains("一朵小云"));
+        assert!(system.contains("涉及上文") && system.contains("享|"));
         return match line {
             "早安呀" => "聊|早，太阳给我镶了个金边。",
             "今天终于考完试了" => "享|解放啦，先睡个好觉！",
@@ -250,6 +256,18 @@ async fn only_a_recent_quote_of_our_reply_to_this_author_can_take_the_short_path
         assert!(!decision::compact::eligible(&gw, &m, &s), "{case}");
     }
     assert_eq!(model.inputs.lock().unwrap().len(), 1);
+
+    // A valid quote does not imply that the new request is still banter.
+    m.text = "来个知识问答".into();
+    let mut changed = s.clone();
+    changed.anchor.text = m.text.clone();
+    let out = decision::decide(&deps.db_path, &gw, &deps.bus, &deps.mood, &m, None, &changed).await;
+    assert!(out.policy.compact.is_none());
+    assert!(out.output.quick_reply.is_none());
+    let calls = model.inputs.lock().unwrap();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[1]["对方本句"], m.text);
+    assert_eq!(calls[2]["anchor"]["text"], m.text);
 }
 
 #[tokio::test]
