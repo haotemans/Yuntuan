@@ -28,12 +28,15 @@ main[aria-label="云团总览"] :is([aria-label="总览摘要"], [role="region"]
   box-shadow: 0 0 0 1px var(--dashboard-edge), inset 0 1px 0 var(--yt-sheen),
     0 2px 4px rgb(21 45 25 / 2%), 0 12px 32px -20px rgb(21 45 25 / 10%);
 }
-[aria-label="总览摘要"] {
-  background-image: linear-gradient(100deg, var(--yt-surface) 26%, transparent 78%),
-    linear-gradient(to top, var(--yt-surface) 29%, transparent 96%), var(--yt-light);
-  background-size: 100% 100%, 100% 100%, 82% 100%, 82% 100%;
-  background-position: right top;
-  background-repeat: no-repeat;
+[aria-label="总览摘要"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 27% 19%;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: linear-gradient(to right, var(--yt-surface), transparent 52%),
+    linear-gradient(to top, var(--yt-surface), transparent 96%),
+    radial-gradient(ellipse 36% 70% at 79% 40%, rgb(var(--yt-beam) / .12), transparent), var(--yt-light);
 }
 [aria-label="运行概况"] [role="button"][aria-label="刷新"] {
   background-image: linear-gradient(150deg, var(--yt-surface), color-mix(in srgb, var(--yt-soft-bg) 56%, transparent));
@@ -68,7 +71,9 @@ main[aria-label="云团总览"] :is([aria-label="总览摘要"], [role="region"]
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  @keyframes dashboard-light { from { opacity: 0; translate: -4% 0; } }
   [aria-label="总览摘要"] { animation: yt-reveal .38s var(--yt-ease) backwards; }
+  [aria-label="总览摘要"]::before { animation: dashboard-light .85s var(--yt-ease) backwards; }
   [role="region"][aria-label="Token 消耗热力图"] { animation: yt-reveal .42s 55ms var(--yt-ease) backwards; }
   [aria-label="消息与资源"] { animation: yt-reveal .44s 95ms var(--yt-ease) backwards; }
   [aria-label="热力图维度"]::before { transition: translate .32s var(--yt-ease); }
@@ -83,7 +88,7 @@ main[aria-label="云团总览"] :is([aria-label="总览摘要"], [role="region"]
 /* Reserve the first row for the time axis. The weekday column stays visible while panning. */
 .yt-hm-scroll {
   overflow: auto hidden;
-  padding: 4px;
+  padding: 4px 4px 4px 0;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--yt-card-border) transparent;
@@ -162,7 +167,11 @@ main[aria-label="云团总览"] :is([aria-label="总览摘要"], [role="region"]
     color: var(--yt-ink-3);
   }
   .yt-hm-wh-hr { text-align: center; }
-  .yt-hm-wh-day { text-align: left; }
+  .yt-hm-wh-day {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+  }
 }
 @media (forced-colors: active) {
   .yt-hm-scroll .is-selected, [aria-label="热力图维度"] [aria-pressed="true"],

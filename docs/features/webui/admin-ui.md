@@ -44,7 +44,7 @@ Web 聊天页复用五域图标栏和工作区顶栏，桌面的二级导航替�
 
 [总览](../../../webui-frontend/src/native/Dashboard.tsx)将渠道状态、操作和四项指标放在同一块摘要面板中。标题、数值和趋势线按可用空间排布。按钮的玻璃边缘只绘制在可点击的外层，避免给同名文字重复描边。模型筛选用浅色底标记选中项，时间维度用滑动选块。绿色表示正常状态和数据强度，P95 峰值用独立的同色系强调色，红色用于异常和高负载。
 
-[总览样式](../../../webui-frontend/src/views/Dashboard.css)仅在此页为西文与数字加载 Figtree 可变字体的拉丁子集，中文沿用系统字体。[打包脚本](../../../webui-frontend/scripts/embed.mjs)将字形和 OFL 许可随应用发布，浏览器无需访问外部字体服务。面板和[小时柱](../../../webui-frontend/src/components/HourBars.css)仅在挂载时播放入场动效，系统要求减少动态效果时关闭入场、滑动和计数动画。
+[总览样式](../../../webui-frontend/src/views/Dashboard.css)仅在此页为西文与数字加载 Figtree 可变字体的拉丁子集，中文沿用系统字体。[打包脚本](../../../webui-frontend/scripts/embed.mjs)将字形和 OFL 许可随应用发布，浏览器无需访问外部字体服务。面板、摘要光带和[小时柱](../../../webui-frontend/src/components/HourBars.css)仅在挂载时播放入场动效，系统要求减少动态效果时关闭入场、滑动和计数动画。
 
 [数据和图表宿主](../../../webui-frontend/src/native/dashboard-host.js)复用浏览器连接，在本地维护事件和热力图，向 NSH 传送近期事件摘要、小时桶和热力图引用。计数、折线、柱状图及热力网格保留为浏览器控件。小时图按容器尺寸调整柱宽和时间刻度密度，窄屏保留文字字号与完整的 24 组收发详情。
 

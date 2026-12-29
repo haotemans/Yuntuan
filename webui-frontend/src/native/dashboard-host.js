@@ -183,15 +183,18 @@ function usageGrid(ctx) {
   element.className = 'yt-hm-scroll'
   let hourly, cells, snapshot, selected, frame
   // Keep the inspected date in view without scrolling the surrounding NSH page.
-  function reveal() {
+  function reveal(center = false) {
     if (!selected || element.scrollWidth <= element.clientWidth) return
     const box = element.getBoundingClientRect()
     const cell = selected.getBoundingClientRect()
-    const axis = element.querySelector('.yt-hm-wh-day').getBoundingClientRect()
-    if (cell.right > box.right - 4) element.scrollLeft += cell.right - box.right + 4
-    else if (cell.left < axis.right + 3) element.scrollLeft -= axis.right + 3 - cell.left
+    const left = element.querySelector('.yt-hm-wh-day').getBoundingClientRect().right + 3
+    const right = box.right - 4
+    if (cell.left >= left - .5 && cell.right <= right + .5) return
+    // Include neighbouring weeks on entry, then scroll minimally during keyboard navigation.
+    if (center) element.scrollLeft += (cell.left + cell.right - left - right) / 2
+    else element.scrollLeft += cell.left < left ? cell.left - left : cell.right - right
   }
-  const observer = new ResizeObserver(reveal)
+  const observer = new ResizeObserver(() => reveal(true))
   observer.observe(element)
   function choose(button) {
     if (!button || button === selected) return
@@ -286,7 +289,7 @@ function usageGrid(ctx) {
       })
       element.replaceChildren(grid)
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(reveal)
+      frame = requestAnimationFrame(() => reveal(true))
     },
     destroy() {
       observer.disconnect()

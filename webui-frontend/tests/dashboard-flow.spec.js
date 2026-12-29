@@ -10,7 +10,7 @@ async function openAdminNavigation(page,preference,heatmap){
     const { pathname } = new URL(route.request().url())
     if (pathname === '/api/events') return route.fulfill({ json: { events: [] } })
     if (pathname === '/api/dashboard/token-heatmap') {
-      return heatmap ? heatmap(route) : route.fulfill({ json: usageSnapshot(28150, 363) })
+      return heatmap ? heatmap(route) : route.fulfill({ json: usageSnapshot(28150, 356) })
     }
     return route.fulfill({ json: {
       messages_in_today: 1245, messages_out_today: 348, decision_calls_today: 415, active_tasks: 2,
@@ -81,8 +81,10 @@ for (const width of [1440, 960, 390]) {
     await expect.poll(() => page.locator('.yt-hm-scroll').evaluate(grid => {
       const selected = grid.querySelector('.is-selected').getBoundingClientRect()
       const box = grid.getBoundingClientRect()
-      return selected.left >= grid.querySelector('.yt-hm-wh-day').getBoundingClientRect().right &&
-        selected.right <= box.right && selected.bottom <= box.bottom && grid.scrollHeight <= grid.clientHeight + 1
+      const axis = grid.querySelector('.yt-hm-week-col').getBoundingClientRect()
+      const latest = grid.querySelector('button:last-child').getBoundingClientRect()
+      return Math.abs(axis.left - box.left) <= 1 && selected.left >= axis.right &&
+        latest.right <= box.right + .5 && selected.bottom <= box.bottom && grid.scrollHeight <= grid.clientHeight + 1
     })).toBe(true)
     await expect(page.locator('.hourbars-svg title')).toHaveCount(24)
     await expect.poll(() => page.locator('.hb-tick:visible').evaluateAll(ticks =>
@@ -121,6 +123,9 @@ test('system theme follows the OS until an explicit choice and survives reload',
   await page.reload()
   await expect(page.locator('html')).toContainClass('dark')
   await expect(page.locator('html')).toHaveCSS('color-scheme','dark')
+  await expect(page.locator('.yt-hm-cell.is-selected')).toBeVisible()
+  await expect(page.locator('.stat-num').first()).toHaveText('1245')
+  await page.evaluate(() => document.fonts.ready)
   fs.mkdirSync('../data/artifacts',{recursive:true})
   await page.screenshot({path:'../data/artifacts/modern-workspace-dark.png'})
   await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'})
