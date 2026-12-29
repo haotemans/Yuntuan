@@ -81,14 +81,6 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 
-.stat-num {
-  font-size: 26px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-  color: var(--yt-ink-1);
-}
-
 /* ===== 关系网画布 ===== */
 .graph-canvas {
   height: calc(100vh - 230px);
@@ -165,10 +157,9 @@ main :is(button,[role="button"]):active:not([aria-disabled="true"]) { opacity: .
 /* NSH headings can share their card's aria-label. Paint only the card surface. */
 main :is([role="region"], section, article):is([aria-label="角色模型路由"], [aria-label="人设名片"],
     [aria-label="调度节奏"], [aria-label="身份授权"], [aria-label="运行维护"],
-    [aria-label="OneBot 11"], [aria-label="QQ 官方机器人"],
-    [aria-label="资源与模型消耗"], [aria-label="Token 消耗热力图"], [aria-label="实时事件流"]),
+    [aria-label="OneBot 11"], [aria-label="QQ 官方机器人"]),
 main [role="group"]:is([aria-label="插件连接"], [aria-label="生图模型继承"]),
-main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"], [aria-label="运行指标"]) > [role="group"],
+main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"],
 main section[role="group"], main article[aria-label]:has(button[aria-label^="进入 "],button[aria-label^="查看"]) {
   box-shadow: var(--yt-card-shadow);
   border-radius: 18px !important;
@@ -242,12 +233,12 @@ aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border)
     from { translate: 24px 0; opacity: .6; }
     to { translate: none; opacity: 1; }
   }
-  main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"], [aria-label="运行指标"]) > [role="group"],
+  main :is([aria-label="服务商列表"], [aria-label="MCP 服务列表"]) > [role="group"],
   main :is([role="region"], section):is([aria-label="人设名片"], [aria-label="调度节奏"], [aria-label="角色模型路由"]) {
     animation: yt-reveal .38s var(--yt-ease) backwards;
   }
-  main :is([aria-label="服务商列表"], [aria-label="运行指标"]) > [role="group"]:nth-child(2) { animation-delay: 45ms; }
-  main :is([aria-label="服务商列表"], [aria-label="运行指标"]) > [role="group"]:nth-child(n+3) { animation-delay: 90ms; }
+  main [aria-label="服务商列表"] > [role="group"]:nth-child(2) { animation-delay: 45ms; }
+  main [aria-label="服务商列表"] > [role="group"]:nth-child(n+3) { animation-delay: 90ms; }
   [role="dialog"]:is([aria-label*="接入设置"], [aria-label*="配置与模型"], [aria-label="新增服务商"], [aria-label="连接与凭据"], [aria-label^="配置 "]) {
     animation: yt-slide .29s var(--yt-ease);
   }
@@ -257,7 +248,7 @@ aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border)
 }
 
 /* Shared NSH surfaces. Keep the strongest light behind the illustration. */
-[aria-label="云团登录"], [aria-label="运行概况"], [aria-label="云团自己的账"] {
+[aria-label="云团登录"], [aria-label="总览摘要"], [aria-label="云团自己的账"] {
   --yt-light:
     radial-gradient(ellipse at 32% 10%, rgb(var(--yt-beam) / .18), transparent 58%),
     linear-gradient(54deg, transparent 34%, rgb(var(--yt-beam) / .09) 43%,
@@ -267,7 +258,7 @@ aside[aria-label="会话列表"] { border-right: 1px solid var(--yt-card-border)
 main[aria-label="云团登录"] {
   background-image: linear-gradient(to top, var(--yt-surface) 4%, transparent 82%), var(--yt-light);
 }
-[aria-label="运行概况"], [aria-label="云团自己的账"] {
+[aria-label="云团自己的账"] {
   background-image: linear-gradient(100deg, var(--yt-surface) 14%, transparent 62%),
     linear-gradient(0deg, var(--yt-surface), transparent 84%), var(--yt-light);
   box-shadow: var(--yt-card-shadow);
@@ -286,7 +277,7 @@ main[aria-label="云团登录"] {
 [aria-label="工作区顶栏"] [aria-label="命令面板"],
 [aria-label="工作区顶栏"] [aria-label="切换主题"],
 [aria-label="云团登录"] [aria-label="切换主题"],
-[aria-label="运行概况"] [aria-label="刷新"], main header button {
+main header button {
   border: 1px solid var(--yt-edge) !important;
   box-shadow: inset 0 1.5px 0 var(--yt-sheen), 0 1px 3px rgb(36 53 39 / 5%);
 }
@@ -321,7 +312,7 @@ main[aria-label="聊天工作台"]:has([aria-label="对话起点"]) {
 [aria-label="登录表单"] > :is(button,[role="button"]),
 [aria-label="对话起点"] :is(button,[role="button"]),
 [aria-label="聊天发送操作"] [aria-label="发送"]:not(:disabled,[aria-disabled="true"]),
-[aria-label="运行概况"] [aria-label="能力账本"] {
+[aria-label="运行概况"] [role="link"][aria-label="能力账本"] {
   background-image: var(--yt-action) !important;
   box-shadow: inset 0 0 0 1px #499e28, inset 0 0 0 2.5px rgb(255 255 255 / 50%),
     inset 0 3px 5px rgb(255 255 255 / 46%), 0 4px 12px rgb(80 177 31 / 17%);

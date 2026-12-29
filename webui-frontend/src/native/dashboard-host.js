@@ -181,7 +181,21 @@ export async function dashboardCall(name, args) {
 function usageGrid(ctx) {
   const element = document.createElement('div')
   element.className = 'yt-hm-scroll'
-  let hourly, cells, snapshot, selected
+  let hourly, cells, snapshot, selected, frame
+  // Keep the inspected date in view without scrolling the surrounding NSH page.
+  function reveal(center = false) {
+    if (!selected || element.scrollWidth <= element.clientWidth) return
+    const box = element.getBoundingClientRect()
+    const cell = selected.getBoundingClientRect()
+    const left = element.querySelector('.yt-hm-wh-day').getBoundingClientRect().right + 3
+    const right = box.right - 4
+    if (cell.left >= left - .5 && cell.right <= right + .5) return
+    // Include neighbouring weeks on entry, then scroll minimally during keyboard navigation.
+    if (center) element.scrollLeft += (cell.left + cell.right - left - right) / 2
+    else element.scrollLeft += cell.left < left ? cell.left - left : cell.right - right
+  }
+  const observer = new ResizeObserver(() => reveal(true))
+  observer.observe(element)
   function choose(button) {
     if (!button || button === selected) return
     selected.classList.remove('is-selected')
@@ -193,6 +207,7 @@ function usageGrid(ctx) {
     selected.tabIndex = 0
     const index = Number(button.value)
     snapshot[hourly ? 'hour' : 'day'] = index
+    reveal()
     ctx.emit('inspect', { hourly, cell: cells[index] })
   }
   element.onclick = event => {
@@ -214,7 +229,7 @@ function usageGrid(ctx) {
     event.preventDefault()
     if (next !== false) {
       choose(element.querySelector('button[value="' + next + '"]'))
-      selected.focus()
+      selected.focus({ preventScroll: true })
     }
   }
   function append(parent, tag, style, text = '') {
@@ -241,7 +256,18 @@ function usageGrid(ctx) {
         append(labels, 'span', '')
         for (let i = 0; i < 24; i++) append(labels, 'span', 'yt-hm-wh-hr', pad(i))
       } else {
+        append(labels, 'span', '')
         cells.slice(0, 7).forEach(day => append(labels, 'span', 'yt-hm-wh-day', WEEKDAYS[day.weekday]))
+        const months = append(grid, 'div', 'yt-hm-months')
+        months.setAttribute('aria-hidden', 'true')
+        // Label the first full column in each month. Omit fragments too narrow for a label.
+        for (let week = 0; week < 51; week++) {
+          const month = cells[week * 7].date.slice(5, 7)
+          if (week && cells[(week - 1) * 7].date.slice(5, 7) === month) continue
+          if (!week && cells[14].date.slice(5, 7) !== month) continue
+          const label = append(months, 'span', '', Number(month) + '月')
+          label.style.gridColumn = (week + 1) + ' / span 2'
+        }
       }
       // Daily cells share one column-major CSS grid instead of 52 nested grids.
       let group = grid
@@ -262,6 +288,12 @@ function usageGrid(ctx) {
         if (active) { button.classList.add('is-selected'); selected = button }
       })
       element.replaceChildren(grid)
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => reveal(true))
+    },
+    destroy() {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
     },
   }
 }
@@ -276,44 +308,83 @@ function svg(parent, tag, attributes, text) {
 
 function hourBars() {
   const element = document.createElement('div')
-  const chart = svg(element, 'svg', { viewBox: '0 0 760 200', class: 'hourbars-svg', role: 'img', 'aria-label': '24 小时消息分布' })
-  const ticks = Array.from({ length: 5 }, (_, i) => {
-    const y = 172 - i * 37
-    svg(chart, 'line', { x1: 40, x2: 748, y1: y, y2: y, class: 'hb-grid' })
-    return svg(chart, 'text', { x: 32, y: y + 4, class: 'hb-tick', 'text-anchor': 'end' })
-  })
+  const chart = svg(element, 'svg', { class: 'hourbars-svg', role: 'img', 'aria-label': '24 小时消息分布' })
+  const ticks = Array.from({ length: 5 }, () => ({
+    line: svg(chart, 'line', { class: 'hb-grid' }),
+    text: svg(chart, 'text', { class: 'hb-tick', 'text-anchor': 'end' }),
+  }))
+  const bars = svg(chart, 'g', { class: 'hb-bars' })
   const columns = Array.from({ length: 24 }, (_, i) => {
-    const group = svg(chart, 'g', {})
-    const x = 40 + i * 29.5 + 5.25
+    const group = svg(bars, 'g', {})
     const label = pad(i) + ':00'
-    if (i % 3 === 0 || i === 23) svg(group, 'text', { x: x + 8.5, y: 194, class: 'hb-tick', 'text-anchor': 'middle' }, label)
     return { label, title: svg(group, 'title', {}),
-      in: svg(group, 'rect', { x, width: 8.5, rx: 2, class: 'hb-in' }),
-      out: svg(group, 'rect', { x: x + 10.5, width: 8.5, rx: 2, class: 'hb-out' }) }
+      tick: svg(chart, 'text', { class: 'hb-tick', 'text-anchor': 'middle' }, label),
+      in: svg(group, 'rect', { rx: 2, class: 'hb-in' }),
+      out: svg(group, 'rect', { rx: 2, class: 'hb-out' }) }
   })
-  let previous, previousCeiling
+  // Use CSS pixels for the axes. Scaling a fixed SVG viewBox made phone labels illegible.
+  let previous, ceiling, baseline = 0
+  function paint(hours, force) {
+    if (!baseline || !hours) return
+    const max = Math.max(1, ...hours.flatMap(h => [h.in, h.out]))
+    const step = Math.max(1, Math.pow(10, Math.floor(Math.log10(max))) / 2)
+    const next = Math.ceil(max / (step * 4)) * step * 4
+    if (next !== ceiling) {
+      force = true
+      ceiling = next
+      ticks.forEach(({ text }, i) => {
+        const count = Math.round(ceiling * i / 4)
+        text.textContent = count >= 1e6 ? count / 1e6 + 'M' : count >= 1000 ? count / 1000 + 'k' : String(count)
+      })
+    }
+    hours.forEach((h, i) => {
+      if (!force && previous[i].in === h.in && previous[i].out === h.out) return
+      const col = columns[i]
+      col.title.textContent = col.label + ' · 收到 ' + h.in + ' / 发送 ' + h.out
+      for (const direction of ['in', 'out']) {
+        const height = h[direction] ? Math.max(2, h[direction] / ceiling * (baseline - 12)) : 0
+        col[direction].setAttribute('y', String(baseline - height))
+        col[direction].setAttribute('height', String(height))
+      }
+    })
+  }
+  const observer = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect
+    if (width <= 60 || height <= 40) return
+    const step = (width - 56) / 24
+    const bar = Math.min(15, step * .32)
+    const spacing = width < 460 ? 6 : 3
+    baseline = height - 26
+    ticks.forEach(({ line, text }, i) => {
+      const y = baseline - (baseline - 12) * i / 4
+      line.setAttribute('x1', '38')
+      line.setAttribute('x2', String(width - 12))
+      line.setAttribute('y1', String(y))
+      line.setAttribute('y2', String(y))
+      text.setAttribute('x', '31')
+      text.setAttribute('y', String(y + 4))
+    })
+    columns.forEach(({ in: received, out, tick }, i) => {
+      const x = 38 + (i + .5) * step
+      tick.setAttribute('x', String(x))
+      tick.setAttribute('y', String(height - 5))
+      tick.style.display = i % spacing === 0 || i === 23 ? '' : 'none'
+      received.setAttribute('width', String(bar))
+      received.setAttribute('x', String(x - bar - 1))
+      out.setAttribute('width', String(bar))
+      out.setAttribute('x', String(x + 1))
+    })
+    paint(previous, true)
+  })
+  observer.observe(element)
   return {
     element,
     setProp(key, value) {
       if (key !== 'hours' || !value) return
-      const hours = value
-      const max = Math.max(1, ...hours.flatMap(h => [h.in, h.out]))
-      const step = Math.max(1, Math.pow(10, Math.floor(Math.log10(max))) / 2)
-      const ceiling = Math.ceil(max / (step * 4)) * step * 4
-      if (ceiling !== previousCeiling) ticks.forEach((tick, i) => { tick.textContent = String(Math.round(ceiling * i / 4)) })
-      hours.forEach((h, i) => {
-        if (ceiling === previousCeiling && previous[i].in === h.in && previous[i].out === h.out) return
-        const col = columns[i]
-        col.title.textContent = col.label + ' · 收到 ' + h.in + ' / 发送 ' + h.out
-        for (const direction of ['in', 'out']) {
-          const height = h[direction] ? Math.max(2, h[direction] / ceiling * 148) : 0
-          col[direction].setAttribute('y', String(172 - height))
-          col[direction].setAttribute('height', String(height))
-        }
-      })
-      previous = hours
-      previousCeiling = ceiling
+      paint(value, false)
+      previous = value
     },
+    destroy() { observer.disconnect() },
   }
 }
 
