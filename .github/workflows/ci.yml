@@ -22,6 +22,11 @@ jobs:
           else
             python3 scripts/check_feature_docs.py
           fi
+      - name: Check deployment and retention safeguards
+        working-directory: deploy
+        run: |
+          bash -n deploy.sh
+          python3 -B -m unittest discover -s tests -v
 
   build-webui:
     runs-on: ubuntu-latest

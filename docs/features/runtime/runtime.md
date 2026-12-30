@@ -34,6 +34,22 @@ Linux CI 在全量工作区测试和发布构建前，先运行主理人命令�
 
 运行时与管理API复用核心归纳配置类型，旧配置缺少画像限额字段时沿用默认值；配置加载和管理页写入均校验时刻、人数、间隔及会话批次预算。夜间画像与群聊归纳共用一个可取消调度句柄，具体规则见[记忆功能](../core/memory.md)。
 
+## 部署与自动清理
+
+现有服务器使用 `~/yuantuan/deploy.sh <完整提交 SHA>` 部署。入口在 `~/yuantuan` 上加互斥锁，调用 `src/deploy/release.py` 和 `retention.py`。需要 Linux、Python 3.11 以上、Docker Compose、容器内的任务 Docker 和已登记的在线版本。服务器上的部署工具要与已验证的主分支文件一致，更新工具时保留现场 Compose 和配置。
+
+1. 确认合并提交的 Linux CI 成功。把该提交的应用、浏览器镜像和校验文件放入 `releases/<SHA>/`，核对归档摘要、标签、镜像修订和二进制摘要。分别加载到宿主和任务 Docker，使用 `yuantuan:ci-<SHA>` 和 `yuantuan-task-browser:ci-<SHA>`。隔离冒烟验证通过后才将完整 SHA 写入同目录的 `smoke-passed`。
+2. 入口复核产物，确认没有在途任务，通过 SQLite 在线备份和运行目录归档创建 `backups/pre-<SHA 前九位>/`。核验清单、配置及两个回滚标签后仅用 `docker compose -f deploy/compose.yml up -d --no-deps --no-build yuantuan` 更新应用。
+3. 运行镜像和二进制、健康端点、数据库、配置、QQ 官方网关连接、沙箱、浏览器及 NapCat 容器身份通过检查后，写入 `releases/<SHA>/deployed.json`，随即执行清理。网关连接只代表连接状态，模型调用和投递需要另行验证。切换后若 QQ 尚未就绪，修复后可对同一 SHA 再执行部署入口以复验，保留原快照。
+
+| 对象 | 保留范围 |
+| --- | --- |
+| 应用及浏览器镜像、对应的 CI 镜像压缩包 | 当前和前两次成功部署。宿主和任务 Docker 分开核验镜像 ID、版本与标签，运行中或已停止容器引用的镜像以及有其他标签的镜像均跳过。仅保留必要的校验文件和小型部署记录用于追溯。 |
+| 运行数据与配置 | 最近 3 次部署前的完整快照，包括 SQLite 数据库。 |
+| SQLite | 另外保留北京时间今天及前 6 个自然日每天最后一份已有快照，与最近 3 份取并集。按数据库快照时间计算，缺少部署的日期不补造。只保留数据库的目录带有 `retained-db.sha256`。 |
+
+对在线版本运行 `~/yuantuan/deploy.sh --plan <SHA>` 预览，或用 `--cleanup` 复核后重试清理。两者均不切换容器。历史版本需核实后单独登记，未登记的暂存产物和手工备份不参与自动清理。校验失败、链接异常、历史记录不连续或回滚镜像缺失时停止。清理只逐个删除已识别的文件和镜像标签，不清理 Docker 卷、构建缓存、[面板备份](backup.md)或其他服务。清理随成功部署执行，没有定时任务。
+
 ## 边界
 
 - 更新攸宁时必须保留 SQLite、密钥、插件配置和 NapCat 账号登录状态；**不要顺手重启/重建 NapCat**。
@@ -47,10 +63,14 @@ Linux CI 在全量工作区测试和发布构建前，先运行主理人命令�
 - [`crates/yuantuan/src/db.rs`](../../../crates/yuantuan/src/db.rs)
 - [`crates/yuantuan/src/main.rs`](../../../crates/yuantuan/src/main.rs)
 - [`crates/yuantuan/src/shutdown.rs`](../../../crates/yuantuan/src/shutdown.rs)
+- [`deploy/deploy.sh`](../../../deploy/deploy.sh)
+- [`deploy/release.py`](../../../deploy/release.py)
+- [`deploy/retention.py`](../../../deploy/retention.py)
 
 ## 验证入口
 
 - [`crates/core/tests/sqlx_storage.rs`](../../../crates/core/tests/sqlx_storage.rs)
+- [`deploy/tests/test_retention.py`](../../../deploy/tests/test_retention.py) 用临时 SQLite 与模拟 Docker 验证保留规则、引用保护和部署失败路径。现场镜像及网关状态需要单独检查。
 
 维护规则：修改上列源码的功能行为时，同一 PR 更新本页；新增、删除或迁移模块时同步更新 `catalog.json`。测试入口只代表可追踪的验证位置，不代表本次执行通过。
 
