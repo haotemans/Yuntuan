@@ -36,7 +36,9 @@ Linux CI 在全量工作区测试和发布构建前，先运行主理人命令�
 
 ## 部署与自动清理
 
-现有服务器使用 `~/yuantuan/deploy.sh <完整提交 SHA>` 部署。入口在 `~/yuantuan` 上加互斥锁，调用 `src/deploy/release.py` 和 `retention.py`。需要 Linux、Python 3.11 以上、Docker Compose、容器内的任务 Docker 和已登记的在线版本。服务器上的部署工具要与已验证的主分支文件一致，更新工具时保留现场 Compose 和配置。
+现有服务器使用 `~/yuantuan/deploy.sh <完整提交 SHA>` 部署。入口在 `~/yuantuan` 上加互斥锁，调用 `src/deploy/` 下的 `release.py`、`retention.py` 和 `workspaces.py`。需要 Linux、Python 3.11 以上、Docker Compose、容器内的任务 Docker 和已登记的在线版本。清理部署文件前还需要用 `lsof` 核查跨用户的文件占用，非 root 账号通过 `sudo -n` 调用。服务器上的部署工具要与已验证的主分支文件一致，更新工具时保留现场 Compose 和配置。
+
+准备产物时用 `work=$(~/yuantuan/deploy.sh --workspace "$sha")` 为完整提交 SHA 预留私有目录 `releases/<SHA>/deployment-work/`，验证程序使用 `TMPDIR="$work"`。下载 ZIP、解出的临时程序、部署脚本副本、测试库和截图都放在这里。目录专供临时文件使用，部署成功后会清空。正式镜像包、校验文件、验收证据放在上一级。此命令不更新服务，未完成部署时重试会复用同一目录。
 
 1. 确认合并提交的 Linux CI 成功。把该提交的应用、浏览器镜像和校验文件放入 `releases/<SHA>/`，核对归档摘要、标签、镜像修订和二进制摘要。分别加载到宿主和任务 Docker，使用 `yuantuan:ci-<SHA>` 和 `yuantuan-task-browser:ci-<SHA>`。隔离冒烟验证通过后才将完整 SHA 写入同目录的 `smoke-passed`。
 2. 入口复核产物，确认没有在途任务，通过 SQLite 在线备份和运行目录归档创建 `backups/pre-<SHA 前九位>/`。核验清单、配置及两个回滚标签后仅用 `docker compose -f deploy/compose.yml up -d --no-deps --no-build yuantuan` 更新应用。
@@ -44,11 +46,16 @@ Linux CI 在全量工作区测试和发布构建前，先运行主理人命令�
 
 | 对象 | 保留范围 |
 | --- | --- |
-| 应用及浏览器镜像、对应的 CI 镜像压缩包 | 当前和前两次成功部署。宿主和任务 Docker 分开核验镜像 ID、版本与标签，运行中或已停止容器引用的镜像以及有其他标签的镜像均跳过。仅保留必要的校验文件和小型部署记录用于追溯。 |
+| 应用及浏览器镜像、对应的 CI 镜像压缩包 | 保留当前及前两次成功部署各自的镜像和已有的正式 `.tar.gz` 包。分开核验两个 Docker 的镜像 ID、版本与标签，保留容器引用和其他用途的镜像。重复的 `verified-*.zip` 经内容校验后删除，受保护版本若只剩 ZIP 则保留。校验文件、验收证据和部署记录用于追溯。 |
+| 临时程序和测试残留 | 只清理已有成功记录且目录标记与提交匹配的工作区，以及摘要匹配的独立应用程序副本。暂存中或部署失败的工作区留作重试。 |
 | 运行数据与配置 | 最近 3 次部署前的完整快照，包括 SQLite 数据库。 |
 | SQLite | 另外保留北京时间今天及前 6 个自然日每天最后一份已有快照，与最近 3 份取并集。按数据库快照时间计算，缺少部署的日期不补造。只保留数据库的目录带有 `retained-db.sha256`。 |
 
-对在线版本运行 `~/yuantuan/deploy.sh --plan <SHA>` 预览，或用 `--cleanup` 复核后重试清理。两者均不切换容器。历史版本需核实后单独登记，未登记的暂存产物和手工备份不参与自动清理。校验失败、链接异常、历史记录不连续或回滚镜像缺失时停止。清理只逐个删除已识别的文件和镜像标签，不清理 Docker 卷、构建缓存、[面板备份](backup.md)或其他服务。清理随成功部署执行，没有定时任务。
+对在线版本运行 `~/yuantuan/deploy.sh --plan <SHA>` 预览文件数量、字节数和镜像范围，或用 `--cleanup` 复核后重试清理。两者均不切换容器。清理随成功部署执行，没有定时任务。
+
+旧版 `deploy-*`、`stage-*`、`yuantuan-*-verify-日期` 和散落的历史镜像包只接受逐文件核实的清单。清单存放于已验收版本的 `reviewed-work.json`，`revision` 指向负责清理的提交，`files` 将相对于部署账号主目录的受限路径映射到 SHA-256。清理后移除清单，未列出的文件保留。禁止仅凭目录名或年龄清空旧目录。
+
+核验保护的回滚镜像和快照后，依据两个 Docker 中所有容器的挂载和进程占用检查部署文件。发现符号链接、硬链接、占用、校验失败或清单变化时停止。只逐个删除已识别的文件、空目录和镜像标签，保护生产数据、Docker 卷、构建缓存、[面板备份](backup.md)及其他服务。
 
 ## 边界
 
@@ -66,11 +73,12 @@ Linux CI 在全量工作区测试和发布构建前，先运行主理人命令�
 - [`deploy/deploy.sh`](../../../deploy/deploy.sh)
 - [`deploy/release.py`](../../../deploy/release.py)
 - [`deploy/retention.py`](../../../deploy/retention.py)
+- [`deploy/workspaces.py`](../../../deploy/workspaces.py)
 
 ## 验证入口
 
 - [`crates/core/tests/sqlx_storage.rs`](../../../crates/core/tests/sqlx_storage.rs)
-- [`deploy/tests/test_retention.py`](../../../deploy/tests/test_retention.py) 用临时 SQLite 与模拟 Docker 验证保留规则、引用保护和部署失败路径。现场镜像及网关状态需要单独检查。
+- [`deploy/tests/test_retention.py`](../../../deploy/tests/test_retention.py) 用临时 SQLite、ZIP、目录和模拟 Docker 验证保留规则、文件占用、历史清单、引用保护和部署失败路径。现场镜像及网关状态需要单独检查。
 
 维护规则：修改上列源码的功能行为时，同一 PR 更新本页；新增、删除或迁移模块时同步更新 `catalog.json`。测试入口只代表可追踪的验证位置，不代表本次执行通过。
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: ~/yuantuan/deploy.sh [--plan | --cleanup] <full-commit-sha>
+# Usage: ~/yuantuan/deploy.sh [--workspace | --plan | --cleanup] <full-commit-sha>
 set -euo pipefail
 umask 077
 root="$HOME/yuantuan"

@@ -176,7 +176,7 @@ Docker 开发沙箱是可选工具能力，默认关闭，配置见[开发沙箱
 
 仓库维护与部署使用 GitHub Actions 完成构建、测试和打包。Linux CI 除独立二进制外，还上传 `yuantuan-runtime-linux-x86_64` 镜像归档及校验和；`Dockerfile` 的 `prebuilt-runtime` 只打包本轮已验证的 musl 二进制，包含 Node、Docker CLI 和 Tesseract 英文识别组件。独立二进制缺少该组件时会沿用视觉模型。部署端校验、加载该归档并保留回滚镜像，不在工作站或服务器重新编译、打包应用。
 
-现有服务器用 `~/yuantuan/deploy.sh <完整提交 SHA>` 切换已验证的应用和浏览器镜像。服务及 QQ 验收通过后，脚本自动清理过期的部署前备份与回滚镜像。准备步骤、保留范围和预览命令见[部署与自动清理](docs/features/runtime/runtime.md#部署与自动清理)。
+现有服务器先用 `~/yuantuan/deploy.sh --workspace <完整提交 SHA>` 取得本次部署的临时目录，再用 `~/yuantuan/deploy.sh <完整提交 SHA>` 切换已验证的应用和浏览器镜像。服务及 QQ 验收通过后，脚本自动清理临时程序、测试副本、多余的压缩包及过期备份。准备步骤、回滚保留范围和预览命令见[部署与自动清理](docs/features/runtime/runtime.md#部署与自动清理)。
 
 ### 任务执行：共享预算、检查点与投递回执
 

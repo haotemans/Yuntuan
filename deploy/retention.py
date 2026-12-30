@@ -5,13 +5,15 @@ import hashlib
 import json
 import re
 import sqlite3
-import stat
 import subprocess
+import zipfile
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from workspaces import WorkPlan, digest, directory, regular, require
 
 ZONE = ZoneInfo("Asia/Shanghai")
 DB = "yuantuan.db"
@@ -25,29 +27,6 @@ ACTIVE = {"runtime": "yuantuan:local", "browser": "yuantuan-task-browser:v1"}
 SHA = re.compile(r"[0-9a-f]{40}")
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 LABEL = 'index .Config.Labels "org.opencontainers.image.revision"'
-
-
-def require(condition, message):
-    if not condition:
-        raise RuntimeError(message)
-
-
-def directory(path: Path):
-    require(path.resolve(strict=True) == path and path.is_dir() and not path.is_mount(),
-            f"unsafe directory {path}")
-    return path
-
-
-def regular(path: Path):
-    info = path.lstat()
-    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and path.resolve() == path,
-            f"unsafe file {path}")
-    return path
-
-
-def digest(path):
-    with regular(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def verify_db(path):
@@ -259,26 +238,73 @@ def snapshot_plan(root, releases, today):
     return keep, promote, remove
 
 
+def mount_sources():
+    for component in COMPONENTS:
+        containers = docker(component, "ps", "-aq", "--no-trunc").split()
+        if containers:
+            sources = docker(component, "container", "inspect", "-f",
+                             "{{range .Mounts}}{{println .Source}}{{end}}", *containers)
+            yield from (Path(line) for line in sources.splitlines() if line.strip())
+
+
+def deployment_files(root, releases):
+    work = WorkPlan()
+    for index, item in enumerate(releases):
+        work.collect(root, item.revision)
+        folder = root / "releases" / item.revision
+        for binary in (folder / "yuantuan", folder / "yuantuan-linux-x86_64"):
+            if binary.exists() or binary.is_symlink():
+                checksum = regular(folder / "yuantuan-binary.sha256").read_text().split()[0]
+                work.add(binary, folder, checksum)
+        for component in COMPONENTS:
+            prefix = "yuantuan-" + component
+            archive = folder / (prefix + ".tar.gz")
+            download = folder / f"verified-{component}.zip"
+            if not (archive.exists() or archive.is_symlink() or download.exists() or download.is_symlink()):
+                continue
+            checksum = regular(folder / (prefix + ".sha256")).read_text().split()[0]
+            if archive.exists() or archive.is_symlink():
+                if index < 3:
+                    require(digest(archive) == checksum, f"changed rollback archive {archive}")
+                else:
+                    work.add(archive, folder, checksum)
+            if download.exists() or download.is_symlink():
+                # Older downloads may sit next to the verified image. Keep the last
+                # usable archive for a protected version if the .tar.gz is absent.
+                if index < 3 and not archive.exists():
+                    continue
+                with zipfile.ZipFile(regular(download)) as bundle:
+                    entries = [m for m in bundle.infolist() if not m.is_dir()]
+                    allowed = {archive.name, prefix + ".sha256", "yuantuan-binary.sha256"}
+                    names = [Path(m.filename).name for m in entries]
+                    require(len(names) == len(set(names)) and set(names) <= allowed and archive.name in names,
+                            f"unexpected CI download {download}")
+                    with bundle.open(entries[names.index(archive.name)]) as stream:
+                        require(hashlib.file_digest(stream, "sha256").hexdigest() == checksum,
+                                f"changed CI download {download}")
+                work.add(download, folder)
+    return work
+
+
 def clean(root, revision, apply, check_live):
     releases = history(root, revision)
     verify_images(releases)
     keep, promote, remove = snapshot_plan(root, releases, datetime.now(ZONE).date())
-    for item in releases[3:]:
-        for component in COMPONENTS:
-            archive = root / "releases" / item.revision / f"yuantuan-{component}.tar.gz"
-            if archive.exists() or archive.is_symlink():
-                checksum = regular(archive.parent / f"yuantuan-{component}.sha256").read_text().split()[0]
-                require(digest(archive) == checksum, f"changed release archive {archive}")
-                remove.append(regular(archive))
+    work = deployment_files(root, releases)
     images = expired_images(releases)
     fingerprints = {path: regular(path).stat() for path in remove}
+    work.check(mount_sources)
     print("apply" if apply else "preview", "keep versions", [r.revision[:9] for r in releases[:3]],
           "keep databases", sorted(p.name for p in keep))
-    print("retire", len(remove), "files,", sum(s.st_size for s in fingerprints.values()), "bytes,",
+    work_bytes = sum(stamp[2] for stamp in work.files.values())
+    print("deployment files", len(work.files), "bytes", work_bytes, "directories", len(work.directories))
+    print("retire", len(remove) + len(work.files), "files,",
+          sum(s.st_size for s in fingerprints.values()) + work_bytes, "bytes,",
           [(part, sha[:9]) for part, _, sha, _ in images], "images")
     check_live()
     if not apply:
         return
+    work.check(mount_sources)
     for folder, checksum in promote.items():
         with (directory(folder) / DAILY).open("x") as stream:
             stream.write(f"{checksum}  {DB}\n")
@@ -291,4 +317,5 @@ def clean(root, revision, apply, check_live):
         if not any(directory(folder).iterdir()):
             folder.rmdir()
     verify_images(releases)
+    work.retire()
     print("deployment retention complete")
