@@ -35,6 +35,7 @@ def managed_sources() -> set[str]:
         ROOT / "deploy/deploy.sh",
         ROOT / "deploy/release.py",
         ROOT / "deploy/retention.py",
+        ROOT / "deploy/workspaces.py",
     ]
     return {
         p.relative_to(ROOT).as_posix()

@@ -15,6 +15,7 @@ from retention import (
     clean, digest, directory, docker, history, image_id, regular, require, verify_images,
     verify_snapshot,
 )
+from workspaces import prepare
 
 COMPOSE = ("compose", "-f", "deploy/compose.yml")
 CONFIG = ("deploy/compose.yml", "deploy/yuantuan-config.toml", "deploy/yuantuan-providers.toml")
@@ -207,6 +208,10 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--plan", action="store_true", help="preview retention for the live revision")
     group.add_argument("--cleanup", action="store_true", help="retry retention without switching services")
+    group.add_argument("--workspace", action="store_true", help="reserve temporary files for a new release")
     args = parser.parse_args()
-    run(Path.home() / "yuantuan", args.revision,
-        "plan" if args.plan else "cleanup" if args.cleanup else "deploy")
+    root = Path.home() / "yuantuan"
+    if args.workspace:
+        print(prepare(root, args.revision))
+    else:
+        run(root, args.revision, "plan" if args.plan else "cleanup" if args.cleanup else "deploy")

@@ -1,7 +1,9 @@
+import json
 import os
 import sqlite3
 import tempfile
 import unittest
+import zipfile
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -9,6 +11,7 @@ from unittest.mock import Mock, patch
 
 import release
 import retention as rt
+import workspaces as ws
 
 
 def sha(n):
@@ -81,7 +84,9 @@ class RetentionTests(unittest.TestCase):
         return {str(p.relative_to(self.root)): rt.digest(p) for p in self.root.rglob("*") if p.is_file()}
 
     def clean(self, apply=True, check=lambda: None):
-        with patch.object(rt, "verify_images"), patch.object(rt, "expired_images", return_value=[]):
+        with patch.object(rt, "verify_images"), patch.object(rt, "expired_images", return_value=[]), \
+                patch.object(rt, "mount_sources", return_value=[]), \
+                patch.object(ws, "_open_ids", return_value=set()):
             rt.clean(self.root, sha(0), apply, check)
 
     def test_preview_apply_idempotence_and_unknown_data(self):
@@ -126,7 +131,7 @@ class RetentionTests(unittest.TestCase):
     def test_archive_changed_or_active_rollback_missing(self):
         path = self.root / "releases" / sha(4) / "yuantuan-browser.tar.gz"
         path.write_text("replaced")
-        with self.assertRaisesRegex(RuntimeError, "changed release"):
+        with self.assertRaisesRegex(RuntimeError, "changed deployment"):
             self.clean()
         self.assertTrue(self.folder(5).exists())
         with patch.object(rt, "image_id", return_value=image(99)):
@@ -223,6 +228,155 @@ class RetentionTests(unittest.TestCase):
             rt.retire_image("runtime", image(3), sha(3), tags)
             self.assertEqual(inspect.call_count, 2)
             cmd.assert_called_once_with("runtime", "image", "rm", "--no-prune", *sorted(tags))
+
+    def test_workspace_joins_retention_only_after_success(self):
+        rev = sha(19)
+        with self.assertRaises(RuntimeError):
+            ws.prepare(self.root, "../outside")
+        with self.assertRaises(RuntimeError):
+            ws.prepare(self.root, sha(0))
+        work = ws.prepare(self.root, rev)
+        self.assertEqual(ws.prepare(self.root, rev), work)
+        (work / "copy.test/data").mkdir(parents=True)
+        (work / "copy.test/data/yuantuan.db").write_bytes(b"test copy")
+        (work / "yuantuan").write_text("test binary")
+        (work / "verified-runtime.zip").write_bytes(b"temporary download")
+        proof = work.parent / "smoke-passed"
+        proof.write_text(rev)
+        self.clean()
+        self.assertTrue(work.is_dir())  # Staging or a failed switch has no receipt.
+        rt.Release(rev, sha(20), image(19), image(119), 1).save(self.root)
+        self.clean(False)
+        self.assertTrue(work.exists())
+        with self.assertRaisesRegex(RuntimeError, "offline"):
+            self.clean(check=Mock(side_effect=RuntimeError("offline")))
+        self.assertTrue(work.exists())
+        self.clean()
+        self.assertFalse(work.exists())
+        self.assertEqual(proof.read_text(), rev)
+        self.assertTrue((work.parent / rt.RECEIPT).is_file())
+
+    def test_protected_release_keeps_one_verified_archive_and_evidence(self):
+        folder = self.root / "releases" / sha(1)
+        binary = folder / "yuantuan"
+        binary.write_bytes(b"standalone program")
+        (folder / "yuantuan-binary.sha256").write_text(rt.digest(binary))
+        archive = folder / "yuantuan-browser.tar.gz"
+        download = folder / "verified-browser.zip"
+        with zipfile.ZipFile(download, "w") as bundle:
+            bundle.write(archive, archive.name)
+        work = folder / ws.WORK
+        work.mkdir()
+        (work / ws.OWNER).write_text(sha(1))
+        (work / "test.log").write_text("temp")
+        user_file = folder / "user.zip"
+        user_file.write_bytes(b"not a managed download")
+        self.clean()
+        self.assertTrue(archive.exists() and user_file.exists())
+        self.assertTrue((folder / "yuantuan-binary.sha256").exists())
+        self.assertFalse(work.exists() or binary.exists() or download.exists())
+        with zipfile.ZipFile(download, "w") as bundle:
+            bundle.write(archive, archive.name)
+        archive.unlink()
+        self.clean()
+        self.assertTrue(download.exists())
+
+    def test_bad_archive_or_unexpected_zip_member_fails_before_writes(self):
+        folder = self.root / "releases" / sha(0)
+        archive = folder / "yuantuan-runtime.tar.gz"
+        download = folder / "verified-runtime.zip"
+        with zipfile.ZipFile(download, "w") as bundle:
+            bundle.write(archive, archive.name)
+            bundle.writestr("private.txt", "user content")
+        original = self.inventory()
+        with self.assertRaisesRegex(RuntimeError, "unexpected CI download"):
+            self.clean()
+        self.assertEqual(self.inventory(), original)
+        archive.write_text("bad")
+        with self.assertRaisesRegex(RuntimeError, "rollback archive"):
+            self.clean()
+        self.assertTrue(download.exists())
+
+    def test_historical_files_require_explicit_review_and_match(self):
+        folder = self.root / "releases" / sha(0)
+        legacy = self.root / "deploy-trial-af1098d"
+        copy = legacy / "smoke.fixture/data/yuantuan.db"
+        copy.parent.mkdir(parents=True)
+        copy.write_bytes(b"database copy")
+        proof = legacy / "deployment-proof.json"
+        proof.write_text("{}")
+        untouched = folder / ws.WORK
+        untouched.mkdir()
+        (untouched / "manual").write_text("no marker")
+        self.clean()
+        self.assertTrue(copy.exists())
+        inventory = folder / ws.INVENTORY
+        name = str(copy.relative_to(self.root.parent))
+        inventory.write_text(json.dumps({"revision": sha(0), "files": {name: rt.digest(copy)}}))
+        copy.write_text("different")
+        with self.assertRaisesRegex(RuntimeError, "changed deployment"):
+            self.clean()
+        self.assertTrue(copy.exists() and inventory.exists())
+        copy.write_bytes(b"database copy")
+        self.clean()
+        self.assertFalse(copy.exists() or inventory.exists())
+        self.assertTrue((untouched / "manual").exists() and proof.exists())
+
+    def test_never_adopt_live_data_or_follow_links(self):
+        folder = self.root / "releases" / sha(1)
+        manifest = folder / ws.INVENTORY
+        for candidate in ("/etc/passwd", "a/../b", f"{self.root.name}/src/deploy/data/yuantuan.db",
+                          f"{self.root.name}/backups/pre-123456789/yuantuan.db",
+                          f"{self.root.name}/deploy-aba3456/yuantuan-sandbox.tar.gz"):
+            manifest.write_text(json.dumps({"revision": sha(1), "files": {candidate: "0" * 64}}))
+            with self.subTest(path=candidate), self.assertRaises(RuntimeError):
+                self.clean()
+        manifest.unlink()
+        work = folder / ws.WORK
+        work.mkdir()
+        marker = work / ws.OWNER
+        marker.write_text(sha(0))
+        with self.assertRaisesRegex(RuntimeError, "wrong deployment workspace"):
+            self.clean()
+        marker.write_text(sha(1))
+        link = work / "link"
+        link.symlink_to(self.backups)
+        with self.assertRaisesRegex(RuntimeError, "unsafe directory"):
+            self.clean()
+        link.unlink()
+        os.link(self.folder(0) / rt.DB, link)
+        with self.assertRaisesRegex(RuntimeError, "unsafe file"):
+            self.clean()
+        self.assertTrue(marker.exists() and self.folder(5).exists())
+
+    def test_busy_mount_open_file_and_replacement_are_protected(self):
+        folder = self.root / "releases" / sha(0)
+        path = folder / "temporary"
+        path.write_text("temp")
+        plan = ws.WorkPlan()
+        plan.add(path, folder)
+        with self.assertRaisesRegex(RuntimeError, "mounted"):
+            plan.check(lambda: [folder])
+        info = path.stat()
+        with patch.object(ws, "_open_ids", return_value={(info.st_dev, info.st_ino)}):
+            with self.assertRaisesRegex(RuntimeError, "in use"):
+                plan.check(lambda: [])
+        path.write_text("changed")
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            plan.retire()
+        self.assertTrue(path.exists())
+
+    def test_open_file_probe_fails_closed_and_mount_query_covers_stopped_containers(self):
+        probe = Path(ws.__file__).stat()
+        sample = f"p1\nf1\nD{probe.st_dev:#x}\ni{probe.st_ino}\nf3\nD0x21\ni1234\n"
+        with patch.object(ws.subprocess, "check_output", return_value=sample.encode()):
+            self.assertIn((33, 1234), ws._open_ids())
+        with patch.object(ws.subprocess, "check_output", return_value=b""):
+            with self.assertRaisesRegex(RuntimeError, "visibility"):
+                ws._open_ids()
+        with patch.object(rt, "docker", side_effect=["stopped", "/app\n", "sandbox", "/test\n"]) as cmd:
+            self.assertEqual(list(rt.mount_sources()), [Path("/app"), Path("/test")])
+            self.assertTrue(all("-aq" in call.args for call in cmd.call_args_list[::2]))
 
     def test_deploy_only_cleans_after_postflight(self):
         (self.root / "src/deploy/data").mkdir(parents=True)

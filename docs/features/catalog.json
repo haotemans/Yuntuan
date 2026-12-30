@@ -504,7 +504,8 @@
         "crates/yuantuan/src/shutdown.rs",
         "deploy/deploy.sh",
         "deploy/release.py",
-        "deploy/retention.py"
+        "deploy/retention.py",
+        "deploy/workspaces.py"
       ],
       "tests": [
         "crates/core/tests/sqlx_storage.rs",
