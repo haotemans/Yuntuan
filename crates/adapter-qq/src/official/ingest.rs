@@ -240,6 +240,22 @@ pub(super) async fn accept(adapter: &OfficialQq, event: &str, data: &Value) -> R
         ignored(event, "invalid_timestamp");
         return Ok(());
     };
+    if crate::verification::reserved(&text) {
+        // Never turn a verification command into model input, even when it has expired.
+        let plain = data["attachments"].as_array().is_none_or(Vec::is_empty)
+            && data["message_reference"].is_null()
+            && scene_index(data, "ref_msg_idx=").is_none()
+            && data["msg_elements"].as_array().is_none_or(Vec::is_empty);
+        let direct = kind == "private" && text.starts_with("/验证主人 ");
+        let scoped = kind == "group" && at_me && text.starts_with("/验证群身份 ");
+        if plain && (direct || scoped) {
+            if let Some(receive) = adapter.0.owner_receiver.get() {
+                let identity = if direct { person } else { format!("{chat_id}/{sender}") };
+                receive(account, &identity, &text);
+            }
+        }
+        return Ok(());
+    }
     let mut tx = c.begin_immediate().await?;
     yuantuan_core::memory::spaces::register_source(&mut tx, QQ_OFFICIAL_ID, &chat_id, kind, &person).await?;
     let seen: bool = sqlx::query_scalar(

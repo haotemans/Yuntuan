@@ -40,8 +40,7 @@ export async function profileCall(name, args = {}) {
         return { ...data, history: (data.history || []).map(item => ({ ...item, time: fmtTs(item.ts) })) }
       }
       case 'management.grants': return (await api.post('/management/permissions', { grants: args.grants })).data
-      case 'management.owner': return (await api.post('/management/owner', { qq: args.qq })).data
-      case 'management.official': return (await api.post('/management/owner', { official_owners: args.owners })).data
+      case 'management.owner': return (await api.post('/management/owner', args)).data
       case 'management.apply': {
         const { plugin, operation, revision } = args
         if (!['enable', 'disable', 'reload'].includes(operation)) throw Error('未知插件操作')

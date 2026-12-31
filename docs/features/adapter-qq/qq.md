@@ -32,6 +32,12 @@ OneBot 在登录握手后接收 NapCat 的 `notice/notify/poke`。事件账号�
 
 戳一戳回归使用模拟 NapCat WebSocket 和发送回执，覆盖群聊、私聊、其他目标、自身发起和重复通知。真实 QQ 客户端收发仍需验收。
 
+## 主人验证消息
+
+「平台接入」的「验证主人账号」跳转到[主人验证](../runtime/management.md#主人验证)。[OneBot 拦截器](../../../crates/adapter-qq/src/verification.rs)只让通过令牌认证并完成握手的当前连接提交好友私聊指令，核对登录号、发送人、消息类型和纯文本段。官方适配器从 C2C 或群 @ 事件取得 AppID 和对应的 OpenID，分别验证私聊和群身份。保留指令在聊天入库、事件广播和模型处理之前结束，不通过历史消息推断主人。
+
+官方私聊可以接收[控制台登录验证码](../webui/admin-ui.md#qq-验证码登录)。该入口限定当前应用的私聊和固定文本，收到平台消息回执才允许兑换。适配器模拟回归覆盖目标校验、纯文本消息、引用、群身份隔离及聊天记录中无验证指令。平台受理与手机收到消息需要分别核实。
+
 ## NapCat 登录恢复与扫码提醒
 
 OneBot 反向 WebSocket 由 NapCat 拨入。连续 20 秒没有帧时云团发送 Ping，再等 10 秒仍无响应会放弃旧连接，让客户端重新拨入。新连接握手成功后，旧连接的迟到回执仍可结算，旧连接关闭不会清除新的发送端。
@@ -58,7 +64,7 @@ OneBot 反向 WebSocket 由 NapCat 拨入。连续 20 秒没有帧时云团发�
 
 配置存于主配置文件的 `[qq_official]`，默认关闭。管理面板只显示密钥是否已保存，留空保留原值。云团从 `api.bot.qq.com` 获取令牌和网关地址，主动连接安全 WebSocket，支持新旧官方网关域名。收到 READY 或 RESUMED 后显示已连接；断线时退避并尝试续接。协议见 [腾讯 WebSocket 文档](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html)。
 
-接收 `C2C_MESSAGE_CREATE`、`GROUP_AT_MESSAGE_CREATE`，以及群侧授权后的 `GROUP_MESSAGE_CREATE`。全量事件由官方 `mentions.is_you` 标记判定是否 @ 当前机器人，普通消息按现有群聊策略参与决策和记忆。可识别的图片交给现有视觉链路。`GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT`（群管理员开启/关闭「接收所有消息」）与 `GROUP_ADD_ROBOT` / `GROUP_DEL_ROBOT`（机器人加入/移出群聊）只更新渠道状态说明并记录日志，不入库消息。回复通过官方 API 被动发送文字、单张图片或单个 MP4（可附文字），两种场景均在 60 分钟内，默认群聊每条最多 5 次、单聊最多 4 次，暂按标准群额度执行。回复使用原通道、原会话的锚点。明确被拒绝的发送（HTTP 401 令牌失效、HTTP 429 限流）会按 `Retry-After`（最多 3 秒）换令牌或等待后重试一次；5xx 等送达状态不明的响应只标记待确认，绝不重发。不同事件类型重复派发按账号和原始消息 ID 去重，发送序号先持久化。主动单聊只用于上述固定扫码提醒。普通回复不开放任意主动推送。详见 [全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 和 [发送规则](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)。
+接收 `C2C_MESSAGE_CREATE`、`GROUP_AT_MESSAGE_CREATE`，以及群侧授权后的 `GROUP_MESSAGE_CREATE`。全量事件由官方 `mentions.is_you` 标记判定是否 @ 当前机器人，普通消息按现有群聊策略参与决策和记忆。可识别的图片交给现有视觉链路。`GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT`（群管理员开启/关闭「接收所有消息」）与 `GROUP_ADD_ROBOT` / `GROUP_DEL_ROBOT`（机器人加入/移出群聊）只更新渠道状态说明并记录日志，不入库消息。回复通过官方 API 被动发送文字、单张图片或单个 MP4（可附文字），两种场景均在 60 分钟内，默认群聊每条最多 5 次、单聊最多 4 次，暂按标准群额度执行。回复使用原通道、原会话的锚点。明确被拒绝的发送（HTTP 401 令牌失效、HTTP 429 限流）会按 `Retry-After`（最多 3 秒）换令牌或等待后重试一次；5xx 等送达状态不明的响应只标记待确认，绝不重发。不同事件类型重复派发按账号和原始消息 ID 去重，发送序号先持久化。主动单聊只用于固定扫码提醒和已开通的控制台验证码。普通回复不开放任意主动推送。详见 [全量群消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 和 [发送规则](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)。
 
 两条通道不再共享记忆库：记忆、画像与关系网按渠道隔离在各自的记忆空间，QQ 官方用户不会与 OneBot QQ 人物合并。旧配置的 `[qq_official.memory_links]`（OpenID = QQ 号）已废弃，字段仅保留解析兼容，值被忽略并在启动时告警。人物记忆的读取规则详见[记忆库](../core/memory.md)与[独立记忆空间](../core/memory-spaces.md)。
 

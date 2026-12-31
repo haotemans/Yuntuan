@@ -177,6 +177,26 @@ impl Setup {
 }
 
 #[tokio::test]
+async fn console_login_only_sends_fixed_codes_to_the_bound_private_application() {
+    let t = Setup::new().await;
+    let bot = &t.monitor.official;
+    for target in ["qq-official_group_123_room/member", "qq-official_user_987_receiver", "dm_1"] {
+        assert!(bot.send_console_code(target, "00123456").await.is_err());
+    }
+    assert!(bot.send_console_code(BINDING, "12345abc").await.is_err());
+    bot.send_console_code(BINDING, "00123456").await.unwrap();
+    {
+        let f = t.state.lock().unwrap();
+        assert_eq!(f.alerts.len(), 1);
+        let payload = &f.alerts[0];
+        assert_eq!(payload.as_object().unwrap().len(), 2);
+        assert_eq!(payload["msg_type"], 0);
+        assert!(payload["content"].as_str().unwrap().contains("登录验证码 00123456"));
+    }
+    t.finish().await;
+}
+
+#[tokio::test]
 async fn native_recovery_and_manual_confirmation_suppress_alerts() {
     let mut t = Setup::new().await;
     t.observe(&[0, 30]).await;

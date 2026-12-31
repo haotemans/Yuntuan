@@ -21,6 +21,8 @@ mod relations;
 mod runtime_api;
 mod agent_api;
 mod management_api;
+mod owner_auth;
+mod qq_login;
 mod extensions_api;
 mod schedule_api;
 mod state;
@@ -40,6 +42,7 @@ use std::path::PathBuf;
 use tower_http::trace::TraceLayer;
 
 pub use state::{AppState, Extras};
+pub use owner_auth::OwnerAuth;
 
 /// 组装路由并启动 HTTP 服务（阻塞至进程结束）
 pub async fn serve(db_path: PathBuf, host: &str, port: u16, extras: Extras) -> Result<()> {
@@ -60,7 +63,7 @@ pub async fn serve_on(
 ) -> Result<()> {
     let state = AppState::new(db_path, extras);
 
-    // /api/* 中除 login 外一律过 token 校验
+    // Owner verification always requires an existing administrator session.
     let protected = Router::new()
         .route("/api/extensions", get(extensions_api::inventory).post(extensions_api::action).layer(axum::extract::DefaultBodyLimit::max(45*1024*1024)))
         .route("/api/schedules", get(schedule_api::tasks).post(schedule_api::add_task))
@@ -77,7 +80,7 @@ pub async fn serve_on(
         .route("/api/runtime/agent", get(agent_api::status))
         .route("/api/management", get(management_api::status))
         .route("/api/management/permissions", post(management_api::permissions))
-        .route("/api/management/owner", post(management_api::owner))
+        .route("/api/management/owner", post(owner_auth::owner))
         .route("/api/management/plugins", post(management_api::apply))
         .route("/api/runtime/bash/check", post(agent_api::check_bash))
         .route("/api/agent-schedules", get(agent_api::list).post(agent_api::create))
@@ -214,6 +217,8 @@ pub async fn serve_on(
         ));
     let api = Router::new()
         .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/qq/send", post(qq_login::send))
+        .route("/api/auth/qq/login", post(qq_login::login))
         .route("/api/auth/status", get(auth::status))
         .route("/api/chat/media/{id}", get(chat_api::media))
         .merge(protected);

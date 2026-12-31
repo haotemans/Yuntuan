@@ -38,7 +38,8 @@ pub async fn status(State(state): State<AppState>) -> Json<serde_json::Value> {
     .await
     .map(|has| !has)
     .unwrap_or(false); // 库不可读时按已配置处理，不引导
-    Json(json!({ "need_setup": need_setup }))
+    let qq_login = !need_setup && crate::qq_login::target(&state).await.is_some();
+    Json(json!({ "need_setup": need_setup, "qq_login": qq_login }))
 }
 
 pub async fn login(State(state): State<AppState>, Json(req): Json<LoginReq>) -> Response {
@@ -98,7 +99,7 @@ pub async fn login(State(state): State<AppState>, Json(req): Json<LoginReq>) -> 
                 );
             }
             tracing::info!("首启引导：管理员密码已设置");
-            issue(&state)
+            issue(&state, false)
         }
         Some(hash) => {
             let parsed = match PasswordHash::new(&hash) {
@@ -116,26 +117,26 @@ pub async fn login(State(state): State<AppState>, Json(req): Json<LoginReq>) -> 
             {
                 return err(StatusCode::UNAUTHORIZED, "密码错误");
             }
-            issue(&state)
+            issue(&state, false)
         }
     }
 }
 
-fn issue(state: &AppState) -> Response {
+pub(crate) fn issue(state: &AppState, via_qq: bool) -> Response {
     let token: String = rand::rng()
         .sample_iter(&Alphanumeric)
         .take(48)
         .map(char::from)
         .collect();
-    state.issue_session(token.clone());
+    state.register_session(token.clone(), via_qq);
     (StatusCode::OK, Json(json!({ "token": token }))).into_response()
 }
 
-fn err(status: StatusCode, msg: &str) -> Response {
+pub(crate) fn err(status: StatusCode, msg: &str) -> Response {
     (status, Json(json!({ "error": msg }))).into_response()
 }
 
-fn epoch_secs() -> i64 {
+pub(crate) fn epoch_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

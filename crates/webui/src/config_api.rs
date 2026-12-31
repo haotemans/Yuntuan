@@ -147,6 +147,14 @@ pub async fn post_config(
     State(state): State<AppState>,
     Json(body): Json<WriteBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let _guard = state.config_lock.lock().await;
+    save_config(&state, body, false).await
+}
+
+// The owner endpoint holds config_lock from re-reading the file through verification and save.
+pub(crate) async fn save_config(
+    state: &AppState, body: WriteBody, owner_write: bool,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     if body.config.is_none() && body.providers.is_none() {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -165,6 +173,13 @@ pub async fn post_config(
         let mut cfg_clean = cfg.clone();
         let orig = read_toml_as_json(&state.extras.config_path).unwrap_or_else(|| json!({}));
         unmask_in_place(&mut cfg_clean, &orig);
+        if !owner_write && ["/security/super_admin_qq", "/security/qq_official_owners"]
+            .iter().any(|key| cfg_clean.pointer(key) != orig.pointer(key))
+        {
+            return Err((StatusCode::BAD_REQUEST, Json(json!({
+                "error":"主人身份有变动，请刷新配置并在机器人管理页完成消息验证"
+            }))));
+        }
         // 渠道相关的校验与重启提示由装配层注入，WebUI 不再依赖任何具体渠道类型。
         for validator in &state.extras.config_validators {
             validator(&cfg_clean, &orig, &mut requires_restart).map_err(|message| {

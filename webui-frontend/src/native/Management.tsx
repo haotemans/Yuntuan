@@ -1,5 +1,6 @@
 import { cleanup, computed, host, Scroll, signal, Text, View, windowSize } from 'nsh'
 import { CenteredDialog } from './Modal'
+import { OwnerVerification, type OwnerPolicy } from './OwnerVerification'
 import { Button, Link, Popover } from 'nsh/base'
 import { Panel, type PageProps } from './Panel'
 import { palette, type PaletteTokens } from './palette'
@@ -10,8 +11,7 @@ type Plugin = {
   name: string, display_name: string, version: string, revision: string, updating: boolean,
   enabled: boolean, loaded: boolean, pending_restart: boolean, pending_reload: boolean, has_error: boolean
 }
-type Policy = {
-  owner_qq?: string, configured_owner_qq?: string, official_owners?: string[], configured_official_owners?: string[],
+type Policy = OwnerPolicy & {
   grants?: Grant[], restart_supported?: boolean
 }
 type Entry = { id: number, time: string, record: { action: string, plugin?: string, actor: string, fields?: string[], status: string } }
@@ -106,14 +106,11 @@ export function Management(props: PageProps) {
   const heading = computed(() => ({ color: colors().text, fontSize: 16, fontWeight: '600' as const }))
   const body = computed(() => ({ fontSize: 13, lineHeight: 21, color: colors().secondary }))
   const policy = signal<Policy>({}), plugins = signal<Plugin[]>([]), history = signal<Entry[]>([])
-  const owner = signal(''), official = signal(''), grants = signal<Grant[]>([])
+  const grants = signal<Grant[]>([])
   const grantRows = computed(() => grants().map((grant, i) => ({ grant, i })))
-  const keys = computed(() => official().split(/\r?\n/).map(s => s.trim()).filter(Boolean))
-  const configured = computed(() => JSON.stringify(policy().configured_official_owners || []))
-  const pending = computed(() => configured() !== JSON.stringify(policy().official_owners || []))
   const loading = signal(false), saving = signal(false), dirty = signal(false), restarting = signal(false)
   const error = signal(''), notice = signal('')
-  const confirm = signal<'official' | 'restart' | ''>('')
+  const confirm = signal<'restart' | ''>('')
   const locked = computed(() => saving() || restarting())
   const initialized = signal(false)
   let stopped = false, generation = 0
@@ -130,8 +127,6 @@ export function Management(props: PageProps) {
       plugins.set(data.plugins || [])
       history.set(data.history || [])
       if (!initialized()) {
-        owner.set(data.policy.configured_owner_qq || data.policy.owner_qq || '')
-        official.set((data.policy.configured_official_owners || []).join('\n'))
         grants.set(data.policy.grants || [])
         initialized.set(true)
       }
@@ -143,15 +138,14 @@ export function Management(props: PageProps) {
     grants.set(items)
     dirty.set(true)
   }
-  async function submit(kind: 'grants' | 'owner' | 'official' | 'restart' | 'apply', plugin?: Plugin, operation?: string) {
+  async function submit(kind: 'grants' | 'restart' | 'apply', plugin?: Plugin, operation?: string) {
     if (locked() || !initialized() || (kind === 'restart' && !policy().restart_supported)) return
     confirm.set('')
     saving.set(true)
     error.set('')
     notice.set('')
-    const params = kind === 'grants' ? { grants: grants() } : kind === 'owner' ? { qq: owner() } :
-      kind === 'official' ? { owners: keys() } : plugin ? { plugin: plugin.name, revision: plugin.revision, operation } : {}
-    const failures = { grants: '保存授权失败', owner: '保存主人失败', official: '保存官方身份失败', restart: '重启请求失败', apply: '插件操作失败' }
+    const params = kind === 'grants' ? { grants: grants() } : plugin ? { plugin: plugin.name, revision: plugin.revision, operation } : {}
+    const failures = { grants: '保存授权失败', restart: '重启请求失败', apply: '插件操作失败' }
     try {
       const data = await host.call('management.' + kind, params) as Response
       if (stopped) return
@@ -164,9 +158,7 @@ export function Management(props: PageProps) {
       if (kind === 'grants') {
         dirty.set(false)
         notice.set('授权已保存，新的聊天管理操作立即使用当前权限')
-      } else if (kind === 'official') notice.set('官方主人配置已保存')
-      else if (kind === 'owner') notice.set(data.requires_restart?.length ? '主人 ID 已保存，重启云团后生效' : '主人 ID 已保存')
-      else notice.set(data.message || '操作已生效')
+      } else notice.set(data.message || '操作已生效')
       await load()
     } catch (e) {
       if (!stopped) error.set((e as Error).message || failures[kind])
@@ -186,37 +178,9 @@ export function Management(props: PageProps) {
       <View style={{ flexDirection: wide() ? 'row' : 'column', gap: 16 }}>
         <View role="region" accessibilityLabel="身份授权" style={{ ...card(), width: wide() ? '49%' : '100%' }}>
           <Text role="header" accessibilityLevel={2} style={heading()}>主人身份</Text>
-          <Text style={body()}>主人拥有聊天管理和应用重启权限。群主、群管理员和记忆库身份关联不授予机器人管理权限，聊天管理仅在 QQ 私聊开放。</Text>
-          <Text style={{ ...body(), color: colors().ok }}>{policy().owner_qq ? '当前主人 ' + policy().owner_qq : '尚未设置 OneBot 主人'}</Text>
-          <If when={policy().configured_owner_qq && policy().configured_owner_qq !== policy().owner_qq}>
-            <Text role="alert" style={body()}>{'新主人 ' + policy().configured_owner_qq + ' 已保存，重启云团后生效。'}</Text>
-          </If>
-          <Text style={body()}>主人 QQ ID</Text>
-          <Field name="主人 QQ ID" value={owner()} placeholder="填写完整 QQ 号" colors={colors()} disabled={locked()}
-            onChange={value => owner.set(value)} onSubmit={() => { if (/^\d+$/.test(owner())) submit('owner') }} />
-          <View style={row}>
-            <Action colors={colors()} label="保存主人 ID" onPress={() => submit('owner')} disabled={locked() || !/^\d+$/.test(owner())} />
-          </View>
-          <Text style={heading()}>QQ 官方机器人</Text>
-          <Text style={body()}>在对应私聊或群聊中发送 /我的身份，复制自己的完整绑定标识。每行一个，私聊与各群分开授权。私聊主人可管理插件和重启应用，群身份仅在对应群内使用。请勿粘贴他人的标识。</Text>
-          <Field name="官方主人绑定标识" value={official()} placeholder="粘贴完整标识，清空后保存可解除绑定"
-            rows={2} maximumRows={5} colors={colors()} disabled={locked()} onChange={value => official.set(value)} />
-          <View style={row}>
-            <Each of={keys()} key="index">
-              {key => <Button accessibilityLabel={'移除官方身份 ' + key()} disabled={locked()}
-                onPress={() => official.set(keys().filter(value => value !== key()).join('\n'))}
-                style={{ maxWidth: '100%', borderRadius: 18, backgroundColor: colors().primarySoft, paddingHorizontal: 10, paddingVertical: 6 }}>
-                <Text style={{ fontSize: 13, numberOfLines: 1, color: colors().primary }}>{key() + ' ×'}</Text>
-              </Button>}
-            </Each>
-          </View>
-          <View style={row}>
-            <Action colors={colors()} label="保存官方身份" onPress={() => confirm.set('official')}
-              disabled={locked() || JSON.stringify(keys()) === configured()} />
-            <Text style={body()}>{'当前生效 ' + (policy().official_owners?.length || 0) + ' 个'}</Text>
-          </View>
-          <If when={pending()}><Text role="alert" style={body()}>官方身份已保存，重启云团后生效。</Text></If>
-          <Text style={body()}>网页管理员会话拥有主人级管理权限，请仅由可信人员使用。</Text>
+          <OwnerVerification colors={colors()} policy={policy()} locked={locked() || !initialized()} refresh={() => load()} />
+          <Text style={body()}>主人可在私聊中管理插件和重启云团。网页管理员拥有完整权限，群身份仅在对应群内使用。</Text>
+          <Jump url="/platform" title="查看连接信息" colors={colors()} />
         </View>
         <View role="region" accessibilityLabel="运行维护" style={{ ...card(), width: wide() ? '49%' : '100%' }}>
           <Text role="header" accessibilityLevel={2} style={heading()}>运行维护</Text>
@@ -298,11 +262,10 @@ export function Management(props: PageProps) {
         </Each>
       </View>
       <CenteredDialog open={!!confirm()} label="操作确认" colors={colors()} close={() => confirm.set('')}>
-        <Text style={body()}>{confirm() === 'official' ? '确认用这 ' + keys().length + ' 个身份替换官方主人列表？重启后生效。'
-          : '重启会短暂中断机器人服务，未完成的外部操作需核实。完成后请重新登录管理页。'}</Text>
+        <Text style={body()}>重启会短暂中断机器人服务，未完成的外部操作需核实。完成后请重新登录管理页。</Text>
         <View style={{ ...row, justifyContent: 'flex-end' }}>
           <Action colors={colors()} label="取消" onPress={() => confirm.set('')} />
-          <Action colors={colors()} label={confirm() === 'official' ? '确认保存' : '重启云团'} primary onPress={accept} />
+          <Action colors={colors()} label="重启云团" primary onPress={accept} />
         </View>
       </CenteredDialog>
     </Panel>

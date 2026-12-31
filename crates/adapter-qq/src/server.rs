@@ -86,12 +86,12 @@ async fn ws_handler(
             return Err(StatusCode::UNAUTHORIZED);
         }
     }
-    Ok(ws.on_upgrade(move |socket| session(socket, state)))
+    Ok(ws.on_upgrade(move |socket| session(socket, state, expected_token)))
 }
 
 /// 单个 NapCat 连接的全生命周期：握手 → 主循环 → 掉线清理
 /// 新连接到达时旧 sender 自动被替换（handle.current 是新增赋值语义）
-async fn session(socket: WebSocket, state: ServerState) {
+async fn session(socket: WebSocket, state: ServerState, authenticated_token: String) {
     info!("NapCat 反向 WS 已连接，开始 get_login_info 握手");
     let (write, mut read) = socket.split();
     let write = std::sync::Arc::new(tokio::sync::Mutex::new(write));
@@ -134,7 +134,7 @@ async fn session(socket: WebSocket, state: ServerState) {
             }
         }
         // 握手期混入的帧照常处理；此时自身号未知，at_me 退化
-        if state.handle.is_receiving() {
+        if state.handle.is_receiving() && !crate::verification::intercept(&v, 0, None) {
             let _ =
                 handle_frame(&v, &state.bus, &state.db_path, 0, &pending, &state.self_ids).await;
         }
@@ -178,6 +178,13 @@ async fn session(socket: WebSocket, state: ServerState) {
                     }
                 };
                 if (!current || !state.handle.is_receiving()) && v.get("echo").is_none() {
+                    continue;
+                }
+                let receiver = state.handle.owner_receiver.get().filter(|_| {
+                    current && !authenticated_token.is_empty()
+                        && *state.cfg.token.read().unwrap() == authenticated_token
+                });
+                if crate::verification::intercept(&v, self_qq, receiver) {
                     continue;
                 }
                 if let Err(e) = handle_frame(

@@ -1,4 +1,4 @@
-//! QQ Open Platform gateway, passive replies and the fixed NapCat login alert.
+//! QQ Open Platform gateway, passive replies and fixed private security messages.
 mod gateway;
 mod group;
 mod ingest;
@@ -31,6 +31,7 @@ use yuantuan_plugin_api::platform::qq::{GROUP_LIMIT, PRIVATE_LIMIT, REPLY_TTL_SE
 pub struct OfficialQq(Arc<Inner>);
 
 struct Inner {
+    owner_receiver: crate::verification::ReceiverSlot,
     cfg: OfficialQqConfig,
     http: Client,
     db_path: PathBuf,
@@ -47,6 +48,10 @@ struct Token {
 }
 
 impl OfficialQq {
+    pub fn on_owner_command(&self, receiver: crate::OwnerReceiver) {
+        let _ = self.0.owner_receiver.set(receiver);
+    }
+
     pub fn new(cfg: OfficialQqConfig, db_path: PathBuf, bus: EventBus) -> Result<Self> {
         cfg.validate()?;
         // 渠道归属由适配器登记，核心层不再内置任何渠道前缀。
@@ -66,6 +71,7 @@ impl OfficialQq {
             detail: None,
         };
         Ok(Self(Arc::new(Inner {
+            owner_receiver: Default::default(),
             cfg,
             http,
             db_path,
@@ -246,13 +252,23 @@ impl OfficialQq {
         binding
             .strip_prefix(&format!("{QQ_OFFICIAL_PREFIX}user_{}_", self.0.cfg.app_id))
             .filter(|id| valid_openid(id))
-            .context("NapCat 提醒需要本应用的官方私聊绑定")
+            .context("需要本应用的官方私聊绑定")
     }
 
     /// Deliberately not exposed through SendRequest, ProtocolGateway or an LLM tool.
     pub(crate) async fn notify_login_required(&self, binding: &str) -> Result<()> {
         let recipient = self.login_alert_target(binding)?;
         let content = "云团的 NapCat 正在等待扫码，OneBot 暂时无法收发消息。请在自己的电脑上打开 NapCat 管理页，用手机 QQ 扫码确认登录。";
+        let payload = json!({"msg_type": 0, "content": content});
+        self.post_message("users", recipient, payload, self.token().await?).await?;
+        Ok(())
+    }
+
+    /// Only the WebUI login flow gets this sender. Never use the chat queue or record the code.
+    pub async fn send_console_code(&self, binding: &str, code: &str) -> Result<()> {
+        ensure!(code.len() == 8 && code.bytes().all(|b| b.is_ascii_digit()), "验证码格式错误");
+        let recipient = self.login_alert_target(binding)?;
+        let content = format!("云团控制台登录验证码 {code}，5 分钟内有效。请在本人打开的登录页填写，不要转发或回复。如果不是你发起的，请忽略。");
         let payload = json!({"msg_type": 0, "content": content});
         self.post_message("users", recipient, payload, self.token().await?).await?;
         Ok(())
