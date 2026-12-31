@@ -286,6 +286,7 @@ GitHub Actions 将 [NSH Web 面板](docs/features/webui/admin-ui.md) 打包到 `
 
 1. 在 NapCat WebUI 的「网络配置」中新建 **Websockets 客户端**，URL 默认填 `ws://127.0.0.1:6199/ws`，Token 与 `[napcat].token` 保持一致，启用并保存。
 2. 确认日志出现 `NapCat WS 已连接` 和 `get_login_info 完成 self_qq=...`。如果 NapCat 在容器或另一台机器上，请改用它能访问的地址，并检查监听地址和防火墙。部署示例见 [deploy/compose.yml](deploy/compose.yml)。
+3. 需要自动恢复时，在 NapCat 选择已授权的快速登录账号。两个 QQ 渠道同时启用的部署可选配[扫码私聊提醒](docs/features/adapter-qq/qq.md#napcat-登录恢复与扫码提醒)。提醒只发给指定的官方私聊，绑定不会授予管理权限。
 
 ### 用采薇下载视频
 

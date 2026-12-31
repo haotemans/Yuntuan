@@ -34,6 +34,12 @@ Linux CI 在全量工作区测试和发布构建前，先运行主理人命令�
 
 运行时与管理API复用核心归纳配置类型，旧配置缺少画像限额字段时沿用默认值；配置加载和管理页写入均校验时刻、人数、间隔及会话批次预算。夜间画像与群聊归纳共用一个可取消调度句柄，具体规则见[记忆功能](../core/memory.md)。
 
+## NapCat 登录检查
+
+启用 OneBot 和 QQ 官方 Bot 后，可为 `yuantuan` 服务单独挂载只读私密文件 `/run/secrets/napcat-recovery.json`。主进程在配置有效时将 `napcat_login` 注册到监督器，随应用启动、停止。未配置时保持原有行为。这个任务不调用 Docker，不重启 NapCat，也不要求独立定时任务。配置与投递规则见 [NapCat 登录恢复与扫码提醒](../adapter-qq/qq.md#napcat-登录恢复与扫码提醒)。
+
+部署时保持私密文件在配置模板、Git、数据目录和面板备份之外。更换此文件或绑定账号后更新应用容器挂载。Linux CI 先运行模拟登录、提醒去重和重连竞态回归，再执行全工作区测试。现场验收时分开检查登录状态日志、OneBot 的 `get_login_info` 握手和官方 Bot 网关。真实扫码提醒以官方私聊接口回执为准。
+
 ## 部署与自动清理
 
 现有服务器使用 `~/yuantuan/deploy.sh <完整提交 SHA>` 部署。入口在 `~/yuantuan` 上加互斥锁，调用 `src/deploy/` 下的 `release.py`、`retention.py` 和 `workspaces.py`。需要 Linux、Python 3.11 以上、Docker Compose、容器内的任务 Docker 和已登记的在线版本。清理部署文件前还需要用 `lsof` 核查跨用户的文件占用，非 root 账号通过 `sudo -n` 调用。服务器上的部署工具要与已验证的主分支文件一致，更新工具时保留现场 Compose 和配置。

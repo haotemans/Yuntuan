@@ -555,6 +555,20 @@ async fn main() -> Result<()> {
         .as_ref()
         .filter(|_| cfg.qq_official.enabled)
         .map(|adapter| adapter.spawn());
+    if let (Some(onebot), Some(bot)) = (adapter.as_ref(), official.as_ref()) {
+        match yuantuan_adapter_qq::LoginRecovery::load(
+            std::path::Path::new("/run/secrets/napcat-recovery.json"),
+            db_path.clone(),
+            onebot.clone(),
+            bot.clone(),
+        ) {
+            Ok(Some(recovery)) => {
+                supervisor.spawn("napcat_login", move || recovery.spawn());
+            }
+            Ok(None) => {}
+            Err(error) => warn!(%error, "NapCat 恢复与私聊提醒未启用"),
+        }
+    }
 
     // 同时接收 Docker SIGTERM 与终端 SIGINT；信号处理在启动回放前已注册。
     tokio::select! {

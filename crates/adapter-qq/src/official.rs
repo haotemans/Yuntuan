@@ -1,4 +1,4 @@
-//! QQ Open Platform gateway and passive replies. OpenIDs stay in this adapter.
+//! QQ Open Platform gateway, passive replies and the fixed NapCat login alert.
 mod gateway;
 mod group;
 mod ingest;
@@ -79,6 +79,13 @@ impl OfficialQq {
 
     pub fn status(&self) -> PlatformStatus {
         self.0.status.read().unwrap().clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn use_test_server(&mut self, root: &str) {
+        let inner = Arc::get_mut(&mut self.0).unwrap();
+        inner.token_url = format!("{root}/token");
+        inner.api_root = root.to_owned();
     }
 
     /// 仅更新状态说明（如群消息接收开关），不改变连接状态。
@@ -230,8 +237,35 @@ impl OfficialQq {
             payload["msg_type"]=json!(7);
             payload["media"]=json!({"file_info":file_info});
         }
+        self.post_message(scope, &recipient, payload, token).await
+    }
+
+    /// A deployment binding is private and scoped to this bot. It grants no chat permissions.
+    pub(crate) fn login_alert_target<'a>(&self, binding: &'a str) -> Result<&'a str> {
+        ensure!(self.0.cfg.enabled, "QQ 官方机器人未启用");
+        binding
+            .strip_prefix(&format!("{QQ_OFFICIAL_PREFIX}user_{}_", self.0.cfg.app_id))
+            .filter(|id| valid_openid(id))
+            .context("NapCat 提醒需要本应用的官方私聊绑定")
+    }
+
+    /// Deliberately not exposed through SendRequest, ProtocolGateway or an LLM tool.
+    pub(crate) async fn notify_login_required(&self, binding: &str) -> Result<()> {
+        let recipient = self.login_alert_target(binding)?;
+        let content = "云团的 NapCat 正在等待扫码，OneBot 暂时无法收发消息。请在自己的电脑上打开 NapCat 管理页，用手机 QQ 扫码确认登录。";
+        let payload = json!({"msg_type": 0, "content": content});
+        self.post_message("users", recipient, payload, self.token().await?).await?;
+        Ok(())
+    }
+
+    async fn post_message(
+        &self,
+        scope: &str,
+        recipient: &str,
+        payload: Value,
+        mut token: String,
+    ) -> Result<Value> {
         // 明确被拒绝（限流或令牌失效）时重试一次；送达状态不明的响应绝不重发。
-        let mut token = token;
         let mut retried = false;
         let response = loop {
             let response = self
