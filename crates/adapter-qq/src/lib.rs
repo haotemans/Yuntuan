@@ -1,6 +1,6 @@
 //! yuantuan-adapter-qq：OneBot 11 反向 WS 服务器（与 AstrBot 的 aiocqhttp 同形态）。
 //! yuantuan 起 axum 监听 `GET /ws`（默认 127.0.0.1:6199），NapCat 作为 Websockets客户端连入。
-//! 铁律：core 不见 CQ 码（段数组）、echo 回执路由、掉线仅记录等待 NapCat 重连。
+//! core 不见 CQ 码、echo 回执和 NapCat 登录凭据。反向 WS 由 NapCat 拨入。
 
 mod channels;
 pub use channels::{OfficialChannel, OneBotChannel};
@@ -10,7 +10,9 @@ mod moderation;
 pub mod official;
 mod platform;
 mod qzone;
+mod recovery;
 mod server;
+pub use recovery::LoginRecovery;
 pub use moderation::moderation_service;
 pub use official::official_gateway;
 pub use platform::{official_person_id, valid_openid, OfficialQqConfig, ONEBOT_ID, QQ_OFFICIAL_ID};

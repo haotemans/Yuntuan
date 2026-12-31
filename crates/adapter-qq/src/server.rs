@@ -82,7 +82,7 @@ async fn ws_handler(
             .unwrap_or("");
         let expected = format!("Bearer {}", expected_token);
         if auth != expected {
-            warn!(got_auth = ?headers.get("authorization"), "反向 WS 鉴权失败：token 不匹配");
+            warn!("反向 WS 鉴权失败：token 不匹配");
             return Err(StatusCode::UNAUTHORIZED);
         }
     }
@@ -143,22 +143,31 @@ async fn session(socket: WebSocket, state: ServerState) {
         warn!(error = %e, "登记机器人身份失败，断开等待重连");
         return;
     }
-    state.handle.store_self_qq(self_qq);
-    state.handle.store_connected(true);
-    info!(self_qq, "get_login_info 完成");
-
     // 2. 装配 sender，让 core 侧能拿发送能力
     let sender = NapcatSender::new_axum(write.clone(), pending.clone(), counter);
-    state.handle.store_sender(sender).await;
+    state.handle.install_session(self_qq, sender).await;
+    info!(self_qq, "get_login_info 完成");
 
-    // 3. 主循环：与 client.rs 相同的帧分发
+    // A silent TCP connection may never report EOF. Ping before giving up the socket so
+    // NapCat's WebSocket client can redial even when the connection was half-open.
+    use std::time::Duration;
+    use tokio::time::timeout;
     loop {
-        let Some(frame) = read.next().await else {
-            state.handle.on_disconnect().await;
-            info!(self_qq, "NapCat WS 连接被对端关闭，等待下一次连入");
-            return;
+        let frame = match timeout(Duration::from_secs(20), read.next()).await {
+            Ok(frame) => frame,
+            Err(_) => timeout(Duration::from_secs(10), async {
+                write.lock().await.send(AxumWsMessage::Ping(Default::default())).await.ok()?;
+                read.next().await
+            }).await.ok().flatten(),
         };
-        state.handle.touch_active();
+        let Some(frame) = frame else {
+            info!(self_qq, "NapCat WS 已关闭或无响应，等待重连");
+            break;
+        };
+        let current = state.handle.touch_session(&pending).await;
+        if !current && pending.lock().unwrap().is_empty() {
+            break;
+        }
         match frame {
             Ok(AxumWsMessage::Text(text)) => {
                 let v: Value = match serde_json::from_str(&text) {
@@ -168,7 +177,7 @@ async fn session(socket: WebSocket, state: ServerState) {
                         continue;
                     }
                 };
-                if !state.handle.is_receiving() && v.get("echo").is_none() {
+                if (!current || !state.handle.is_receiving()) && v.get("echo").is_none() {
                     continue;
                 }
                 if let Err(e) = handle_frame(
@@ -185,18 +194,18 @@ async fn session(socket: WebSocket, state: ServerState) {
                 }
             }
             Ok(AxumWsMessage::Close(_)) => {
-                state.handle.on_disconnect().await;
                 info!(self_qq, "收到 Close 帧，等待下一次连入");
-                return;
+                break;
             }
             Ok(_) => {}
             Err(e) => {
-                state.handle.on_disconnect().await;
                 warn!(error = %e, self_qq, "WS 帧错误，等待下一次连入");
-                return;
+                break;
             }
         }
     }
+    state.handle.on_disconnect(&pending).await;
+    pending.lock().unwrap().clear();
 }
 
 /// axum WS 发 action 帧（与 client.rs::send_action 等效，但走 axum Message）

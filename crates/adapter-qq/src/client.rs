@@ -117,25 +117,30 @@ impl AdapterHandle {
 
     // —— server.rs 内部使用的修改器（pub(crate)，装配层不直接接触）——
 
-    pub(crate) async fn store_sender(&self, sender: NapcatSender) {
-        *self.current.lock().await = Some(sender);
-    }
-
-    pub(crate) fn store_self_qq(&self, qq: u64) {
+    pub(crate) async fn install_session(&self, qq: u64, sender: NapcatSender) {
+        let mut current = self.current.lock().await;
+        *current = Some(sender);
         self.self_qq.store(qq, Ordering::Relaxed);
-    }
-
-    pub(crate) fn store_connected(&self, v: bool) {
-        self.connected.store(v, Ordering::Relaxed);
-    }
-
-    pub(crate) fn touch_active(&self) {
         *self.last_active.lock().unwrap() = Instant::now();
+        self.connected.store(true, Ordering::Relaxed);
     }
 
-    pub(crate) async fn on_disconnect(&self) {
-        *self.current.lock().await = None;
-        self.connected.store(false, Ordering::Relaxed);
+    pub(crate) async fn touch_session(&self, pending: &Pending) -> bool {
+        let current = self.current.lock().await;
+        if !current.as_ref().is_some_and(|s| Arc::ptr_eq(&s.pending, pending)) {
+            return false;
+        }
+        *self.last_active.lock().unwrap() = Instant::now();
+        true
+    }
+
+    pub(crate) async fn on_disconnect(&self, pending: &Pending) {
+        // A late close from the previous WebSocket must not clear a successful reconnect.
+        let mut current = self.current.lock().await;
+        if current.as_ref().is_some_and(|s| Arc::ptr_eq(&s.pending, pending)) {
+            *current = None;
+            self.connected.store(false, Ordering::Relaxed);
+        }
     }
 }
 

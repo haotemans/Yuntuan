@@ -270,6 +270,52 @@ async fn ingest_group_and_private_messages() {
     server.abort();
 }
 
+#[tokio::test]
+async fn previous_socket_closing_does_not_drop_reconnected_sender() {
+    let port = free_port();
+    let handle = spawn(
+        EventBus::new(64),
+        temp_db().await,
+        NapcatConfig {
+            listen_addr: format!("127.0.0.1:{port}"),
+            token: yuantuan_adapter_qq::shared_token(""),
+        },
+        SelfMsgIds::default(),
+    );
+    let open = || async move {
+        let url = format!("ws://127.0.0.1:{port}/ws");
+        let mut ws = loop {
+            if let Ok((ws, _)) = connect_async(&url).await {
+                break ws;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let request: Value =
+            serde_json::from_str(&ws.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+        ws.send(Message::Text(json!({
+            "status":"ok", "retcode":0, "data":{"user_id":SELF_QQ}, "echo":request["echo"]
+        }).to_string().into())).await.unwrap();
+        // Reading the ping happens after the server has installed the new sender.
+        ws.send(Message::Ping(Default::default())).await.unwrap();
+        assert!(matches!(ws.next().await, Some(Ok(Message::Pong(_)))));
+        ws
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut old = open().await;
+        let mut new = open().await;
+        old.close(None).await.unwrap();
+        let _ = old.next().await;
+        new.send(Message::Ping(Default::default())).await.unwrap();
+        assert!(matches!(new.next().await, Some(Ok(Message::Pong(_)))));
+        assert!(handle.is_connected() && handle.sender().await.is_some());
+        new.close(None).await.unwrap();
+        while handle.is_connected() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(handle.sender().await.is_none());
+    }).await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn handshake_and_early_events_share_self_identity_and_keep_legacy_history() {
     for early in [false, true] {

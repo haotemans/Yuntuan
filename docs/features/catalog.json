@@ -56,6 +56,8 @@
         "crates/adapter-qq/src/official/media.rs",
         "crates/adapter-qq/src/official/video.rs",
         "crates/adapter-qq/src/platform.rs",
+        "crates/adapter-qq/src/recovery.rs",
+        "crates/adapter-qq/src/recovery/webui.rs",
         "crates/adapter-qq/src/server.rs",
         "crates/core/src/platform.rs",
         "webui-frontend/src/native/Platform.tsx"
@@ -66,6 +68,7 @@
         "crates/adapter-qq/tests/reply.rs",
         "crates/adapter-qq/tests/delayed_delivery.rs",
         "crates/adapter-qq/src/official/tests.rs",
+        "crates/adapter-qq/src/recovery/tests.rs",
         "crates/webui/tests/config_hot.rs",
         "webui-frontend/tests/platforms-flow.spec.js"
       ],
