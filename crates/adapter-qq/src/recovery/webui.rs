@@ -13,7 +13,7 @@ pub(super) enum Phase {
 }
 
 impl Phase {
-    fn parse(data: &Value) -> Result<Self> {
+    pub(super) fn parse(data: &Value) -> Result<Self> {
         let flag = |name: &str| data[name].as_bool().context("NapCat 登录状态字段缺失");
         let logged_in = flag("isLogin")?;
         let ready = flag("coreReady")?;

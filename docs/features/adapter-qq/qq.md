@@ -96,7 +96,7 @@ OneBot 反向 WebSocket 由 NapCat 拨入。连续 20 秒没有帧时云团发�
 - [`crates/adapter-qq/tests/reply.rs`](../../../crates/adapter-qq/tests/reply.rs)
 - [`crates/adapter-qq/tests/delayed_delivery.rs`](../../../crates/adapter-qq/tests/delayed_delivery.rs)
 - [`crates/adapter-qq/src/official/tests.rs`](../../../crates/adapter-qq/src/official/tests.rs)
-- [`crates/adapter-qq/src/recovery/tests.rs`](../../../crates/adapter-qq/src/recovery/tests.rs)
+- [`crates/adapter-qq/src/recovery/tests.rs`](../../../crates/adapter-qq/src/recovery/tests.rs) 覆盖登录状态字段缺失、确认扫码、账号变更、快速登录、跨重启去重和官方接口拒绝或缺少回执。
 - [`crates/webui/tests/config_hot.rs`](../../../crates/webui/tests/config_hot.rs)
 - [`webui-frontend/tests/platforms-flow.spec.js`](../../../webui-frontend/tests/platforms-flow.spec.js)
 
