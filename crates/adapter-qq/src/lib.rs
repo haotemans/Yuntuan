@@ -12,6 +12,8 @@ mod platform;
 mod qzone;
 mod recovery;
 mod server;
+mod verification;
+pub use verification::OwnerReceiver;
 pub use recovery::LoginRecovery;
 pub use moderation::moderation_service;
 pub use official::official_gateway;

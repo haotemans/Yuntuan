@@ -22,6 +22,7 @@ pub type ConfigValidator = Arc<
 /// 装配层注入（main 组装；测试自行构造）
 #[derive(Clone)]
 pub struct Extras {
+    pub owner_auth: crate::OwnerAuth,
     pub extensions: Option<Arc<yuantuan_core::extensions::Extensions>>,
     pub management:Option<Arc<yuantuan_core::management::Management>>,
     pub sandbox: yuantuan_core::tools::sandbox::SandboxConfig,
@@ -79,6 +80,7 @@ impl Extras {
     /// 测试装配：全部槽取默认值，归纳句柄空，self_qq 为 0
     pub fn for_test(config_path: PathBuf, providers_path: PathBuf) -> Self {
         Self {
+            owner_auth: Default::default(),
             extensions: None,
             management:None,
             sandbox: Default::default(),
@@ -117,14 +119,21 @@ impl Extras {
     }
 }
 
+struct Session {
+    expires: Instant,
+    via_qq: bool,
+}
+
 #[derive(Clone)]
 pub struct AppState {
+    pub(crate) config_lock: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) login_codes: Arc<Mutex<crate::qq_login::Codes>>,
     pub db_path: PathBuf,
     // Hold the shared pool for the lifetime of the server, without reserving a connection.
     _database: Option<Arc<yuantuan_core::db::Database>>,
     /// data/memes 根（由 db_path 推导）
     pub memes_dir: PathBuf,
-    sessions: Arc<Mutex<HashMap<String, Instant>>>,
+    sessions: Arc<Mutex<HashMap<String, Session>>>,
     pub started: Instant,
     pub extras: Extras,
     pub(crate) douyin_auth: crate::douyin_auth::AuthState,
@@ -138,6 +147,8 @@ impl AppState {
             .unwrap_or_else(|| std::path::Path::new("."))
             .join("memes");
         Self {
+            config_lock: Default::default(),
+            login_codes: Default::default(),
             _database: yuantuan_core::db::database(&db_path).ok(),
             db_path,
             memes_dir,
@@ -154,16 +165,24 @@ impl AppState {
     }
 
     pub fn issue_session(&self, token: String) {
+        self.register_session(token, false);
+    }
+
+    pub(crate) fn register_session(&self, token: String, via_qq: bool) {
         let mut guard = self.sessions.lock().unwrap();
         // 顺手清理过期 session
-        guard.retain(|_, exp| *exp > Instant::now());
-        guard.insert(token, Instant::now() + SESSION_TTL);
+        guard.retain(|_, session| session.expires > Instant::now());
+        guard.insert(token, Session { expires: Instant::now() + SESSION_TTL, via_qq });
+    }
+
+    pub(crate) fn revoke_qq_sessions(&self) {
+        self.sessions.lock().unwrap().retain(|_, session| !session.via_qq);
     }
 
     pub fn valid_session(&self, token: &str) -> bool {
         let mut guard = self.sessions.lock().unwrap();
         match guard.get(token) {
-            Some(exp) if *exp > Instant::now() => true,
+            Some(session) if session.expires > Instant::now() => true,
             Some(_) => {
                 guard.remove(token);
                 false

@@ -185,7 +185,8 @@ export function Platform(props: PageProps) {
   cleanup(() => { stopped = true; clearInterval(interval); if (timer != null) clearTimeout(timer) })
   return (
     <Panel page={props} title="平台接入" alert={error()} warning={warning()}
-      actions={[{ label: '刷新', disabled: busy(), onPress: refresh }]}>
+      actions={[{ label: '验证主人账号', onPress: () => host.post('app.navigate', { url: '/management' }) },
+        { label: '刷新', disabled: busy(), onPress: refresh }]}>
       <View role="group" accessibilityLabel="接入平台配置" style={{ flexDirection: wide() ? 'row' : 'column', gap: 16 }}>
         <Each of={channels} key={item => item.id}>
           {item => <ChannelForm channel={item()} colors={colors()} form={forms()[item().id]} locked={busy() || !forms()[item().id]}

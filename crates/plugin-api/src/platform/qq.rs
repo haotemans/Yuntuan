@@ -59,7 +59,7 @@ pub fn validate_owners(app: &str, keys: &[String]) -> anyhow::Result<()> {
             .and_then(|v| v.split_once('/'))
             .is_some_and(|(group, member)| valid_openid(group) && valid_openid(member));
         anyhow::ensure!(valid_app(app) && (private || group) && seen.insert(key),
-            "官方主人身份无效、重复或与当前 AppID 不匹配，请复制 /我的身份 返回的完整绑定标识");
+            "官方主人身份无效、重复或与当前 AppID 不匹配，请在机器人管理页重新验证");
     }
     Ok(())
 }

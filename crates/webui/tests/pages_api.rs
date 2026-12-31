@@ -38,9 +38,10 @@ async fn management_api_authenticates_grants_and_reloads_without_exposing_creden
     assert_eq!(rig.post("/api/management/plugins",action.clone()).await.0,200);
     assert_eq!(rig.post("/api/management/plugins",action).await.0,400);
     assert_eq!(rig.post("/api/management/owner",json!({"qq":"bad-id"})).await.0,400);
-    assert_eq!(rig.post("/api/management/owner",json!({"qq":"98765"})).await.0,200);
+    assert_eq!(rig.post("/api/management/owner",json!({"qq":"98765"})).await.0,400);
+    assert_eq!(rig.post("/api/management/owner",json!({"official_owners":["qq-official_user_123_x"]})).await.0,400);
     let body=rig.get("/api/management").await.1;
-    assert_eq!(body["policy"]["owner_qq"],"2001");assert_eq!(body["policy"]["configured_owner_qq"],"98765");
+    assert_eq!(body["policy"]["owner_qq"],"2001");assert!(body["policy"]["configured_owner_qq"].is_null());
     assert!(!body.to_string().contains("top-secret-token"));assert!(!body["history"].as_array().unwrap().is_empty());
 }
 
@@ -663,6 +664,10 @@ async fn start() -> Rig {
 }
 
 async fn start_with_workspace(namespace: Option<String>) -> Rig {
+    start_with_extras(namespace, |_| {}).await
+}
+
+async fn start_with_extras(namespace: Option<String>, configure: impl FnOnce(&mut Extras)) -> Rig {
     let dir = temp_dir("pages-api");
     let db_path = dir.join("yuantuan.db");
     {
@@ -716,6 +721,7 @@ async fn start_with_workspace(namespace: Option<String>) -> Rig {
     let tools = extras.tools_registry.clone();
     let (management,_restart)=yuantuan_core::management::Management::new(db_path.clone(),extras.plugin_manager.as_ref().unwrap().clone(),Some(2001),false).await.unwrap();
     extras.management=Some(management);
+    configure(&mut extras);
     let self_qq = extras.self_qq.clone();
     let db2 = db_path.clone();
     tokio::spawn(async move {
@@ -1552,26 +1558,142 @@ async fn connector_probe_uses_authenticated_readonly_registry_and_persistent_swi
     );
 }
 #[tokio::test]
-async fn connector_probe_reports_account_owner_changes_as_requiring_restart() {
-    let rig = start().await;
-    let body = json!({"config":{"security":{"super_admin_qq":123}}});
-    let (status, result) = rig.post("/api/config", body.clone()).await;
+async fn owner_binding_observes_the_actual_sender_before_console_login_is_allowed() {
+    use std::sync::{Arc, Mutex};
+    use yuantuan_core::platform::PlatformStatus;
+    let mut auth = yuantuan_webui::OwnerAuth::default();
+    let messages = Arc::new(Mutex::new(Vec::new()));
+    let sink = messages.clone();
+    auth.send_code = Some(Arc::new(move |owner, code| {
+        sink.lock().unwrap().push((owner,code));
+        Box::pin(async { true })
+    }));
+    let direct = auth.receiver("qq_official");
+    let friend = auth.receiver("onebot");
+    let rig = start_with_extras(None, move |extras| {
+        std::fs::write(&extras.config_path, r#"
+[napcat]
+token = "top-secret-token"
+[qq_official]
+enabled = true
+app_id = "123"
+app_secret = "fixture"
+[security]
+super_admin_qq = 2001
+qq_official_owners = ["qq-official_group_123_room/admin"]
+"#).unwrap();
+        extras.owner_auth = auth;
+        extras.platform_status = Arc::new(|| vec![
+            PlatformStatus {id:"onebot",state:"online",account:Some("3333".into()),detail:None},
+            PlatformStatus {id:"qq_official",state:"online",account:Some("123".into()),detail:None},
+        ]);
+    }).await;
+    let endpoint = "/api/management/owner";
+    let url = |path: &str| format!("{}{path}", rig.base);
+    let start = json!({"action":"start","scope":"official"});
+    assert_eq!(rig.http.post(url(endpoint)).json(&start).send().await.unwrap().status(), 401);
+    assert_eq!(rig.get("/api/auth/status").await.1["qq_login"], false);
+    assert_eq!(rig.post("/api/auth/qq/send", json!({})).await.0, 503);
+    assert_eq!(rig.post(endpoint, json!({"action":"start","scope":"webchat"})).await.0, 400);
+    let (status, pending) = rig.post(endpoint, start.clone()).await;
     assert_eq!(status, 200);
-    assert!(result["requires_restart"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|v| v
-            .as_str()
-            .is_some_and(|s| s.contains("security.super_admin_qq"))));
-    let (_, same) = rig.post("/api/config", body).await;
-    assert!(!same["requires_restart"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|v| v
-            .as_str()
-            .is_some_and(|s| s.contains("security.super_admin_qq"))));
+    let private = "qq-official_user_123_test_member";
+    let command = pending["command"].as_str().unwrap();
+    let check = json!({"action":"check","id":pending["id"]});
+    let confirmation = json!({"action":"confirm","id":pending["id"],"sender":private,"enable_login":true});
+    direct("234", private, command);
+    direct("123", "qq-official_group_123_room/admin", command);
+    friend("123", private, command);
+    direct("123", private, "/验证主人 wrong");
+    assert!(rig.post(endpoint, check.clone()).await.1["sender"].is_null());
+    assert_eq!(rig.post(endpoint, confirmation.clone()).await.0, 400);
+    direct("123", private, command);
+    direct("123", "qq-official_user_123_other", command);
+    let other = rig.post("/api/auth/login", json!({"password":"pw"})).await.1;
+    assert_eq!(rig.http.post(url(endpoint)).bearer_auth(other["token"].as_str().unwrap())
+        .json(&check).send().await.unwrap().status(),400);
+    let verified = rig.post(endpoint, check).await.1;
+    assert_eq!(verified["sender"], private);
+    assert!(verified.get("command").is_none());
+    assert_eq!(rig.get("/api/auth/status").await.1["qq_login"], false);
+    let mut forged = confirmation.clone();
+    forged["sender"] = json!("qq-official_user_123_other");
+    assert_eq!(rig.post(endpoint, forged).await.0,400);
+    let (status, result) = rig.post(endpoint, confirmation.clone()).await;
+    assert_eq!(status,200,"{result}");
+    assert!(result["requires_restart"].to_string().contains("qq_official_owners"));
+    assert_eq!(rig.post(endpoint, confirmation).await.0,400);
+    let policy = rig.get("/api/management").await.1;
+    assert_eq!(policy["policy"]["configured_owner_qq"], "2001");
+    assert_eq!(policy["policy"]["configured_official_owners"], json!(["qq-official_group_123_room/admin", private]));
+    assert_eq!(policy["policy"]["login_owner"], private);
+    assert!(!policy.to_string().contains("top-secret-token"));
+    let public = rig.get("/api/auth/status").await.1;
+    assert_eq!(public, json!({"need_setup":false,"qq_login":true}));
+    let send = url("/api/auth/qq/send");
+    assert_eq!(rig.http.post(&send).json(&json!({"owner":"recipient"})).send().await.unwrap().status(),422);
+    let message: Value = rig.http.post(&send).json(&json!({})).send().await.unwrap().json().await.unwrap();
+    let (to, code) = messages.lock().unwrap()[0].clone();
+    assert_eq!(to, private);
+    assert_eq!(code.len(), 8);
+    assert!(message.get("code").is_none() && message.get("owner").is_none());
+    assert_eq!(rig.http.post(&send).json(&json!({})).send().await.unwrap().status(), 429);
+    assert_eq!(messages.lock().unwrap().len(), 1);
+    let login = url("/api/auth/qq/login");
+    let credentials = json!({"ticket":message["ticket"],"code":code});
+    let wrong = json!({"ticket":"different","code":code});
+    assert_eq!(rig.http.post(&login).json(&wrong).send().await.unwrap().status(),401);
+    let issued: Value = rig.http.post(&login).json(&credentials).send().await.unwrap().json().await.unwrap();
+    assert_eq!(rig.http.get(url("/api/management")).bearer_auth(issued["token"].as_str().unwrap())
+        .send().await.unwrap().status(),200);
+    assert_eq!(rig.http.post(&login).json(&credentials).send().await.unwrap().status(),401);
+    assert_eq!(rig.post(endpoint, json!({"action":"disable_login","sender":"other"})).await.0,400);
+    assert_eq!(rig.post(endpoint, json!({"action":"disable_login","sender":private})).await.0,200);
+    assert_eq!(rig.http.get(url("/api/management")).bearer_auth(issued["token"].as_str().unwrap())
+        .send().await.unwrap().status(),401);
+    assert_eq!(rig.get("/api/management").await.0,200);
+    assert_eq!(rig.get("/api/auth/status").await.1["qq_login"], false);
+
+    let cancel = rig.post(endpoint, start.clone()).await.1;
+    assert_eq!(rig.post(endpoint,json!({"action":"cancel","id":cancel["id"]})).await.0,200);
+    direct("123",private,cancel["command"].as_str().unwrap());
+    assert_eq!(rig.post(endpoint,json!({"action":"check","id":cancel["id"]})).await.0,400);
+    let after = rig.post(endpoint, start).await.1;
+    direct("123",private,after["command"].as_str().unwrap());
+    let again = json!({"action":"confirm","id":after["id"],"sender":private,"enable_login":true});
+    assert_eq!(rig.post(endpoint,again).await.0,200);
+    assert_eq!(rig.get("/api/auth/status").await.1["qq_login"], true);
+    assert_eq!(rig.post(endpoint,json!({"action":"remove","sender":private})).await.0,200);
+    assert_eq!(rig.get("/api/auth/status").await.1["qq_login"], false);
+
+    let onebot = rig.post(endpoint,json!({"action":"start","scope":"onebot"})).await.1;
+    friend("3333","98765",onebot["command"].as_str().unwrap());
+    let mut save = json!({"action":"confirm","id":onebot["id"],"sender":"98765","enable_login":true});
+    assert_eq!(rig.post(endpoint,save.clone()).await.0,400);
+    save["enable_login"] = json!(false);
+    let (status, result) = rig.post(endpoint,save).await;
+    assert_eq!(status,200);
+    assert!(result["requires_restart"].to_string().contains("security.super_admin_qq"));
+    let policy = rig.get("/api/management").await.1;
+    assert_eq!(policy["policy"]["configured_owner_qq"], "98765");
+    assert_eq!(policy["policy"]["owner_qq"], "2001");
+    assert_eq!(policy["policy"]["configured_official_owners"], json!(["qq-official_group_123_room/admin"]));
+    assert_eq!(rig.post("/api/config",json!({"config":{}})).await.0,400);
+    let unchanged = rig.get("/api/config").await.1["config"].clone();
+    let (status, same) = rig.post("/api/config",json!({"config":unchanged})).await;
+    assert_eq!(status,200);
+    assert!(!same["requires_restart"].to_string().contains("security."));
+}
+
+#[tokio::test]
+async fn ordinary_config_cannot_assign_unverified_owners() {
+    let rig = start().await;
+    for security in [json!({"super_admin_qq":123}),json!({"qq_official_owners":["qq-official_user_123_x"]})] {
+        let (status, result) = rig.post("/api/config", json!({"config":{"security":security}})).await;
+        assert_eq!(status, 400);
+        assert!(result["error"].as_str().unwrap().contains("消息验证"));
+    }
+    assert!(rig.get("/api/config").await.1["config"]["security"].is_null());
 }
 
 #[tokio::test]

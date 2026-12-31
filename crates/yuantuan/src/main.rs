@@ -477,7 +477,19 @@ async fn main() -> Result<()> {
             );
         }
     }
+    let mut owner_auth = yuantuan_webui::OwnerAuth::default();
+    if let Some(handle) = &adapter {
+        handle.on_owner_command(owner_auth.receiver("onebot"));
+    }
+    if let Some(bot) = official.clone().filter(|_| cfg.qq_official.enabled) {
+        bot.on_owner_command(owner_auth.receiver("qq_official"));
+        owner_auth.send_code = Some(Arc::new(move |recipient, code| {
+            let bot = bot.clone();
+            Box::pin(async move { bot.send_console_code(&recipient, &code).await.is_ok() })
+        }));
+    }
     let extras = yuantuan_webui::Extras {
+        owner_auth,
         runtime_logs: runtime_logs.clone(),
         supervisor: supervisor.clone(),
         bus: bus.clone(),

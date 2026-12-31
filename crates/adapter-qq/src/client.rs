@@ -67,6 +67,7 @@ pub struct NapcatConfig {
 /// 暴露给装配层的句柄：拿当前会话的发送端（断线期为 None），自身 QQ 号（登录前为 0），连接活性。
 #[derive(Clone)]
 pub struct AdapterHandle {
+    pub(crate) owner_receiver: crate::verification::ReceiverSlot,
     current: Arc<AsyncMutex<Option<NapcatSender>>>,
     self_qq: Arc<AtomicU64>,
     connected: Arc<std::sync::atomic::AtomicBool>,
@@ -77,6 +78,7 @@ pub struct AdapterHandle {
 impl Default for AdapterHandle {
     fn default() -> Self {
         Self {
+            owner_receiver: Default::default(),
             current: Arc::new(AsyncMutex::new(None)),
             self_qq: Arc::new(AtomicU64::new(0)),
             connected: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -87,6 +89,10 @@ impl Default for AdapterHandle {
 }
 
 impl AdapterHandle {
+    pub fn on_owner_command(&self, receiver: crate::OwnerReceiver) {
+        let _ = self.owner_receiver.set(receiver);
+    }
+
     /// 停止接收新业务消息，保留当前连接处理发送回执以便排空。
     pub fn stop_receiving(&self) {
         self.receiving.store(false, Ordering::Release);

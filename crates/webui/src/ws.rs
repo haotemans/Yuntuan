@@ -18,25 +18,22 @@ pub async fn handler(
     Query(q): Query<WsQuery>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, StatusCode> {
-    let ok = q
-        .token
-        .as_deref()
-        .map(|t| state.valid_session(t))
-        .unwrap_or(false);
-    if !ok {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
+    let token = q.token.filter(|t| state.valid_session(t)).ok_or(StatusCode::UNAUTHORIZED)?;
     let rx = state.extras.bus.subscribe();
-    Ok(ws.on_upgrade(move |socket| forward(socket, rx)))
+    Ok(ws.on_upgrade(move |socket| forward(socket, rx, state, token)))
 }
 
-async fn forward(mut socket: WebSocket, mut rx: tokio::sync::broadcast::Receiver<yuantuan_core::event::Event>) {
+async fn forward(
+    mut socket: WebSocket, mut rx: tokio::sync::broadcast::Receiver<yuantuan_core::event::Event>,
+    state: AppState, token: String,
+) {
     tracing::info!("WebUI /ws 客户端已连接");
     loop {
         tokio::select! {
             ev = rx.recv() => {
                 match ev {
                     Ok(event) => {
+                        if !state.valid_session(&token) { break; }
                         if socket.send(Message::Text(event.payload_json().into())).await.is_err() {
                             break;
                         }

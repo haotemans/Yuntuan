@@ -10,6 +10,8 @@
       "source": [
         "crates/core/src/management.rs",
         "crates/webui/src/management_api.rs",
+        "crates/webui/src/owner_auth.rs",
+        "webui-frontend/src/native/OwnerVerification.tsx",
         "webui-frontend/src/native/Management.tsx"
       ],
       "tests": [
@@ -59,6 +61,7 @@
         "crates/adapter-qq/src/recovery.rs",
         "crates/adapter-qq/src/recovery/webui.rs",
         "crates/adapter-qq/src/server.rs",
+        "crates/adapter-qq/src/verification.rs",
         "crates/core/src/platform.rs",
         "webui-frontend/src/native/Platform.tsx"
       ],
@@ -69,6 +72,7 @@
         "crates/adapter-qq/tests/delayed_delivery.rs",
         "crates/adapter-qq/src/official/tests.rs",
         "crates/adapter-qq/src/recovery/tests.rs",
+        "crates/adapter-qq/src/verification.rs",
         "crates/webui/tests/config_hot.rs",
         "webui-frontend/tests/platforms-flow.spec.js"
       ],
@@ -409,6 +413,7 @@
       "doc": "docs/features/webui/admin-ui.md",
       "source": [
         "crates/webui/src/auth.rs",
+        "crates/webui/src/qq_login.rs",
         "crates/webui/src/dashboard.rs",
         "crates/webui/src/events_api.rs",
         "crates/webui/src/lib.rs",
@@ -436,6 +441,7 @@
       ],
       "tests": [
         "crates/webui/tests/auth_status.rs",
+        "crates/webui/src/qq_login.rs",
         "crates/webui/tests/pages_api.rs",
         "webui-frontend/tests/ledger-flow.spec.js",
         "webui-frontend/tests/login-flow.spec.js",

@@ -348,6 +348,55 @@ async fn official_quotes_use_scoped_unique_keys_and_never_guess_from_text() {
 }
 
 #[tokio::test]
+async fn official_owner_commands_do_not_become_chat_history_or_model_events() {
+    let root = std::env::temp_dir().join(format!("yt-official-owner-{}", rand_suffix()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("test.db");
+    let mut c = db::connect(&path).await.unwrap();
+    db::migrate(&mut c).await.unwrap();
+    let timestamp: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')")
+        .fetch_one(&mut *c).await.unwrap();
+    let database = c.database();
+    let bus = EventBus::default();
+    let mut received = bus.subscribe();
+    let adapter = OfficialQq::new(OfficialQqConfig {
+        enabled:true, app_id:"123".into(), app_secret:"fixture".into(), ..Default::default()
+    }, path, bus).unwrap();
+    let records = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let inbox = records.clone();
+    adapter.on_owner_command(Arc::new(move |app, sender, text| {
+        inbox.lock().unwrap().push(json!([app,sender,text]));
+    }));
+    let direct = json!({"id":"p","timestamp":timestamp,"author":{"user_openid":"me","id":"other"},
+        "content":"/验证主人 random"});
+    for patch in [
+        json!({"author":{"id":"other","bot":true}}), json!({"message_reference":{"message_id":"m"}}),
+        json!({"attachments":[{"type":"file"}]}), json!({"content":"/验证群身份 random"}),
+        json!({"message_scene":{"ext":["ref_msg_idx=index"]}}),
+    ] {
+        let mut event = direct.clone();
+        event.as_object_mut().unwrap().extend(patch.as_object().unwrap().clone());
+        ingest::accept(&adapter, "C2C_MESSAGE_CREATE", &event).await.unwrap();
+    }
+    ingest::accept(&adapter, "C2C_MESSAGE_CREATE", &direct).await.unwrap();
+    let mut group = json!({"id":"g","timestamp":timestamp,"author":{"member_openid":"member"},
+        "group_openid":"room","content":"<@!99> /验证主人 random"});
+    ingest::accept(&adapter, "GROUP_AT_MESSAGE_CREATE", &group).await.unwrap();
+    group["content"] = json!("<@!99> /验证群身份 group-code");
+    ingest::accept(&adapter, "GROUP_AT_MESSAGE_CREATE", &group).await.unwrap();
+    assert_eq!(*records.lock().unwrap(), vec![
+        json!(["123","qq-official_user_123_me","/验证主人 random"]),
+        json!(["123","qq-official_group_123_room/member","/验证群身份 group-code"]),
+    ]);
+    assert!(received.try_recv().is_err());
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM messages")
+        .fetch_one(&mut *c).await.unwrap(), 0);
+    drop(c);
+    database.close().await;
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
 async fn official_common_author_id_keeps_existing_identity_and_rejects_invalid_specific_ids() {
     let root = std::env::temp_dir().join(format!("yt-official-author-{}", rand_suffix()));
     std::fs::create_dir_all(&root).unwrap();

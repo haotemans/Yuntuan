@@ -110,9 +110,20 @@ async function call(name, args) {
     case 'app.theme': return ui.setTheme(args.dark)
     case 'app.collapse': return ui.collapse(args.collapsed)
     case 'auth.status': return (await axios.get('/api/auth/status')).data
+    case 'auth.qq.send': {
+      try {
+        return (await axios.post('/api/auth/qq/send', {}, { timeout: 30000 })).data
+      } catch (error) {
+        const data = error.response?.data
+        return { error: data?.error || '未能发送验证码，请使用密码登录', retry_after: data?.retry_after || 0 }
+      }
+    }
+    case 'auth.qq.login':
     case 'auth.login': {
       try {
-        const { data } = await axios.post('/api/auth/login', { password: args.password })
+        const { data } = name === 'auth.qq.login'
+          ? await axios.post('/api/auth/qq/login', { ticket: args.ticket, code: args.code })
+          : await axios.post('/api/auth/login', { password: args.password })
         if (!data.token) throw Error()
         localStorage.setItem(TOKEN_KEY, data.token)
         sessionChanged()
